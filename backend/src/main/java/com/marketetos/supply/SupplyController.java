@@ -46,7 +46,7 @@ public class SupplyController {
                                @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal salePrice) {}
     public record Purchase(@NotNull UUID id, @NotNull UUID storeId, @NotNull UUID supplierId, UUID orderId, String invoiceNumber, LocalDate invoiceDate, LocalDate dueDate,
                            String note, @NotEmpty List<@Valid PurchaseItem> items, @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal paidNow,
-                           @Pattern(regexp = "cash|till|card|bank") String payMethod, UUID registerId) {}
+                           @Pattern(regexp = "cash|till|card|bank") String payMethod, UUID registerId, boolean confirmed) {}
     public record Payment(@NotNull UUID id, @NotNull UUID supplierId, UUID purchaseId, @NotNull UUID storeId, @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal amount,
                           @NotNull @Pattern(regexp = "cash|till|card|bank") String method, UUID registerId, String note) {}
 
@@ -112,7 +112,7 @@ public class SupplyController {
     @Access(Perm.SUPPLY)
     @DeleteMapping("/suppliers/{id}/catalog/{productId}")
     public Map<String, Object> removeCatalog(@PathVariable UUID id, @PathVariable UUID productId) {
-        db.exec("delete from supplier_products where supplier_id = :s and product_id = :p", "s", id, "p", productId);
+        if (db.exec("delete from supplier_products where supplier_id = :s and product_id = :p", "s", id, "p", productId) == 0) throw ApiException.notFound("Produkti nuk është në katalog.");
         return Map.of("ok", true);
     }
 
@@ -234,6 +234,11 @@ public class SupplyController {
         BigDecimal total = in.items().stream().map(i -> Money.round(i.qty().multiply(i.unitCost()))).reduce(Money.ZERO, BigDecimal::add);
         if (paidNow.compareTo(total) > 0) throw ApiException.bad("Pagesa është më e madhe se fatura.");
         var supplier = db.one("select name from suppliers where id = :s and active", "s", in.supplierId());
+        // E njëjta faturë e futur dy herë dyfishon stokun dhe borxhin. Pa internet malli ka hyrë tashmë: vetëm shënohet.
+        String invoice = in.invoiceNumber() == null ? "" : in.invoiceNumber().trim();
+        var same = invoice.isEmpty() ? Optional.<Db.Row>empty() : db.find("select number, invoice_date from purchases where supplier_id = :u and lower(trim(invoice_number)) = lower(:n) limit 1", "u", in.supplierId(), "n", invoice);
+        if (same.isPresent() && !in.confirmed() && Once.late().isEmpty())
+            throw new ApiException(409, "duplicate_invoice", "Fatura «" + invoice + "» nga " + supplier.str("name") + " është pranuar një herë (pranimi #" + same.get().get("number") + ").");
         long no = docNo(in.storeId());
         db.exec("""
                 insert into purchases (id, store_id, supplier_id, order_id, number, invoice_number, invoice_date, due_date, total, note, created_by, created_at)
@@ -248,7 +253,7 @@ public class SupplyController {
         }
         if (in.orderId() != null && db.exec("update purchase_orders set status = 'received' where id = :o and store_id = :s and supplier_id = :u and status = 'ordered'",
                 "o", in.orderId(), "s", in.storeId(), "u", in.supplierId()) == 0) throw ApiException.conflict("Porosia është pranuar ose anuluar tashmë.");
-        audit.log("purchase.receive", in.storeId(), in.id(), "Pranoi mall nga " + supplier.str("name") + ": " + in.items().size() + " produkte, " + Money.fmt(total));
+        audit.log("purchase.receive", in.storeId(), in.id(), "Pranoi mall nga " + supplier.str("name") + ": " + in.items().size() + " produkte, " + Money.fmt(total) + (same.isPresent() ? " (fatura «" + invoice + "» ishte pranuar edhe më parë)" : ""));
         if (paidNow.signum() > 0) {
             if (in.payMethod() == null) throw ApiException.bad("Zgjidhni mënyrën e pagesës.");
             pay(new Payment(UUID.randomUUID(), in.supplierId(), in.id(), in.storeId(), paidNow, in.payMethod(), in.registerId(), "Me pranimin #" + no), shift);

@@ -6,7 +6,7 @@
 	servers {
 		timeouts {
 			read_header 10s
-			read_body 2m
+			read_body 10m
 		}
 	}
 }
@@ -14,7 +14,13 @@
 # Me domen të vërtetë certifikata merret vetë nga Let's Encrypt; me IP ose emër lokal krijohet këtu.
 {$DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000"
-	request_body {
+	# Vetëm kopja e një marketi është e madhe; e pranon vetëm Super Admin-i.
+	@kopje path /api/admin/restore
+	@tjera not path /api/admin/restore
+	request_body @kopje {
+		max_size 2GB
+	}
+	request_body @tjera {
 		max_size 8MB
 	}
 	reverse_proxy {$UPSTREAM:app:8080}

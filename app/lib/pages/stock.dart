@@ -65,6 +65,12 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
             final v = parseNum(n.text) ?? 0;
             if (v <= 0) throw const Fail('Shkruani sasinë.');
             final by = type == 'in' ? v : -v;
+            if (!await sure(m, [
+              if (by < 0 && v > now) 'Po hiqni ${qty(v)}, por në stok ka vetëm ${qty(now)}. Stoku do të dalë nën zero.',
+              if (by > 0 && v >= 1000) 'Po shtoni ${qty(v)} ${x.s('unit')}. A është sasia e saktë?',
+            ])) {
+              return;
+            }
             final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': note.text.trim()}, key: key, queued: () => session.patchStock(sid, {pid: by}));
             toast(said(r, 'Stoku u korrigjua.'));
             if (m.mounted) Navigator.pop(m);
@@ -72,7 +78,7 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
             if (tab == 'exp') exp.reload();
           }, children: [
             Half(Sel('Veprimi', type, const [('in', 'Shto në stok'), ('out', 'Hiq nga stoku'), ('waste', 'Dëmtuar ose skaduar')], (v) => set(() => type = v))),
-            Half(Txt('Sasia (${x.s('unit')})', n, number: true, required: true, auto: true, hint: 'Tani ${qty(now)}, pas ruajtjes ${qty(now + (type == 'in' ? v : -v))}', onChanged: (_) => set(() {}))),
+            Half(Txt('Sasia (${x.s('unit')})', n, number: true, dec: 3, most: 999999, weight: true, required: true, auto: true, hint: 'Tani ${qty(now)}, pas ruajtjes ${qty(now + (type == 'in' ? v : -v))}', onChanged: (_) => set(() {}))),
             Txt('Arsyeja', note, required: true),
           ]);
         }));
@@ -126,8 +132,10 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
       Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
         Btn('Fillo nga e para', rows.isEmpty ? null : () => ask(context, 'Fshi numërimin', text: '${rows.length} produkte të numëruara do të hiqen nga lista.', submit: 'Fillo nga e para', onOk: (_) async => setCounts({}))),
         Btn('Përfundo inventarin', rows.isEmpty ? null : () => run(() async {
+              checkNumbers(counts.values);
               final items = [for (final x in rows) {'productId': x.s('id'), 'counted': parseNum(counts[x.s('id')])}];
               if (items.any((i) => i['counted'] == null || (i['counted'] as double) < 0)) throw const Fail('Disa produkte janë pa sasi të numëruar.');
+              if (!await sure(context, [for (final x in rows) if (diff(x)!.abs() >= max(20, x.n('qty').abs() / 2)) '«${x.s('name')}»: numëruat ${qty(parseNum(counts[x.s('id')]))}, sistemi ka ${qty(x.n('qty'))}.'], title: 'Diferenca të mëdha')) return;
               final r = await session.act('Inventar, ${items.length} produkte', '/stock/inventory', {'storeId': sid, 'items': items}, key: key, queued: () => session.patchStock(sid, {for (final i in items) '${i['productId']}': i['counted'] as double}, set: true));
               key = newId();
               setCounts({});
@@ -149,6 +157,10 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
         Col('', (x) => Btn('Hiq', () => setState(() => move = {...move}..remove(x.s('id'))), small: true), right: true),
       ], empty: 'Shtoni produktet për transfer.')),
       Align(alignment: Alignment.centerRight, child: Btn('Kryej transferin', rows.isEmpty ? null : () => run(() async {
+            checkNumbers(move.values);
+            for (final x in rows) {
+              if ((parseNum(move[x.s('id')]) ?? 0) > x.n('qty')) throw Fail('«${x.s('name')}»: në stok ka vetëm ${qty(x.n('qty'))}.');
+            }
             final items = [for (final e in move.entries) {'productId': e.key, 'qty': parseNum(e.value)}];
             if (items.any((i) => i['qty'] == null || (i['qty'] as double) <= 0)) throw const Fail('Kontrolloni sasitë.');
             final r = await session.act('Transfer, ${items.length} produkte', '/stock/transfer', {'fromStoreId': sid, 'toStoreId': to, 'items': items}, key: key, queued: () {

@@ -53,6 +53,22 @@ double? parseNum(String? s) {
   return RegExp(r'^-?\d*\.?\d+$|^-?\d+\.$').hasMatch(t) ? double.parse(t) : null;
 }
 
+/// Çfarë nuk shkon me një numër të shkruar, ose null. [weight]: pika ndan gjithmonë mijëshet e kilogramit («1.500» = 1,5 kg).
+String? numberProblem(String? s, {int dec = 2, double most = 9999999, bool weight = false}) {
+  final t = (s ?? '').replaceAll(RegExp(r'[€\s]'), '');
+  if (t.isEmpty) return null;
+  final v = parseNum(t);
+  if (v == null) return 'Nuk është numër';
+  if (v < 0) return 'Nuk mund të jetë nën zero';
+  // «1.500» mund të jetë njëmijë e pesëqind ose një e gjysmë: në vend që ta hamendësojmë, pyesim.
+  if (!weight && RegExp(r'^[1-9]\d{0,2}\.\d{3}$').hasMatch(t)) return 'Shkruani ${t.replaceAll('.', '')} ose ${t.replaceFirst('.', ',')}';
+  if (v > most) return t.length > 7 && !t.contains(RegExp('[.,]')) ? 'Shumë i madh. Mos skanuat një barkod?' : 'Më së shumti ${qty(most)}';
+  if ((v * _pow10[dec]).roundToDouble() / _pow10[dec] != v) return dec == 0 ? 'Shkruani numër të plotë' : 'Më së shumti $dec shifra pas presjes';
+  return null;
+}
+
+const _pow10 = [1, 10, 100, 1000, 10000];
+
 extension StrX on String {
   String ifEmpty(String o) => isEmpty ? o : this;
 }

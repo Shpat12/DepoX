@@ -146,6 +146,9 @@ public class ProductController {
                 if (bad(r.costPrice()) || bad(r.minStock()) || bad(r.stock())) errors.add(at + "numër i pavlefshëm");
                 if (r.vatRate() != null && (r.vatRate().signum() < 0 || r.vatRate().intValue() > 100)) errors.add(at + "TVSH e pavlefshme");
                 if (r.barcode() != null && !r.barcode().isBlank() && !seen.add(r.barcode().trim())) errors.add(at + "barkodi " + r.barcode() + " përsëritet");
+                if (r.barcode() != null && r.barcode().trim().length() > 40) errors.add(at + "barkodi është shumë i gjatë");
+                if (r.category() != null && r.category().trim().length() > 80) errors.add(at + "kategoria është shumë e gjatë");
+                if (r.unit() != null && r.unit().trim().length() > 12) errors.add(at + "njësia është shumë e gjatë");
             }
             if (!errors.isEmpty()) throw ApiException.bad(String.join("; ", errors.subList(0, Math.min(8, errors.size()))) + (errors.size() > 8 ? "; … (" + errors.size() + " gabime)" : ""));
 
@@ -204,7 +207,7 @@ public class ProductController {
     @DeleteMapping("/categories/{id}")
     public Map<String, Object> deleteCategory(@PathVariable UUID id) {
         db.exec("update products set category_id = null where category_id = :id", "id", id);
-        db.exec("delete from categories where id = :id", "id", id);
+        if (db.exec("delete from categories where id = :id", "id", id) == 0) throw ApiException.notFound("Kategoria nuk u gjet.");
         return Map.of("ok", true);
     }
 }

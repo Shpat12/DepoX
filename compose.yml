@@ -6,8 +6,12 @@ services:
       # Administratori i databazës; përdoruesi i kufizuar «marketetos» krijohet nga init-db.sh
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Vendosni DB_PASSWORD te .env}
       DB_PASSWORD: ${DB_PASSWORD}
+    # Ndryshimet i kalohen shërbimit «backup» çdo 5 minuta.
+    entrypoint: ["sh", "-c", "mkdir -p /wal && chown postgres /wal && exec docker-entrypoint.sh postgres -c archive_mode=on -c archive_timeout=300 -c archive_command='gzip -1 <%p >/wal/%f.part && mv /wal/%f.part /wal/%f.gz'"]
     volumes:
       - db:/var/lib/postgresql/data
+      - wal:/wal
+      - socket:/var/run/postgresql
       - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
     networks: [data]
     security_opt: ["no-new-privileges:true"]
@@ -49,23 +53,32 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data
 
-  # Çdo natë një kopje e plotë; ruhen 14 të fundit te ./backups
+  # Çdo natë një kopje e plotë dhe e provuar, çdo 5 minuta ndryshimet. Komandat: docker compose exec backup kopje …
   backup:
-    image: postgres:17-alpine
+    build: { context: ., dockerfile: deploy/backup.Dockerfile }
     restart: unless-stopped
-    networks: [data]
+    # Rrjeti i jashtëm duhet vetëm për kopjen jashtë serverit; databaza lexohet përmes një lidhjeje të brendshme.
+    networks: [web]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       db: { condition: service_healthy }
     environment:
-      PGHOST: db
-      PGUSER: marketetos
       PGDATABASE: marketetos
-      PGPASSWORD: ${DB_PASSWORD}
+      TZ: ${TZ:-Europe/Belgrade}
+      BACKUP_DISK: ${BACKUP_DISK:-}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      RCLONE_CONFIG_JASHTE_TYPE: ${BACKUP_REMOTE_TYPE:-s3}
+      RCLONE_CONFIG_JASHTE_PROVIDER: ${BACKUP_REMOTE_PROVIDER:-Other}
+      RCLONE_CONFIG_JASHTE_ENDPOINT: ${BACKUP_REMOTE_ENDPOINT:-}
+      RCLONE_CONFIG_JASHTE_REGION: ${BACKUP_REMOTE_REGION:-}
+      RCLONE_CONFIG_JASHTE_ACCESS_KEY_ID: ${BACKUP_REMOTE_KEY:-}
+      RCLONE_CONFIG_JASHTE_SECRET_ACCESS_KEY: ${BACKUP_REMOTE_SECRET:-}
     volumes:
       - ./backups:/backups
-      - ./deploy/backup.sh:/backup.sh:ro
-    entrypoint: ["sh", "-c", "while true; do sh /backup.sh; sleep 86400; done"]
+      - ${BACKUP_DISK:-jashte}:/jashte
+      - keys:/keys
+      - wal:/wal
+      - socket:/var/run/postgresql
 
 # Databaza nuk shihet nga proxy-ja dhe as nga jashtë serverit.
 networks:
@@ -76,3 +89,7 @@ networks:
 volumes:
   db:
   caddy:
+  wal:
+  socket:
+  keys:
+  jashte:

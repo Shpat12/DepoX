@@ -14,6 +14,7 @@ import '../lock.dart';
 import '../main.dart';
 import '../ui.dart';
 import 'fiscal.dart';
+import 'safety.dart';
 
 final themeMode = ValueNotifier(ThemeMode.system);
 
@@ -21,7 +22,7 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
   @override
   Widget build(BuildContext context) => PageBody(title: 'Cilësimet', children: [
-        Cols(min: 380, [const _Device(), const _Lock(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places(), FiscalPanel()], const TwoStepPanel(), const PasswordPanel()]),
+        Cols(min: 380, [const _Device(), const _Lock(), const SafetyPanel(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places(), FiscalPanel()], const TwoStepPanel(), const PasswordPanel()]),
       ]);
 }
 
@@ -137,15 +138,18 @@ class _BizState extends State<_Biz> {
   final b = session.business;
   late final name = ctl(b.s('name')), tax = ctl(b.s('taxNumber')), phone = ctl(b.s('phone')), address = ctl(b.s('address')), vat = ctl(numText(b.n('defaultVat'))), exp = ctl(numText(b.n('expiryAlertDays'))), foot = ctl(b.s('receiptFooter'));
   late bool registered = b.b('vatRegistered');
+  late String stock = b.sn('stockPolicy') ?? 'warn';
   @override
   Widget build(BuildContext context) => Panel(title: 'Biznesi', child: Gap([
         FormBox(cancel: false, onSave: () async {
-          await api.call('/settings/business', method: 'PUT', body: {'name': name.text.trim(), 'taxNumber': tax.text.trim(), 'phone': phone.text.trim(), 'address': address.text.trim(), 'vatRegistered': registered, 'defaultVat': parseNum(vat.text), 'receiptFooter': foot.text.trim(), 'expiryAlertDays': parseNum(exp.text)?.round()});
+          await api.call('/settings/business', method: 'PUT', body: {'name': name.text.trim(), 'taxNumber': tax.text.trim(), 'phone': phone.text.trim(), 'address': address.text.trim(), 'vatRegistered': registered, 'defaultVat': parseNum(vat.text), 'receiptFooter': foot.text.trim(), 'expiryAlertDays': parseNum(exp.text)?.round(), 'stockPolicy': stock});
           await session.refresh();
           toast('Cilësimet u ruajtën.');
         }, children: [
           Txt('Emri', name, required: true), Half(Txt('Nr. fiskal (NUI)', tax, plain: true)), Half(Txt('Telefoni', phone)), Txt('Adresa', address), Check('Biznesi është deklarues i TVSH-së', registered, (v) => setState(() => registered = v)),
-          Half(Txt('TVSH e parazgjedhur %', vat, number: true, required: true)), Half(Txt('Lajmëro skadencën (ditë para)', exp, number: true, required: true)), Txt('Teksti në fund të kuponit', foot),
+          Half(Txt('TVSH e parazgjedhur %', vat, number: true, required: true, most: 100)), Half(Txt('Lajmëro skadencën (ditë para)', exp, number: true, required: true, dec: 0, most: 180)), Sel('Kur stoku nuk mjafton në arkë', stock, const [('warn', 'Paralajmëro arkëtarin dhe lejo'), ('block', 'Ndalo shitjen'), ('allow', 'Lejo pa pyetur')], (v) => setState(() => stock = v)),
+          if (stock == 'block') const Muted('Pa internet ndalimi mbështetet te stoku i fundit i njohur: një arkë tjetër mund ta ketë shitur mallin ndërkohë.'),
+          Txt('Teksti në fund të kuponit', foot),
         ]),
         if (b.sn('paidUntil') case final d?) Muted('Abonimi vlen deri më ${fmtDate(d)}.'),
       ]));

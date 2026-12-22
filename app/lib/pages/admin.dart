@@ -5,8 +5,10 @@ import '../core/dates.dart';
 import '../core/json.dart';
 import '../core/money.dart';
 import '../core/session.dart';
+import '../core/spare.dart';
 import '../ui.dart';
 import 'pos.dart' show newId;
+import 'safety.dart' show pickCopy;
 
 bool _expired(J b) => b.has('paidUntil') && b.s('paidUntil').compareTo(today()) < 0;
 Widget _state(J b) => b.s('status') == 'suspended' ? const Pill('Çaktivizuar', Tone.bad) : _expired(b) ? const Pill('Skaduar', Tone.warn) : const Pill('Aktiv', Tone.good);
@@ -18,13 +20,14 @@ class AdminPage extends StatefulWidget {
 }
 
 class _AdminPageState extends State<AdminPage> with Queries {
-  late final q = query();
+  late final q = query(), saved = query();
   String text = '';
   @override
   Widget build(BuildContext context) {
     q.use('/admin/businesses');
+    saved.use('/admin/backups');
     final l = q.list, s = text.trim().toLowerCase();
-    return PageBody(title: 'Marketet', onRefresh: q.reload, actions: [Btn('Market i ri', create, icon: LucideIcons.plus, kind: K.primary)], children: [
+    return PageBody(title: 'Marketet', onRefresh: q.reload, actions: [Btn('Rikthe nga kopja', restore, icon: LucideIcons.upload), Btn('Market i ri', create, icon: LucideIcons.plus, kind: K.primary)], children: [
       Stats([
         Stat('Gjithsej', l.length), Stat('Aktive', l.where((x) => x.s('status') == 'active' && !_expired(x)).length), Stat('Skadojnë brenda 14 ditësh', l.where((x) => x.has('paidUntil') && !_expired(x) && x.s('paidUntil').compareTo(today(14)) <= 0).length), Stat('Të skaduara', l.where(_expired).length),
       ]),
@@ -33,7 +36,33 @@ class _AdminPageState extends State<AdminPage> with Queries {
             Col('Marketi', (x) => two(x.s('name'), '${x.s('ownerName')} (${x.s('ownerUsername')})')), Col('Pika', (x) => x.i('stores'), right: true, hide: true), Col('Përdorues', (x) => x.i('users'), right: true, hide: true), Col('Aktiv së fundi', (x) => fmtTime(x.sn('lastSeen')), hide: true),
             Col('Abonimi deri', (x) => fmtDate(x.sn('paidUntil'))), Col('Statusi', _state),
           ], onRow: detail, empty: 'Asnjë market ende.'))),
+      Load(saved, () => _backups(saved.row!)),
     ]);
+  }
+
+  static const _kinds = {'databaza': 'Kopja e databazës, çdo natë', 'fotot': 'Fotot e faturave', 'vazhdimi': 'Ndryshimet, çdo 5 minuta', 'jashte': 'Kopja jashtë serverit', 'celesat': 'Çelësat e rikthimit'};
+  Widget _backups(J d) {
+    final l = d.l('last');
+    bool old(J x) => !x.has('goodAt') || DateTime.now().difference(DateTime.parse(x.s('goodAt'))).inHours >= (x.s('kind') == 'vazhdimi' ? 1 : 30);
+    return Panel(title: 'Kopjet rezervë të serverit', child: Gap([
+      if (l.isEmpty) const Note('Asnjë kopje rezervë nuk është regjistruar ende. Shihni nëse shërbimi «backup» punon në server.', bad: true),
+      for (final x in l)
+        Row(children: [
+          Expanded(child: two(_kinds[x.s('kind')] ?? x.s('kind'), [if (x.has('goodAt')) 'E fundit e mirë ${fmtTime(x.s('goodAt'))}', if (x.s('message').isNotEmpty) x.s('message')].join('. '))),
+          Pill(!x.b('ok') ? 'Dështoi' : old(x) && x.s('kind') != 'celesat' ? 'E vjetër' : 'Në rregull', x.b('ok') && (!old(x) || x.s('kind') == 'celesat') ? Tone.good : Tone.bad),
+        ]),
+    ]));
+  }
+
+  Future<void> restore() async {
+    final d = await pickCopy();
+    if (d == null || !mounted) return;
+    await ask(context, 'Rikthe një market', label: 'Kodi i kopjes', secret: true, submit: 'Rikthe', text: 'Marketi krijohet në këtë server siç ishte në çastin e kopjes. Pastaj vendosini pronarit fjalëkalim të ri.', onOk: (v) async {
+      final data = Spare.unpack('market', d.bytes, [Spare.codeKey(v)]);
+      final r = J.of(await api.send('/admin/restore', data));
+      toast('Marketi «${r.s('name')}» u rikthye.');
+      q.reload();
+    });
   }
 
   void create() {
@@ -45,7 +74,7 @@ class _AdminPageState extends State<AdminPage> with Queries {
           q.reload();
         }, children: [
           Half(Txt('Emri i marketit', name, required: true, auto: true)), Half(Txt('Pronari', owner, required: true)), Half(Txt('Telefoni', phone)), Half(Txt('Adresa', address)), Half(Txt('Përdoruesi i pronarit', login, required: true, plain: true)),
-          Half(Txt('Fjalëkalimi fillestar', pass, required: true, plain: true, min: 8, hint: 'Pronari e ndryshon në kyçjen e parë')), Half(Txt('Muaj prove', trial, number: true)),
+          Half(Txt('Fjalëkalimi fillestar', pass, required: true, plain: true, min: 8, hint: 'Pronari e ndryshon në kyçjen e parë')), Half(Txt('Muaj prove', trial, number: true, dec: 0, most: 12)),
         ]));
   }
 
@@ -65,7 +94,7 @@ class _AdminPageState extends State<AdminPage> with Queries {
                 note.clear();
                 p.reload();
                 q.reload();
-              }, children: [Half(Txt('Muaj', months, number: true, required: true)), Half(Txt('Shuma', sum, number: true, required: true, placeholder: '0,00')), Txt('Shënim', note)]),
+              }, children: [Half(Txt('Muaj', months, number: true, required: true, dec: 0, most: 60)), Half(Txt('Shuma', sum, number: true, required: true, placeholder: '0,00')), Txt('Shënim', note)]),
               Load(p, () => Tbl<J>(p.list, [Col('Data', (x) => fmtDate(x.sn('createdAt'))), Col('Muaj', (x) => x.i('months'), right: true), Col('Vlen deri', (x) => fmtDate(x.sn('paidUntil'))), Col('Shuma', (x) => money(x.n('amount')), right: true)], empty: 'Asnjë pagesë ende.')),
               Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
                 Btn('Fjalëkalim i ri për pronarin', () => ask(m, 'Fjalëkalim i ri për ${b.s('ownerUsername')}', label: 'Fjalëkalimi i përkohshëm (së paku 8 shenja)', submit: 'Vendos', secret: true, min: 8, onOk: (v) async {

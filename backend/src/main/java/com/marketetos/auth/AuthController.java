@@ -22,14 +22,16 @@ public class AuthController {
     private final PasswordEncoder encoder;
     private final Passwords passwords;
     private final LoginGuard guard;
+    private final Reauth reauth;
     private final String dummyHash;
 
-    public AuthController(Db db, SessionService sessions, PasswordEncoder encoder, Passwords passwords, LoginGuard guard) {
+    public AuthController(Db db, SessionService sessions, PasswordEncoder encoder, Passwords passwords, LoginGuard guard, Reauth reauth) {
         this.db = db;
         this.sessions = sessions;
         this.encoder = encoder;
         this.passwords = passwords;
         this.guard = guard;
+        this.reauth = reauth;
         this.dummyHash = encoder.encode("x");
     }
 
@@ -83,13 +85,6 @@ public class AuthController {
         return step.isPresent() && db.exec("update users set totp_step = :s where id = :id and totp_step < :s", "s", step.getAsLong(), "id", user) == 1;
     }
 
-    private void checkPassword(String password, HttpServletRequest req) {
-        UUID id = Ctx.user().id();
-        // Një pajisje e lënë hapur nuk duhet të shërbejë për ta gjetur fjalëkalimin.
-        if (guard.attempt(req.getRemoteAddr(), "" + id)) throw LoginGuard.locked();
-        if (!encoder.matches(password, db.one("select password_hash from users where id = :id", "id", id).str("passwordHash"))) throw ApiException.bad("Fjalëkalimi aktual është i gabuar.");
-    }
-
     private void note(String action, String text) {
         CurrentUser u = Ctx.user();
         if (u.businessId() != null) db.exec("insert into audit_log (business_id, user_id, user_name, action, entity_id, summary) values (:b, :u, :n, :a, :u, :t)", "b", u.businessId(), "u", u.id(), "n", u.name(), "a", action, "t", text);
@@ -98,7 +93,7 @@ public class AuthController {
     @Access(kind = Kind.SIGNED_IN)
     @PostMapping("/two-step/start")
     public Map<String, Object> startTwoStep(@Valid @RequestBody Secret in, HttpServletRequest req) {
-        checkPassword(in.password(), req);
+        reauth.check(in.password(), req);
         guard.success(req.getRemoteAddr(), "" + Ctx.user().id());
         String secret = Totp.secret();
         if (db.exec("update users set totp_pending = :s where id = :id and totp_secret is null", "s", secret, "id", Ctx.user().id()) == 0) throw ApiException.conflict("Kyçja me dy hapa është e ndezur tashmë.");
@@ -126,7 +121,7 @@ public class AuthController {
     @Access(kind = Kind.SIGNED_IN)
     @PostMapping("/two-step/off")
     public Map<String, Object> stopTwoStep(@Valid @RequestBody Secret in, HttpServletRequest req) {
-        checkPassword(in.password(), req);
+        reauth.check(in.password(), req);
         if (in.code() == null || !codeOk(Ctx.user().id(), in.code())) throw ApiException.bad("Kodi është i gabuar ose ka skaduar.");
         guard.success(req.getRemoteAddr(), "" + Ctx.user().id());
         db.exec("update users set totp_secret = null, totp_pending = null, totp_codes = '{}' where id = :id", "id", Ctx.user().id());
@@ -145,7 +140,7 @@ public class AuthController {
     @PostMapping("/password")
     public Map<String, Object> password(@Valid @RequestBody ChangePassword in, HttpServletRequest req) {
         UUID id = Ctx.user().id();
-        checkPassword(in.current(), req);
+        reauth.check(in.current(), req);
         guard.success(req.getRemoteAddr(), "" + id);
         if (in.current().equals(in.next())) throw ApiException.bad("Zgjidhni një fjalëkalim të ri, të ndryshëm nga i vjetri.");
         db.exec("update users set password_hash = :h, must_change_password = false where id = :id", "h", passwords.hash(in.next(), Ctx.user().username()), "id", id);
@@ -168,7 +163,7 @@ public class AuthController {
         out.put("twoStep", db.one("select totp_secret is not null as x from users where id = :id", "id", u.id()).bool("x"));
         if (u.businessId() != null) {
             out.put("business", db.one("""
-                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id
+                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id
                     from businesses where id = :id""", "id", u.businessId()));
             out.put("stores", db.list("select id, name, address, phone, city, fiscal_branch from stores where id = any(:ids) order by created_at",
                     "ids", u.stores().toArray(UUID[]::new)));

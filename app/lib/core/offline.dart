@@ -59,6 +59,12 @@ class Offline extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Pas një rikthimi nga kopja.
+  void reload() => _refresh();
+
+  /// Kur u bë veprimi më i vjetër që ende pret; null kur s'ka asnjë.
+  DateTime? oldest(String businessId) => switch (of(businessId)) { [final i, ...] => DateTime.tryParse(i.createdAt), _ => null };
+
   void _insert({required String id, required String businessId, String userId = '', required String userName, required String kind, String title = '', required String path, required Map<String, dynamic> payload, double? total, required String createdAt, bool sending = false}) =>
       local.db.execute('insert into queue (id, business_id, user_id, user_name, kind, title, path, payload, total, created_at, sending) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [id, businessId, userId, userName, kind, title, path, jsonEncode(payload), total, createdAt, sending ? 1 : 0]);

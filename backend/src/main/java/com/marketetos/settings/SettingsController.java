@@ -22,15 +22,16 @@ public class SettingsController {
     }
 
     public record Business(@NotBlank @Size(max = 120) String name, String taxNumber, String address, String phone, boolean vatRegistered,
-                           @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal defaultVat, @NotNull @Size(max = 300) String receiptFooter, @Min(1) @Max(180) int expiryAlertDays) {}
+                           @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal defaultVat, @NotNull @Size(max = 300) String receiptFooter, @Min(1) @Max(180) int expiryAlertDays,
+                           @Pattern(regexp = "warn|block|allow") String stockPolicy) {}
     public record Store(@NotBlank @Size(max = 120) String name, String address, String phone, boolean active) {}
     public record Register(@NotNull UUID storeId, @NotBlank @Size(max = 60) String name, boolean active) {}
 
     @Access(Perm.SETTINGS)
     @PutMapping("/business")
     public Map<String, Object> business(@Valid @RequestBody Business in) {
-        db.exec("update businesses set name = :n, tax_number = :t, address = :a, phone = :p, vat_registered = :v, default_vat = :d, receipt_footer = :f, expiry_alert_days = :e where id = current_business()",
-                "n", in.name().trim(), "t", in.taxNumber(), "a", in.address(), "p", in.phone(), "v", in.vatRegistered(), "d", in.defaultVat(), "f", in.receiptFooter(), "e", in.expiryAlertDays());
+        db.exec("update businesses set name = :n, tax_number = :t, address = :a, phone = :p, vat_registered = :v, default_vat = :d, receipt_footer = :f, expiry_alert_days = :e, stock_policy = coalesce(:sp, stock_policy) where id = current_business()",
+                "n", in.name().trim(), "t", in.taxNumber(), "a", in.address(), "p", in.phone(), "v", in.vatRegistered(), "d", in.defaultVat(), "f", in.receiptFooter(), "e", in.expiryAlertDays(), "sp", in.stockPolicy());
         audit.log("settings.business", null, null, "Ndryshoi cilësimet e biznesit");
         return Map.of("ok", true);
     }

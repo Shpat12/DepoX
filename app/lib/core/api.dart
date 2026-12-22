@@ -14,7 +14,7 @@ import 'local.dart';
 const kApi = 1;
 
 /// Aftësitë që i duhen këtij aplikacioni nga serveri (raporti vjetor, dy hapat, veprimet pa internet, fiskalizimi).
-const kLevel = 2;
+const kLevel = 3;
 
 /// Rrjeti mungon ose serveri nuk u përgjigj: veprimi mund të ruhet dhe të dërgohet më vonë.
 class NetworkError implements Exception {
@@ -226,5 +226,13 @@ class Api {
     await _send(q, const Duration(seconds: 60));
   }
 
-  Future<Uint8List> download(String path) async => (await _send(http.Request('GET', Uri.parse('$base/api$path')), const Duration(seconds: 60))).bodyBytes;
+  Future<Uint8List> download(String path, {Duration limit = const Duration(seconds: 60)}) async => (await _send(http.Request('GET', Uri.parse('$base/api$path')), limit)).bodyBytes;
+
+  /// Dërgon bajtë ashtu siç janë, p.sh. kopjen e një marketi.
+  Future<dynamic> send(String path, Uint8List bytes) async {
+    final r = await _send(http.Request('POST', Uri.parse('$base/api$path'))
+      ..headers['Content-Type'] = 'application/octet-stream'
+      ..bodyBytes = bytes, const Duration(minutes: 10));
+    return jsonDecode(utf8.decode(r.bodyBytes));
+  }
 }

@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'core/api.dart' show NetworkError;
+import 'core/api.dart' show Fail, NetworkError;
 import 'core/dates.dart';
 import 'core/json.dart';
 import 'core/money.dart';
@@ -533,9 +533,14 @@ class Labeled extends StatelessWidget {
 
 /// Fushë teksti me etiketë. Enter e dërgon formën, përveç kur [enter] është false (p.sh. barkodi nga skaneri).
 class Txt extends StatefulWidget {
-  const Txt(this.label, this.c, {super.key, this.hint, this.placeholder, this.number = false, this.required = false, this.secret = false, this.auto = false, this.big = false, this.enabled = true, this.enter = true, this.min = 0, this.max, this.plain = false, this.keyboard, this.onChanged});
+  const Txt(this.label, this.c, {super.key, this.hint, this.placeholder, this.number = false, this.required = false, this.secret = false, this.auto = false, this.big = false, this.enabled = true, this.enter = true, this.min = 0, this.max, this.plain = false, this.keyboard, this.onChanged, this.dec = 2, this.most = 9999999, this.weight = false});
   final String label;
   final TextEditingController c;
+
+  /// Për numrat: shifrat pas presjes, vlera më e madhe dhe nëse është peshë.
+  final int dec;
+  final double most;
+  final bool weight;
   final String? hint, placeholder;
   final bool number, required, secret, auto, big, enabled, enter, plain;
   final int min;
@@ -570,19 +575,21 @@ class _TxtState extends State<Txt> {
     return Labeled(
       w.label,
       TextFormField(
-        key: ValueKey('f:${w.label}'), controller: w.c, focusNode: focus, autofocus: w.auto, enabled: w.enabled, obscureText: w.secret && !show, maxLength: w.max,
+        key: ValueKey('f:${w.label}'), controller: w.c, focusNode: focus, autofocus: w.auto, enabled: w.enabled, obscureText: w.secret && !show, maxLength: w.max ?? (w.number ? 14 : w.secret ? 72 : 300),
         autocorrect: !(w.plain || w.secret || w.number), enableSuggestions: !(w.plain || w.secret), textCapitalization: w.plain || w.secret ? TextCapitalization.none : TextCapitalization.sentences,
         keyboardType: w.number ? const TextInputType.numberWithOptions(decimal: true) : w.keyboard,
         textInputAction: w.enter ? TextInputAction.done : keepFocus, onChanged: w.onChanged,
         style: TextStyle(fontSize: w.big ? 26 : 16, fontWeight: w.big ? FontWeight.w700 : null, fontFeatures: w.number ? _num : null),
-        decoration: InputDecoration(hintText: w.placeholder, counterText: '', suffixIcon: w.secret ? IconButton(tooltip: show ? 'Fshih' : 'Shfaq', icon: Icon(show ? LucideIcons.eyeOff : LucideIcons.eye, size: 18), onPressed: () => setState(() => show = !show)) : null),
+        decoration: InputDecoration(hintText: w.placeholder, counterText: '', errorMaxLines: 3, suffixIcon: w.secret ? IconButton(tooltip: show ? 'Fshih' : 'Shfaq', icon: Icon(show ? LucideIcons.eyeOff : LucideIcons.eye, size: 18), onPressed: () => setState(() => show = !show)) : null),
         onFieldSubmitted: (_) {
           if (w.enter) context.getInheritedWidgetOfExactType<_Submit>()?.submit();
         },
         validator: (v) {
           final t = (v ?? '').trim();
           if (w.required && t.isEmpty) return 'Plotësojeni këtë fushë';
-          if (w.number && t.isNotEmpty && parseNum(t) == null) return 'Nuk është numër';
+          if (w.number) {
+            if (numberProblem(t, dec: w.dec, most: w.most, weight: w.weight) case final e?) return e;
+          }
           if (w.min > 0 && t.isNotEmpty && t.length < w.min) return 'Së paku ${w.min} shenja';
           return null;
         },
@@ -594,7 +601,10 @@ class _TxtState extends State<Txt> {
 
 /// Fushë e ngushtë numerike brenda tabelës.
 class Cell extends StatefulWidget {
-  const Cell(this.label, this.value, this.onChanged, {super.key, this.placeholder});
+  const Cell(this.label, this.value, this.onChanged, {super.key, this.placeholder, this.dec = 3, this.most = 999999, this.weight = true});
+  final int dec;
+  final double most;
+  final bool weight;
   final String label, value;
   final String? placeholder;
   final void Function(String) onChanged;
@@ -631,7 +641,9 @@ class _CellState extends State<Cell> {
       width: 86,
       child: Semantics(
           label: widget.label,
-          child: TextField(key: ValueKey('f:${widget.label}'), controller: c, focusNode: focus, onChanged: widget.onChanged, textAlign: TextAlign.right, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(hintText: widget.placeholder, contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10)))));
+          child: TextFormField(
+              key: ValueKey('f:${widget.label}'), controller: c, focusNode: focus, onChanged: widget.onChanged, textAlign: TextAlign.right, maxLength: 14,
+              autovalidateMode: AutovalidateMode.onUnfocus, validator: (v) => numberProblem(v, dec: widget.dec, most: widget.most, weight: widget.weight), keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(hintText: widget.placeholder, counterText: '', errorMaxLines: 5, errorStyle: const TextStyle(fontSize: 11, height: 1.1), contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10)))));
 }
 
 class Sel extends StatelessWidget {
@@ -705,6 +717,17 @@ Future<bool> ask(BuildContext context, String title, {String? text, String? labe
         // Dalja nga llogaria i mbyll vetë dritaret; mbyllja e dytë do ta hiqte edhe faqen poshtë.
         if (m.mounted && (ModalRoute.of(m)?.isActive ?? false)) Navigator.pop(m, true);
       }, children: [if (text != null) Text(text), if (label != null) Txt(label, c, required: true, auto: true, plain: secret, min: min)])) ?? false;
+}
+
+/// Paralajmërim para një veprimi të dyshimtë. Kthen true kur s'ka çka të paralajmërohet ose kur përdoruesi e konfirmon.
+Future<bool> sure(BuildContext context, List<String> warnings, {String title = 'Kontrolloni edhe një herë', String submit = 'Po, vazhdo'}) async =>
+    warnings.isEmpty || await ask(context, title, text: warnings.length == 1 ? warnings.first : warnings.map((w) => '•  $w').join('\n'), submit: submit, onOk: (_) async {});
+
+/// Sasitë në tabela që nuk janë brenda një formulari.
+void checkNumbers(Iterable<String> values, {int dec = 3}) {
+  for (final v in values) {
+    if (numberProblem(v, dec: dec, most: 999999, weight: true) case final e?) throw Fail('«$v»: $e.');
+  }
 }
 
 class Seg extends StatelessWidget {

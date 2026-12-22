@@ -1,6 +1,7 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/dates.dart';
 import '../core/json.dart';
 import '../core/money.dart';
@@ -67,6 +68,13 @@ class _FinancePageState extends State<FinancePage> with Queries {
     var cat = '', method = 'cash', date = today();
     modal<void>(context, 'Shpenzim i ri, ${store.s('name')}', (m) => Live(builder: (_, set) => FormBox(onSave: () async {
           final kind = cat == '+' ? other.text.trim() : cat, n = parseNum(sum.text) ?? 0;
+          if (n <= 0) throw const Fail('Shkruani shumën.');
+          if (!await sure(m, [
+            if (n >= 5000) 'Shpenzimi është ${money(n)}. A është shuma e saktë?',
+            if (e.list.any((x) => x.s('category') == kind && x.n('amount') == n && x.s('spentOn') == date)) 'Një shpenzim i njëjtë ($kind, ${money(n)}) është regjistruar për këtë datë.',
+          ])) {
+            return;
+          }
           final r = await session.act('Shpenzim: $kind', '/expenses', {'id': id, 'storeId': store.s('id'), 'category': kind, 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null, 'spentOn': date, 'note': orNull(note)}, key: id, total: n,
               queued: () => session.patchList('/expenses?', date, store.s('id'), (l) => [{'id': id, 'spentOn': date, 'category': kind, 'note': orNull(note), 'method': method, 'userName': session.me.s('name'), 'amount': n, 'queued': true}, ...l]));
           toast(said(r, 'Shpenzimi u regjistrua.'));

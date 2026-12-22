@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
+import '../core/barcode.dart';
 import '../core/csv.dart';
 import '../core/json.dart';
 import '../core/money.dart';
@@ -14,6 +15,13 @@ import '../scanner.dart';
 import '../theme.dart';
 import '../ui.dart';
 import 'pos.dart' show newId;
+
+/// Çmimet që duken gabim shkrimi: nën blerjen, zero, ose shumë larg çmimit të mëparshëm.
+List<String> priceWarnings(double sale, double? cost, double? before) => [
+      if (sale == 0) 'Çmimi i shitjes është 0,00 €.' else if (cost != null && cost > 0 && sale < cost) 'Çmimi i shitjes ${money(sale)} është më i ulët se blerja ${money(cost)}: shitet me humbje.',
+      if (before != null && before > 0 && sale > 0 && (sale >= before * 2 || sale <= before / 2)) 'Çmimi ndryshon shumë: nga ${money(before)} në ${money(sale)}.',
+      if (cost != null && cost > 0 && sale >= cost * 10) 'Çmimi i shitjes ${money(sale)} është dhjetë herë më i lartë se blerja.',
+    ];
 
 const _units = ['copë', 'kg', 'l', 'pako', 'm', 'arkë'];
 
@@ -59,6 +67,7 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
   void priceForm(J p) {
     final c = ctl(numText(p.n('salePrice')));
     modal<void>(context, p.s('name'), (m) => FormBox(onSave: () async {
+          if (!await sure(m, priceWarnings(parseNum(c.text) ?? 0, p.nn('costPrice'), p.n('salePrice')))) return;
           await api.call('/products/${p.s('id')}/price', method: 'PUT', body: {'salePrice': parseNum(c.text)});
           toast('Çmimi u ndryshua.');
           if (m.mounted) Navigator.pop(m);
@@ -143,9 +152,20 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
         return FormBox(onSave: () async {
           final s = parseNum(sale.text);
           if (s == null || s < 0) throw const Fail('Çmimi i shitjes nuk është i vlefshëm.');
+          final list = codes.text.split(RegExp(r'[\s,;]+')).where((x) => x.isNotEmpty).toList(), rate = parseNum(vat.text) ?? 0, title = name.text.trim().toLowerCase();
+          if (list.any((x) => x.length > 40)) throw const Fail('Barkodi është shumë i gjatë. Disa barkode ndahen me presje.');
+          final all = await api.read('/products${qs({'storeId': session.storeId})}').then((r) => J.list(r.data)).catchError((_) => <J>[]);
+          if (!m.mounted || !await sure(m, [
+            if (all.any((x) => x.s('id') != p?.s('id') && x.s('name').toLowerCase() == title)) 'Ekziston tashmë një produkt me emrin «${name.text.trim()}».',
+            if (s != p?.nn('salePrice') || p == null || parseNum(cost.text) != p.nn('costPrice')) ...priceWarnings(s, parseNum(cost.text), p?.n('salePrice')),
+            if (![0, 8, 18].contains(rate)) 'TVSH-ja ${qty(rate)}% nuk është normë e Kosovës (0, 8 ose 18): kuponi fiskal nuk do të lëshohet.',
+            for (final x in list) if (RegExp(r'^\d{13}$').hasMatch(x) && !validEan13(x)) 'Barkodi $x duket i shkruar gabim: shifra e fundit nuk përputhet.',
+          ])) {
+            return;
+          }
           final cid = cat == '+' ? J.of(await api.call('/categories', body: {'name': newCat.text.trim()})).s('id') : cat;
           await api.call('/products${p == null ? '' : '/${p.s('id')}'}', method: p == null ? 'POST' : 'PUT', body: {
-            'name': name.text.trim(), 'barcodes': codes.text.split(RegExp(r'[\s,;]+')).where((x) => x.isNotEmpty).toList(), 'categoryId': cid.isEmpty ? null : cid, 'unit': unit, 'salePrice': s, 'costPrice': parseNum(cost.text), 'vatRate': parseNum(vat.text) ?? 0,
+            'name': name.text.trim(), 'barcodes': list, 'categoryId': cid.isEmpty ? null : cid, 'unit': unit, 'salePrice': s, 'costPrice': parseNum(cost.text), 'vatRate': parseNum(vat.text) ?? 0,
             'minStock': parseNum(min.text) ?? 0, 'scaleCode': orNull(scale), 'quick': quick, 'storeId': store.s('id'), 'initialStock': p == null ? parseNum(stock.text) : null,
           }, key: p == null ? key : null);
           toast(p == null ? 'Produkti u shtua.' : 'Produkti u ruajt.');
@@ -160,7 +180,7 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
         }, kind: K.danger), children: [
           Txt('Emri', name, required: true, auto: p == null, max: 160),
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Expanded(child: Txt('Barkodi', codes, plain: true, enter: false, hint: 'Disa barkode ndahen me presje')),
+            Expanded(child: Txt('Barkodi', codes, plain: true, max: 2000, enter: false, hint: 'Disa barkode ndahen me presje')),
             if (isPhoneOs) ...[const SizedBox(width: 8), IcoBtn(LucideIcons.camera, 'Skano', () async {
               final x = await scanOne(m);
               if (x != null && !codes.text.contains(x)) codes.text = codes.text.trim().isEmpty ? x : '${codes.text.trim()}, $x';
@@ -169,10 +189,10 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
           Half(Sel('Kategoria', cat, [('', 'Pa kategori'), for (final c in cats) (c.s('id'), c.s('name')), ('+', '+ Kategori e re')], (v) => set(() => cat = v))),
           if (cat == '+') Half(Txt('Emri i kategorisë', newCat, required: true)),
           Half(Sel('Njësia', unit, [for (final u in {..._units, unit}) (u, u)], (v) => set(() => unit = v))),
-          if (session.can('products.cost')) Half(Txt('Çmimi i blerjes', cost, number: true, placeholder: '0,00', hint: 'Me TVSH', onChanged: (_) => set(() {}))),
+          if (session.can('products.cost')) Half(Txt('Çmimi i blerjes', cost, number: true, dec: 4, placeholder: '0,00', hint: 'Me TVSH', onChanged: (_) => set(() {}))),
           Half(Txt('Çmimi i shitjes', sale, number: true, required: true, placeholder: '0,00', enabled: p == null || priced, hint: s != null && s > 0 && c != null && c > 0 ? 'Marzha ${((1 - c / s) * 100).round()}%' : 'Me TVSH', onChanged: (_) => set(() {}))),
-          Half(Txt('TVSH %', vat, number: true, required: true)), Half(Txt('Stoku minimal', min, number: true, hint: 'Njoftohesh nën këtë sasi')),
-          if (p == null && session.can('stock.adjust')) Half(Txt('Stoku fillestar', stock, number: true, placeholder: '0', hint: store.s('name'))),
+          Half(Txt('TVSH %', vat, number: true, required: true, most: 100)), Half(Txt('Stoku minimal', min, number: true, dec: 3, most: 999999, weight: true, hint: 'Njoftohesh nën këtë sasi')),
+          if (p == null && session.can('stock.adjust')) Half(Txt('Stoku fillestar', stock, number: true, dec: 3, most: 999999, weight: true, placeholder: '0', hint: store.s('name'))),
           Half(Txt('Kodi i peshores', scale, plain: true, max: 5, keyboard: TextInputType.number, hint: 'Vetëm për mallra me peshë')),
           Check('Shfaqe te butonat e shpejtë në arkë (për bukë, perime etj.)', quick, (v) => set(() => quick = v)),
         ]);

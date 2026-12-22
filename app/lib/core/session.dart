@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -9,6 +10,7 @@ import 'json.dart';
 import 'local.dart';
 import 'money.dart';
 import 'offline.dart';
+import 'spare.dart';
 
 enum Stage { opening, server, login, ready }
 
@@ -17,6 +19,7 @@ late final Api api;
 late final Offline offline;
 late final Session session;
 late final Fiscal fiscal;
+late final Spare spare;
 
 class Session extends ChangeNotifier with WidgetsBindingObserver {
   Session() {
@@ -45,7 +48,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   bool canAny(List<String> p) => p.isEmpty || p.any(can);
 
   /// Serveri ende nuk ka pjesët e reja: shfaqet një njoftim për përditësim.
-  bool get oldServer => _me != null && !me.m.containsKey('twoStep');
+  bool get oldServer => _me != null && !superAdmin && !business.m.containsKey('stockPolicy');
 
   /// Hyri me PIN mbi një përdorues tjetër: arka hapet menjëherë.
   bool switched = false;
@@ -262,12 +265,22 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         if (canAny(perms)) await api.call(path).then((_) {}, onError: (Object e) => e is ApiError ? null : throw e);
       }
       local.pruneCached();
+      await saveDevice();
+      if (me.s('kind') == 'owner') await spare.daily(api, business, session.business.s('name'));
       if (uid == who) _warmed = DateTime.now();
     } catch (_) {
       // Pjesa tjetër merret herën tjetër.
     } finally {
       _warming = false;
     }
+  }
+
+  /// Kopja e çelësit të pajisjes te serveri, që të dhënat të hapen edhe nëse Windows-i e humb.
+  Future<void> saveDevice() async {
+    final mark = 'device:$businessId', id = local.vault.id;
+    if (local.get(mark) == id) return;
+    await api.call('/devices/$id', method: 'PUT', body: {'name': Platform.localHostname.isEmpty ? 'Pajisje' : Platform.localHostname, 'secret': local.vault.secret});
+    local.set(mark, id);
   }
 
   /// Një veprim që punon edhe pa internet; null do të thotë që pret në pajisje.

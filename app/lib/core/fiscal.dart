@@ -160,7 +160,13 @@ enum FiscalState { off, missing, ready }
 
 /// Gjendja fiskale e arkave të kësaj pajisjeje: çelësi, numrat dhe kuponi i radhës.
 class Fiscal {
-  Fiscal(this.local);
+  Fiscal(this.local) {
+    // Versioni i mëparshëm e ruante çelësin e nënshkrimit të hapur.
+    for (final r in local.db.select("select k, v from kv where k like 'fiscal:%'")) {
+      final d = J.of(jsonDecode(r['v'] as String));
+      if (d.has('secret')) local.setJson(r['k'] as String, {...d.m, 'sealed': local.vault.sealText(d.s('secret'))}..remove('secret'));
+    }
+  }
   final Local local;
   static String _k(String register) => 'fiscal:$register';
   J? device(String register) => local.json(_k(register)) == null ? null : J.of(local.json(_k(register)));
@@ -181,7 +187,7 @@ class Fiscal {
   }
 
   void save(String register, {required String mode, required FiscalKey key, required int nui, required int branch, required int pos, required int app, required String city, required int seq, String? certificate}) =>
-      local.setJson(_k(register), {'mode': mode, 'secret': key.secret, 'public': key.public, 'nui': nui, 'branch': branch, 'pos': pos, 'app': app, 'city': city, 'seq': max(seq, device(register)?.i('seq') ?? 0), 'certificate': certificate});
+      local.setJson(_k(register), {'mode': mode, 'sealed': local.vault.sealText(key.secret), 'public': key.public, 'nui': nui, 'branch': branch, 'pos': pos, 'app': app, 'city': city, 'seq': max(seq, device(register)?.i('seq') ?? 0), 'certificate': certificate});
 
   /// Krijon dhe nënshkruan kuponin. [items]: name, unit, qty, unitPrice, discount, total, vatRate, category.
   /// Për kthimet, [items] kanë edhe «vat»: pjesën e TVSH-së që kthehet.
@@ -209,7 +215,9 @@ class Fiscal {
       type: type, time: at.millisecondsSinceEpoch ~/ 1000, items: lines, groups: groups, reference: reference, discount: items.fold(0, (a, i) => a + cents(i.n('discount'))),
       payments: [for (final p in payments) if (p.n('amount') > 0) (_pay[p.s('method')] ?? 6, cents(p.n('amount')))],
     );
-    final key = FiscalKey.of(d.s('secret')), details = base64Encode(c.pos_()), citizen = base64Encode(c.citizen()), signature = key.sign(details), qr = '$citizen|${key.sign(citizen)}';
+    final secret = local.vault.openText(d.s('sealed'));
+    if (secret == null) throw const Fail('Çelësi fiskal i kësaj arke nuk hapet. Regjistrojeni përsëri arkën te Cilësimet.');
+    final key = FiscalKey.of(secret), details = base64Encode(c.pos_()), citizen = base64Encode(c.citizen()), signature = key.sign(details), qr = '$citizen|${key.sign(citizen)}';
     // Numri shpenzohet para se kuponi të përdoret: më mirë një vrimë në numërim sesa dy kuponë me të njëjtin numër.
     local.setJson(_k(register), {...d.m, 'seq': seq});
     return {

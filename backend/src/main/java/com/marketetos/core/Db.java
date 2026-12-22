@@ -74,5 +74,12 @@ public class Db {
         return find(sql, kv).orElseThrow(() -> ApiException.notFound("E dhëna nuk u gjet."));
     }
 
+    /** Lexon rreshtat një nga një, pa i mbajtur të gjithë në memorie; brenda një transaksioni. */
+    public void each(String sql, java.util.function.Consumer<String> row) {
+        var plain = new org.springframework.jdbc.core.JdbcTemplate(jdbc.getJdbcTemplate().getDataSource());
+        plain.setFetchSize(500);
+        plain.query(sql, rs -> { row.accept(rs.getString(1)); });
+    }
+
     public int exec(String sql, Object... kv) { return jdbc.update(sql, params(kv)); }
 }

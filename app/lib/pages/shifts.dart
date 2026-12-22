@@ -19,11 +19,12 @@ Future<bool> closeShift(BuildContext context, String id, {Future<void> Function(
   final done = await modal<J>(context, 'Mbyll arkën', (m) => FormBox(submit: 'Mbyll arkën', onSave: () async {
         final n = parseNum(sum.text);
         if (n == null || n < 0) throw const Fail('Shkruani shumën e numëruar.');
+        if (!await sure(m, [if (n >= 5000) 'Në sirtar u numëruan ${money(n)}. A është shuma e saktë?', if (n == 0) 'Po shkruani se në sirtar nuk ka asnjë para.'])) return;
         await before?.call();
         final r = await session.act('Mbyllje arke, numëruar', '/shifts/$id/close', {'countedCash': n, 'note': orNull(note)}, kind: 'close', key: key, total: n);
         if (m.mounted) Navigator.pop(m, J(r ?? {'later': true, 'countedCash': n}));
       }, children: [
-        Txt('Sa para ka realisht në sirtar?', sum, number: true, big: true, required: true, auto: true, placeholder: '0,00', hint: 'Numëroni të gjitha paratë, edhe kusurin e mëngjesit. Diferenca llogaritet pas mbylljes.'),
+        Txt('Sa para ka realisht në sirtar?', sum, number: true, most: 200000, big: true, required: true, auto: true, placeholder: '0,00', hint: 'Numëroni të gjitha paratë, edhe kusurin e mëngjesit. Diferenca llogaritet pas mbylljes.'),
         Txt('Shënim (opsional)', note),
       ]));
   if (done == null) return false;

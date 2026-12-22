@@ -756,6 +756,124 @@ class ApiTest {
     }
 
     @Test
+    void stockPolicyWarnsBlocksOrAllows() {
+        Market m = new Market();
+        var business = new HashMap<String, Object>(Map.of("name", "X", "vatRegistered", true, "defaultVat", 18, "receiptFooter", "", "expiryAlertDays", 7));
+        assertEquals("warn", m.owner.get("/auth/me").ok().get("business").get("stockPolicy").asString());
+        m.owner.post("/sales", m.sale("11", "1.99", "cash", "21.89")).ok(); // paralajmërimi është punë e arkës
+        eq("-1", m.stock());
+        business.put("stockPolicy", "block");
+        m.owner.put("/settings/business", business).ok();
+        var r = m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99"));
+        assertEquals("no_stock", r.fails(409).body().get("code").asString());
+        eq("-1", m.stock());
+        var late = m.sale("1", "1.99", "cash", "1.99");
+        late.put("offline", true);
+        m.owner.post("/sales", late).ok(); // ka ndodhur tashmë
+        eq("-2", m.stock());
+        business.remove("stockPolicy");
+        m.owner.put("/settings/business", business).ok(); // aplikacioni i vjetër nuk e ndryshon
+        assertEquals("block", m.owner.get("/auth/me").ok().get("business").get("stockPolicy").asString());
+        business.put("stockPolicy", "tjetër");
+        m.owner.put("/settings/business", business).fails(400);
+    }
+
+    @Test
+    void theSameInvoiceIsNotReceivedTwiceByMistake() {
+        Market m = new Market();
+        String supplier = m.owner.post("/supply/suppliers", Map.of("name", "D")).ok().get("id").asString();
+        var buy = new HashMap<String, Object>(Map.of("id", UUID.randomUUID(), "storeId", m.store, "supplierId", supplier, "invoiceNumber", "F-77", "items", List.of(Map.of("productId", m.product, "qty", 5, "unitCost", 1))));
+        m.owner.post("/supply/purchases", buy).ok();
+        m.owner.post("/supply/purchases", buy).ok(); // ridërgim i të njëjtit pranim
+        buy.put("id", UUID.randomUUID());
+        buy.put("invoiceNumber", " f-77 ");
+        assertEquals("duplicate_invoice", m.owner.post("/supply/purchases", buy).fails(409).body().get("code").asString());
+        eq("15", m.stock());
+        buy.put("confirmed", true);
+        m.owner.post("/supply/purchases", buy).ok();
+        eq("20", m.stock());
+    }
+
+    @Test
+    void deviceKeysAreKeptForTheOwnerOnly() {
+        Market m = new Market(), other = new Market();
+        String id = UUID.randomUUID().toString(), secret = Base64.getEncoder().encodeToString(new byte[32]), fake = Base64.getEncoder().encodeToString("x".repeat(32).getBytes());
+        Client cashier = m.staff("ark", List.of("pos.sell")), manager = m.staff("men", List.of("settings.manage"));
+        cashier.put("/devices/" + id, Map.of("name", "Arka 1", "secret", secret)).ok();
+        cashier.put("/devices/" + id, Map.of("name", "Arka 1", "secret", fake)).ok(); // nuk e ndryshon çelësin
+        cashier.post("/devices/keys", Map.of("password", "fjalekalim1-ri")).fails(403);
+        manager.post("/devices/keys", Map.of("password", "fjalekalim1-ri")).fails(403);
+        assertFalse(manager.get("/devices").ok().toString().contains(secret));
+        m.owner.post("/devices/keys", Map.of("password", "gabim")).fails(400);
+        assertEquals(secret, m.owner.post("/devices/keys", Map.of("password", "fjalekalim1-ri")).ok().get(0).get("secret").asString());
+        assertEquals(0, other.owner.post("/devices/keys", Map.of("password", "fjalekalim1-ri")).ok().size());
+        m.owner.post("/devices/" + id + "/encryption", Map.of("password", "fjalekalim1-ri", "on", false)).ok();
+        assertTrue(m.owner.get("/audit").ok().toString().contains("Fiku enkriptimin"));
+        other.owner.post("/devices/" + id + "/encryption", Map.of("password", "fjalekalim1-ri", "on", false)).fails(404);
+    }
+
+    @Test
+    void marketCopyRestoresEverythingButPasswords() throws Exception {
+        Market m = new Market(), other = new Market();
+        String customer = m.owner.post("/customers", Map.of("name", "K", "openingDebt", 7)).ok().get("id").asString(), supplier = m.owner.post("/supply/suppliers", Map.of("name", "D")).ok().get("id").asString();
+        var sale = m.sale("2", "1.99", "credit", "3.98");
+        sale.put("customerId", customer);
+        m.owner.post("/sales", sale).ok();
+        var cash = m.sale("1", "1.99", "cash", "1.99");
+        m.owner.post("/sales", cash).ok();
+        String line = m.owner.get("/sales/" + cash.get("id")).ok().get("items").get(0).get("id").asString();
+        m.owner.post("/sales/" + cash.get("id") + "/return", Map.of("id", UUID.randomUUID(), "registerId", m.register, "reason", "x", "method", "cash", "restock", true, "items", List.of(Map.of("saleItemId", line, "qty", 1)))).ok();
+        m.owner.post("/supply/purchases", Map.of("id", UUID.randomUUID(), "storeId", m.store, "supplierId", supplier, "items", List.of(Map.of("productId", m.product, "qty", 5, "unitCost", 1.1)))).ok();
+        m.owner.post("/expenses", Map.of("id", UUID.randomUUID(), "storeId", m.store, "category", "Rryma", "amount", 3, "method", "till", "registerId", m.register)).ok();
+        Client manager = m.staff("men", List.of("settings.manage"));
+        manager.get("/settings/copy").fails(403);
+
+        byte[] copy = raw("GET", "/settings/copy", m.owner, null).body();
+        String text = new String(new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(copy)).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(text.contains("$2a$") || text.contains("password_hash"));
+        assertFalse(text.contains(other.product));
+
+        // Çdo tabelë e marketit është ose në kopje, ose e lënë jashtë me qëllim.
+        var all = new TreeSet<String>();
+        db.list("select table_name from information_schema.columns where column_name = 'business_id' and table_schema = 'public'").forEach(t -> all.add(t.str("tableName")));
+        var known = new TreeSet<>(com.marketetos.copy.CopyTables.all());
+        assertEquals(all, known);
+
+        assertEquals(409, raw("POST", "/admin/restore", admin(), copy).statusCode()); // ekziston
+        UUID b = UUID.fromString(m.businessId);
+        String before = print(b);
+        for (String t : com.marketetos.copy.CopyTables.reversed()) db.exec("delete from " + t + " where business_id = :b", "b", b);
+        db.exec("delete from businesses where id = :b", "b", b);
+        assertEquals(400, raw("POST", "/admin/restore", admin(), Arrays.copyOf(copy, copy.length / 2)).statusCode()); // e prerë
+        assertEquals(400, raw("POST", "/admin/restore", admin(), "jo kopje".getBytes()).statusCode());
+        assertTrue(db.find("select id from businesses where id = :b", "b", b).isEmpty());
+        assertEquals(403, raw("POST", "/admin/restore", other.owner, copy).statusCode());
+        var back = raw("POST", "/admin/restore", admin(), copy);
+        assertEquals(200, back.statusCode(), new String(back.body()));
+        assertEquals(before, print(b));
+
+        assertEquals(401, new Client().post("/auth/login", Map.of("username", "own" + m.tag, "password", "fjalekalim1-ri")).status());
+        admin().post("/admin/businesses/" + b + "/reset-owner", Map.of("password", "fjalekalim1")).ok();
+        Client again = new Client().loginAndChange("own" + m.tag, "fjalekalim1");
+        eq("13", again.get("/products").ok().get(0).get("qty").decimalValue()); // 10 - 2 - 1 + 1 + 5
+    }
+
+    private String print(UUID business) {
+        var out = new StringBuilder();
+        for (String t : com.marketetos.copy.CopyTables.kept()) {
+            String row = t.equals("users") ? "to_jsonb(x) - array['password_hash','must_change_password','last_login_at']" : Set.of("audit_log", "stock_movements", "customer_ledger").contains(t) ? "to_jsonb(x) - 'id'" : "to_jsonb(x)";
+            var r = db.one("select count(*) as n, md5(coalesce(string_agg((" + row + ")::text, '' order by (" + row + ")::text), '')) as h from " + t + " x where business_id = :b", "b", business);
+            out.append(t).append(' ').append(r.get("n")).append(' ').append(r.get("h")).append('\n');
+        }
+        return out.toString();
+    }
+
+    private HttpResponse<byte[]> raw(String method, String path, Client c, byte[] body) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path)).header("Authorization", "Bearer " + c.token).header("Content-Type", "application/octet-stream")
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    @Test
     void recentSalesComeWithTheirLines() {
         Market m = new Market();
         m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99")).ok();

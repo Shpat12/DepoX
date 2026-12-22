@@ -11,7 +11,7 @@ import '../core/session.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../ui.dart';
-import 'pos.dart' show newId;
+import 'pos.dart' show byWeight, newId;
 
 Widget _status(J r) => r.s('status') == 'voided' ? const Pill('Anuluar', Tone.bad) : r.n('returned') > 0 ? Pill(r.n('returned') >= r.n('total') ? 'Kthyer' : 'Kthyer pjesërisht', Tone.warn) : const Pill('Në rregull', Tone.good);
 
@@ -123,6 +123,7 @@ class _SalesPageState extends State<SalesPage> with Queries {
           return FormBox(submit: 'Kthe ${money(euro(total))}', onSave: () async {
             if (items.isEmpty) throw const Fail('Shkruani sasinë e kthyer.');
             for (final (i, n) in items) {
+              if (!byWeight(i.s('unit')) && n != n.roundToDouble() && i.n('qty') == i.n('qty').roundToDouble()) throw Fail('«${i.s('name')}» kthehet me ${i.s('unit')} të plota.');
               if (n > left(i)) throw Fail('«${i.s('name')}»: mund të kthehen deri në ${qty(left(i))} ${i.s('unit')}.');
             }
             final sum = euro(total), why = reason.text.trim();

@@ -56,7 +56,8 @@ public class SaleService {
         known = existing(in.id());
         if (known != null) return known;
 
-        boolean vatRegistered = db.one("select vat_registered from businesses").bool("vatRegistered");
+        var business = db.one("select vat_registered, stock_policy from businesses");
+        boolean vatRegistered = business.bool("vatRegistered"), strict = !in.offline() && "block".equals(business.str("stockPolicy"));
         record Line(Item in, Db.Row p, BigDecimal discount, BigDecimal total, BigDecimal vatRate, BigDecimal vat) {}
         // TVSH-ja rrumbullakohet për secilën normë të kuponit; rreshtat e ndajnë mes vete pa mbetje.
         var byRate = new TreeMap<BigDecimal, BigDecimal>();
@@ -109,7 +110,11 @@ public class SaleService {
         if (credit.signum() > 0) ledger(in.customerId(), "sale", credit, in.id(), "Shitja #" + number, soldAt);
         // Rend i pandryshueshëm i produkteve = pa bllokime mes arkave që shesin të njëjtat artikuj.
         lines.stream().sorted(Comparator.comparing(l -> l.p().id("id")))
-                .forEach(l -> stock.move(store, l.p().id("id"), "sale", l.in().qty().negate(), l.p().num("costPrice"), in.id(), null, soldAt));
+                .forEach(l -> {
+                    BigDecimal after = stock.move(store, l.p().id("id"), "sale", l.in().qty().negate(), l.p().num("costPrice"), in.id(), null, soldAt);
+                    // Shitja pa internet ka ndodhur tashmë, prandaj nuk ndalohet kurrë.
+                    if (strict && after.signum() < 0) throw new ApiException(409, "no_stock", "Nuk ka mjaft stok për «" + l.p().str("name") + "»: mungojnë " + Money.qty(after.negate()) + " " + l.p().str("unit") + ".");
+                });
 
         if (discount.signum() > 0) audit.log("sale.discount", store, in.id(), "Zbritje " + Money.fmt(discount) + " në shitjen #" + number);
         if (!priceChanges.isEmpty()) audit.log("sale.price_override", store, in.id(), "Çmim tjetër nga katalogu në shitjen #" + number + ": " + String.join(", ", priceChanges));

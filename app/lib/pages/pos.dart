@@ -148,7 +148,44 @@ class _PosPageState extends State<PosPage> {
   int get total => lines.fold(0, (a, l) => a + l.net);
   int get discount => lines.fold(0, (a, l) => a + l.disc);
 
+  bool _asking = false;
+
+  /// Kontrolli para pagesës: stoku sipas rregullit të biznesit dhe sasitë që duken gabim shkrimi.
+  Future<bool> _checked() async {
+    if (_asking) return false;
+    final rule = session.business.sn('stockPolicy') ?? 'warn', have = {for (final p in products) p.s('id'): p.n('qty')}, sum = <String, double>{};
+    for (final l in lines) {
+      sum[l.id] = round3((sum[l.id] ?? 0) + l.qty);
+    }
+    final by = {for (final l in lines) l.id: l};
+    final short = [
+      if (rule != 'allow')
+        for (final e in sum.entries)
+          if (have[e.key] case final h? when e.value > h) '«${by[e.key]!.name}»: ${h > 0 ? 'në stok ka vetëm ${qty(h)} ${by[e.key]!.unit}' : 'nuk ka në stok'}, po shisni ${qty(e.value)}.',
+    ];
+    _asking = true;
+    try {
+      if (rule == 'block' && short.isNotEmpty) {
+        await modal<void>(context, 'Nuk ka mjaft stok', (m) => Gap([
+              Text(short.join('\n')), const Muted('Zvogëloni sasinë, ose regjistroni pranimin e mallit që mungon.', small: false),
+              Align(alignment: Alignment.centerRight, child: Btn('Kthehu te shporta', () => Navigator.pop(m), kind: K.primary)),
+            ]));
+        return false;
+      }
+      return await sure(context, [
+        ...short,
+        for (final l in lines) if (l.qty >= (byWeight(l.unit) ? 30 : 50)) '«${l.name}»: a janë vërtet ${qty(l.qty)} ${l.unit}? Gjithsej ${money(euro(l.net))}.',
+        if (total + discount > 0 && discount * 2 >= total + discount) 'Zbritja është ${money(euro(discount))}, gjysma e çmimit ose më shumë.',
+        for (final l in lines) if (l.price == 0) '«${l.name}» shitet me 0,00 €.',
+      ]) && mounted;
+    } finally {
+      _asking = false;
+    }
+  }
+
   void add(J p, double q) {
+    if (q > 9999) return toast('Sasia ${qty(q)} është shumë e madhe.', bad: true);
+    if (!byWeight(p.s('unit')) && q != q.roundToDouble()) return toast('«${p.s('name')}» shitet me ${p.s('unit')} të plota.', bad: true);
     final i = lines.indexWhere((l) => l.id == p.s('id') && l.price == p.n('salePrice'));
     if (i < 0) return setLines([...lines, Line(id: p.s('id'), name: p.s('name'), unit: p.s('unit'), price: p.n('salePrice'), vat: p.n('vatRate'), qty: q)]);
     final l = lines[i].copy(qty: round3(lines[i].qty + q));
@@ -280,16 +317,24 @@ class _PosPageState extends State<PosPage> {
 
   Future<void> _print(J r, {bool drawer = false}) => printer.receipt(r, session.business, store, drawer: drawer).catchError(fail);
 
-  void cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), (t) async {
+  Future<void> cash() async {
+    if (await _checked() && mounted) _cash();
+  }
+
+  void _cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), (t) async {
         await finish(total > 0 ? [{'method': 'cash', 'amount': euro(total)}] : [], tendered: t);
         if (m.mounted) Navigator.pop(m);
       }));
-  void card() {
-    if (total == 0) return;
-    ask(context, 'Pagesë me kartelë: ${money(euro(total))}', text: 'Kryeni pagesën në terminalin e bankës, pastaj konfirmoni këtu.', submit: 'Pagesa u krye', onOk: (_) => finish([{'method': 'card', 'amount': euro(total)}]));
+  Future<void> card() async {
+    if (total == 0 || !await _checked() || !mounted) return;
+    await ask(context, 'Pagesë me kartelë: ${money(euro(total))}', text: 'Kryeni pagesën në terminalin e bankës, pastaj konfirmoni këtu.', submit: 'Pagesa u krye', onOk: (_) => finish([{'method': 'card', 'amount': euro(total)}]));
   }
 
-  void split() => modal<void>(context, 'Me borxh ose e ndarë: ${money(euro(total))}', (m) => _Split(total, J(cat!).l('customers'), (p, c) async {
+  Future<void> split() async {
+    if (await _checked() && mounted) _split();
+  }
+
+  void _split() => modal<void>(context, 'Me borxh ose e ndarë: ${money(euro(total))}', (m) => _Split(total, J(cat!).l('customers'), (p, c) async {
         await finish(p, customer: c);
         if (m.mounted) Navigator.pop(m);
       }));
@@ -505,6 +550,13 @@ class _PosPageState extends State<PosPage> {
     );
   }
 
+  /// Stoku i mbetur, kur shporta e kalon atë dhe biznesi do paralajmërim.
+  double? _missing(Line l) {
+    if (session.business.s('stockPolicy') == 'allow') return null;
+    final have = products.where((p) => p.s('id') == l.id).firstOrNull?.nn('qty');
+    return have != null && lines.where((x) => x.id == l.id).fold(0.0, (a, x) => a + x.qty) > have ? have : null;
+  }
+
   Widget _line(Line l, bool newest) {
     final p = context.p, weight = byWeight(l.unit), minus = !weight && l.qty > 1;
     Widget step(IconData i, String label, void Function() f) => InkWell(onTap: f, child: SizedBox(width: 38, height: 38, child: Icon(i, size: 17, semanticLabel: '$label: ${l.name}')));
@@ -515,7 +567,8 @@ class _PosPageState extends State<PosPage> {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w600))), const SizedBox(width: 8), Amount(money(euro(l.net)), bold: true)]),
         const SizedBox(height: 4),
         Row(children: [
-          Expanded(child: Text.rich(TextSpan(text: '${money(l.price)}/${l.unit}', children: [if (l.pct > 0) TextSpan(text: '  -${qty(l.pct)}%', style: TextStyle(color: p.bad))]), style: TextStyle(color: p.muted, fontSize: 13))),
+          Expanded(child: Text.rich(TextSpan(text: '${money(l.price)}/${l.unit}', children: [
+            if (_missing(l) case final h?) TextSpan(text: h > 0 ? '  në stok ${qty(h)}' : '  pa stok', style: TextStyle(color: p.bad, fontWeight: FontWeight.w600)),if (l.pct > 0) TextSpan(text: '  -${qty(l.pct)}%', style: TextStyle(color: p.bad))]), style: TextStyle(color: p.muted, fontSize: 13))),
           Material(
             color: p.surface, clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: p.line)),
             child: Row(children: [
@@ -552,10 +605,10 @@ class _PosPageState extends State<PosPage> {
 
     modal<void>(context, 'Zbritje për gjithë shportën', (m) => StatefulBuilder(builder: (_, set) => FormBox(submit: 'Zbato', onSave: () async {
           final n = parseNum(c.text);
-          if (n == null || n < 0 || n > 100) throw const Fail('Përqindja duhet të jetë 0–100.');
+          if (n == null) throw const Fail('Përqindja duhet të jetë 0–100.');
           apply(m, n);
         }, children: [
-          Txt('Përqindja', c, number: true, big: true, auto: true, placeholder: '0', onChanged: (_) => set(() {})),
+          Txt('Përqindja', c, number: true, most: 100, big: true, auto: true, placeholder: '0', onChanged: (_) => set(() {})),
           Row(children: [for (final x in [0, 5, 10, 20]) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Btn('$x%', () => apply(m, x.toDouble()))))]),
           Muted('Rreth ${money((parseNum(c.text) ?? 0) * gross / 100)} zbritje'),
         ])));
@@ -565,6 +618,9 @@ class _PosPageState extends State<PosPage> {
     final sum = TextEditingController(), note = TextEditingController(), id = newId();
     var type = 'out';
     modal<void>(context, 'Hyrje ose dalje parash', (m) => FormBox(onSave: () async {
+          final n = parseNum(sum.text) ?? 0;
+          if (n <= 0) throw const Fail('Shkruani shumën.');
+          if (!await sure(m, [if (n >= 1000) '${type == 'in' ? 'Po hyjnë' : 'Po dalin'} ${money(n)}. A është shuma e saktë?'])) return;
           final r = await session.act(type == 'in' ? 'Hyrje parash' : 'Dalje parash', '/shifts/${reg!.s('shiftId')}/cash', {'type': type, 'amount': parseNum(sum.text), 'note': note.text.trim()}, kind: 'cash', key: id, total: parseNum(sum.text));
           toast(said(r, 'U regjistrua.'));
           if (m.mounted) Navigator.pop(m);
@@ -589,8 +645,9 @@ class _OpenState extends State<_Open> {
   Widget build(BuildContext context) => FormBox(cancel: false, submit: 'Hap arkën', onSave: () async {
         final n = parseNum(c.text.isEmpty ? '0' : c.text);
         if (n == null || n < 0) throw const Fail('Shuma nuk është e vlefshme.');
+        if (!await sure(context, [if (n >= 1000) 'Arka po hapet me ${money(n)} në sirtar. A është shuma e saktë?'])) return;
         await widget.onOpen(n);
-      }, children: [Txt('Paratë në sirtar në fillim', c, number: true, big: true, auto: true, placeholder: '0,00', hint: 'Kusuri me të cilin e filloni ditën')]);
+      }, children: [Txt('Paratë në sirtar në fillim', c, number: true, most: 20000, big: true, auto: true, placeholder: '0,00', hint: 'Kusuri me të cilin e filloni ditën')]);
 }
 
 class _Total extends StatelessWidget {
@@ -623,7 +680,7 @@ class _QtyState extends State<_Qty> {
       if (v <= 0) throw const Fail('Shkruani sasinë.');
       widget.onOk(v);
     }, children: [
-      Txt('Sasia (${widget.unit})', c, number: true, big: true, auto: true, placeholder: byWeight(widget.unit) ? '0,000' : '1', onChanged: (_) => setState(() {})),
+      Txt('Sasia (${widget.unit})', c, number: true, most: 9999, dec: byWeight(widget.unit) ? 3 : 0, weight: byWeight(widget.unit), big: true, auto: true, placeholder: byWeight(widget.unit) ? '0,000' : '1', onChanged: (_) => setState(() {})),
       _Total('${money(widget.price)}/${widget.unit}', money(n == null ? 0 : euro(lineGross(widget.price, n)))),
     ]);
   }
@@ -646,6 +703,7 @@ class _CashState extends State<_Cash> {
     return FormBox(submit: 'Përfundo (Enter)', onSave: () async {
       final t = parseNum(c.text);
       if (t != null && cents(t) < cents(widget.total)) throw const Fail('Shuma e dhënë është më e vogël se totali.');
+      if (t != null && t > widget.total + 500) throw const Fail('Shuma që dha klienti duket gabim. Mos skanuat një produkt në këtë fushë?');
       await widget.onPay(t);
     }, children: [
       Txt('Klienti dha', c, number: true, big: true, auto: true, placeholder: money(widget.total), hint: 'Lëreni bosh nëse dha shumën e saktë', onChanged: (_) => setState(() {})),

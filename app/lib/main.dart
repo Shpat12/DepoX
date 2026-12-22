@@ -9,6 +9,7 @@ import 'core/local.dart';
 import 'core/offline.dart';
 import 'core/print.dart';
 import 'core/session.dart';
+import 'core/spare.dart';
 import 'files.dart';
 import 'lock.dart';
 import 'pages/settings.dart';
@@ -31,6 +32,7 @@ Future<void> boot([String? dbPath]) async {
   offline = Offline(local, api);
   printer = PrintService(local);
   fiscal = Fiscal(local);
+  spare = Spare(local, offline);
   session = Session();
   session.onSignedOut = lock.clear;
   lock.start();

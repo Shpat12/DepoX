@@ -115,7 +115,7 @@ class _ShellState extends State<Shell> {
         const Expanded(child: AdminPage()),
       ])));
     }
-    return ListenableBuilder(listenable: Listenable.merge([page, offline, api.online, session, lock, _alerts]), builder: (context, _) => _shell(context));
+    return ListenableBuilder(listenable: Listenable.merge([page, offline, spare, api.online, session, lock, _alerts]), builder: (context, _) => _shell(context));
   }
 
   Widget _shell(BuildContext context) {
@@ -123,6 +123,7 @@ class _ShellState extends State<Shell> {
     final nav = _nav.where((n) => session.canAny(n.perms)).toList();
     final at = nav.firstWhere((n) => n.id == page.value, orElse: () => nav.first);
     final stores = session.stores;
+    final since = offline.oldest(session.businessId), waited = since == null ? null : DateTime.now().difference(since);
     final pending = offline.of(session.businessId), failed = pending.any((i) => i.error != null);
     final body = Column(children: [
       Container(
@@ -142,6 +143,10 @@ class _ShellState extends State<Shell> {
         ]),
       ),
       if (session.oldServer) const Note('Serveri është më i vjetër se aplikacioni. Përditësojeni serverin, përndryshe disa pjesë nuk punojnë.', bad: true),
+      if (waited != null && waited.inHours >= 1)
+        Note('${pending.length} veprime presin prej ${waited.inHours >= 24 ? '${waited.inDays} ditësh' : '${waited.inHours} orësh'} dhe gjenden vetëm në këtë pajisje. Lidheni me internetin që të dërgohen.', bad: waited.inHours >= 24),
+      if (local.locked.isNotEmpty && at.id != 'settings') Note('Të dhënat e mëparshme të kësaj pajisjeje janë të kyçura. I hap pronari te Cilësimet.', bad: true, trailing: Btn('Cilësimet', () => page.value = 'settings', small: true)),
+      if (spare.problem case final x? when at.id != 'settings') Note(x, bad: true),
       if (session.me.b('subscriptionExpired')) const Note('Abonimi ka skaduar. Të dhënat i shihni, por nuk mund të regjistroni shitje. Kontaktoni administratorin.', bad: true),
       Expanded(child: stores.isEmpty ? const Empty('Nuk keni qasje në asnjë pikë shitjeje. Kontaktoni pronarin.') : KeyedSubtree(key: ValueKey('${at.id}:${session.storeId}'), child: at.page())),
     ]);

@@ -12,7 +12,7 @@ public class InfoController {
     /** Rritet kur një ndryshim i serverit nuk punon më me aplikacionet e vjetra. */
     static final int API = 1;
     /** Rritet kur aplikacioni i ri ka nevojë për një server të ri. */
-    static final int LEVEL = 2;
+    static final int LEVEL = 3;
 
     @Access(kind = Kind.PUBLIC)
     @GetMapping

@@ -1,9 +1,11 @@
 package com.marketetos.core;
 
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PermissionDeniedDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -11,6 +13,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.Map;
@@ -43,6 +46,16 @@ public class ErrorHandler {
         log.warn("Shkelje integriteti: {}", e.getMostSpecificCause().getMessage());
         return body(400, "invalid", "Të dhëna të pavlefshme ose të palidhura me këtë market.");
     }
+
+    /** Databaza vetë e ndaloi një rresht të një marketi tjetër: për të huajin ai rresht nuk ekziston. */
+    @ExceptionHandler
+    ResponseEntity<Object> foreign(PermissionDeniedDataAccessException e) {
+        log.warn("Tentim mbi të dhënat e një marketi tjetër: {}", e.getMostSpecificCause().getMessage());
+        return body(404, "not_found", "E dhëna nuk u gjet.");
+    }
+
+    @ExceptionHandler({MultipartException.class, InvalidParameterException.class})
+    ResponseEntity<Object> malformed(Exception e) { return body(400, "invalid", "Kërkesë e pavlefshme."); }
 
     /** Bllokime të përkohshme në databazë: klienti mund të provojë përsëri. */
     @ExceptionHandler

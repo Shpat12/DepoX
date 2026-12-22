@@ -38,6 +38,13 @@ class _CustomersPageState extends State<CustomersPage> with Queries {
   void edit(J? c) {
     final name = ctl(c?.s('name')), phone = ctl(c?.s('phone')), note = ctl(c?.s('note')), limit = ctl(numText(c?.nn('creditLimit'))), debt = ctl(), key = newId();
     modal<void>(context, c?.s('name') ?? 'Klient i ri', (m) => FormBox(onSave: () async {
+          final n = name.text.trim().toLowerCase(), owed = parseNum(debt.text) ?? 0;
+          if (!await sure(m, [
+            if (q.list.any((x) => x.s('id') != c?.s('id') && x.s('name').toLowerCase() == n)) 'Ekziston tashmë një klient me emrin «${name.text.trim()}».',
+            if (owed >= 2000) 'Borxhi i vjetër është ${money(owed)}. A është shuma e saktë?',
+          ])) {
+            return;
+          }
           await api.call('/customers${c == null ? '' : '/${c.s('id')}'}', method: c == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), 'phone': orNull(phone), 'note': orNull(note), 'creditLimit': parseNum(limit.text), 'openingDebt': c == null ? parseNum(debt.text) : null}, key: c == null ? key : null);
           toast('U ruajt.');
           if (m.mounted) Navigator.pop(m);

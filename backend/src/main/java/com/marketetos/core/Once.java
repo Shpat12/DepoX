@@ -19,6 +19,8 @@ import java.util.function.Supplier;
 @Component
 public class Once {
     private static final Duration OLDEST = Duration.ofDays(45);
+    /** Përgjigjet e ruajtura janë tonat: kufijtë e tekstit që vjen nga jashtë nuk vlejnë për to. */
+    private static final ObjectMapper SAVED = new ObjectMapper();
     private final Db db;
     private final ObjectMapper json;
 
@@ -50,7 +52,7 @@ public class Once {
         if (db.exec("insert into idempotency (key, path) values (:k, :p) on conflict do nothing", "k", key, "p", path) == 0) {
             var old = db.one("select path, response from idempotency where key = :k", "k", key);
             if (!old.str("path").equals(path)) throw ApiException.conflict("Ky çelës i takon një veprimi tjetër.");
-            return json.readValue(old.str("response"), Map.class);
+            return SAVED.readValue(old.str("response"), Map.class);
         }
         Map<String, Object> out = action.get();
         db.exec("update idempotency set response = :r where key = :k", "r", json.writeValueAsString(out), "k", key);

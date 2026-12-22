@@ -13,7 +13,9 @@ import 'ui.dart';
 
 typedef Doc = ({String name, Uint8List bytes});
 
-Future<Doc?> pickDoc(List<String> types) async {
+/// Zgjedhja e skedarit; provat e zëvendësojnë.
+Future<Doc?> Function(List<String> types) pickDoc = _pickDoc;
+Future<Doc?> _pickDoc(List<String> types) async {
   final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: types);
   return f == null ? null : (name: f.name, bytes: await f.readAsBytes());
 }
