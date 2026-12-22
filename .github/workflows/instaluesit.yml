@@ -78,8 +78,9 @@ jobs:
         run: |
           powershell -c "Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service"
           export PATH="$(cygpath "$PGBIN"):$PATH"
-          bash packaging/server.sh ../server/marketetos.jar
+          bash packaging/server.sh ../server/marketetos.jar 8080 && bash packaging/server.sh ../server/marketetos.jar 8081
           flutter test integration_test/full_test.dart -d windows --dart-define=SERVER=localhost:8080
+          flutter test integration_test/roles_test.dart -d windows --dart-define=SERVER=localhost:8081
 
   android:
     needs: server
