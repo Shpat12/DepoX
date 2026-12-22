@@ -2,9 +2,12 @@ package com.marketetos.finance;
 
 import com.marketetos.core.*;
 import com.marketetos.stock.StockController;
+import jakarta.validation.constraints.*;
+import org.springframework.http.*;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -13,19 +16,24 @@ import java.util.*;
 @Transactional
 public class ReportController {
     private final Db db;
+    private final Audit audit;
 
-    public ReportController(Db db) { this.db = db; }
+    public ReportController(Db db, Audit audit) {
+        this.db = db;
+        this.audit = audit;
+    }
 
     /**
      * Çdo rresht i shitur (+) dhe i kthyer (-). Fitimi llogaritet pa TVSH; kur malli i kthyer nuk futet në stok
-     * (i dëmtuar), kostoja e tij mbetet shpenzim.
+     * (i dëmtuar), kostoja e tij mbetet shpenzim. TVSH-ja dhe kostoja janë ruajtur në cent të plotë që në shitje,
+     * prandaj ditët, muajt, kategoritë dhe totali mblidhen gjithmonë saktësisht.
      */
     private static final String LINES = """
             with lines as (
-              select s.store_id, s.id as sale_id, s.user_id, s.sold_at as at, i.product_id, i.qty, i.total, i.total / (1 + i.vat_rate / 100) as net, i.qty * i.unit_cost / (1 + i.vat_rate / 100) as cost
+              select s.store_id, s.id as sale_id, s.user_id, s.sold_at as at, i.product_id, i.qty, i.total, i.vat_rate, i.vat, i.total - i.vat as net, i.cost
               from sales s join sale_items i on i.sale_id = s.id where s.status = 'completed' and s.store_id = any(:stores) and %s
               union all
-              select r.store_id, null, s.user_id, r.created_at, i.product_id, -i.qty, -i.total, -i.total / (1 + i.vat_rate / 100), case when r.restock then -i.qty * i.unit_cost / (1 + i.vat_rate / 100) else 0 end
+              select r.store_id, null, s.user_id, r.created_at, i.product_id, -i.qty, -i.total, i.vat_rate, -i.vat, i.vat - i.total, case when r.restock then -i.cost else 0 end
               from returns r join return_items i on i.return_id = r.id join sales s on s.id = r.sale_id where r.store_id = any(:stores) and %s
             ) """.formatted(Range.on("s.sold_at"), Range.on("r.created_at"));
 
@@ -37,8 +45,8 @@ public class ReportController {
     }
 
     private Db.Row totals(UUID storeId, Range r) {
-        var t = db.one(LINES + "select count(distinct sale_id) as sales, round(coalesce(sum(total), 0), 2) as revenue, round(coalesce(sum(net), 0), 2) as net_revenue,"
-                + " round(coalesce(sum(cost), 0), 2) as cost, round(coalesce(sum(net - cost), 0), 2) as profit from lines", params(storeId, r));
+        var t = db.one(LINES + "select count(distinct sale_id) as sales, coalesce(sum(total), 0) as revenue, coalesce(sum(vat), 0) as vat, coalesce(sum(net), 0) as net_revenue,"
+                + " coalesce(sum(cost), 0) as cost, coalesce(sum(net - cost), 0) as profit from lines", params(storeId, r));
         return hide(List.of(t)).getFirst();
     }
 
@@ -55,7 +63,7 @@ public class ReportController {
             out.put("allTime", db.one("select count(*) as sales, coalesce(sum(total), 0) - (select coalesce(sum(total), 0) from returns where store_id = any(:s)) as revenue from sales where status = 'completed' and store_id = any(:s)", "s", stores));
             out.put("days", days(storeId, new Range(today.minusDays(13), today), "day"));
             out.put("top", top(storeId, new Range(today.minusDays(6), today), 6));
-            if (stores.length > 1) out.put("stores", hide(db.list(LINES + "select st.id, st.name, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue, round(coalesce(sum(l.net - l.cost), 0), 2) as profit"
+            if (stores.length > 1) out.put("stores", hide(db.list(LINES + "select st.id, st.name, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue, coalesce(sum(l.net - l.cost), 0) as profit"
                     + " from stores st left join lines l on l.store_id = st.id where st.id = any(:stores) group by st.id, st.name order by revenue desc", params(storeId, new Range(today, today)))));
         } else if (Ctx.can(Perm.SELL)) {
             out.put("mine", db.one("select count(*) as sales, coalesce(sum(total), 0) as revenue from sales s where s.status = 'completed' and s.store_id = any(:stores) and s.user_id = :u and " + Range.on("s.sold_at"),
@@ -102,14 +110,14 @@ public class ReportController {
     }
 
     private List<Db.Row> days(UUID storeId, Range r, String group) {
-        String step = switch (group) { case "week" -> "week"; case "month" -> "month"; default -> "day"; };
+        String step = switch (group) { case "week" -> "week"; case "month" -> "month"; case "year" -> "year"; default -> "day"; };
         return hide(db.list(LINES + ", d as (select distinct date_trunc('" + step + "', x)::date as day from generate_series(:from::date, :to::date, interval '1 day') x)"
-                + " select d.day, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue, round(coalesce(sum(l.net - l.cost), 0), 2) as profit"
+                + " select d.day, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue, coalesce(sum(l.net - l.cost), 0) as profit"
                 + " from d left join lines l on date_trunc('" + step + "', l.at at time zone :tz)::date = d.day group by d.day order by d.day", params(storeId, r)));
     }
 
     private List<Db.Row> top(UUID storeId, Range r, int limit) {
-        return hide(db.list(LINES + "select p.id, p.name, p.unit, sum(l.qty) as qty, sum(l.total) as revenue, round(sum(l.net - l.cost), 2) as profit from lines l join products p on p.id = l.product_id"
+        return hide(db.list(LINES + "select p.id, p.name, p.unit, sum(l.qty) as qty, sum(l.total) as revenue, sum(l.net - l.cost) as profit from lines l join products p on p.id = l.product_id"
                 + " group by p.id, p.name, p.unit having sum(l.qty) > 0 order by revenue desc limit " + limit, params(storeId, r)));
     }
 
@@ -121,13 +129,141 @@ public class ReportController {
         var out = new LinkedHashMap<String, Object>();
         out.put("totals", totals(storeId, r));
         out.put("series", days(storeId, r, group));
+        // E njëjta periudhë një vit më parë, për krahasim.
+        Range before = new Range(from.minusYears(1), to.minusYears(1));
+        out.put("lastYear", totals(storeId, before));
         out.put("top", top(storeId, r, 50));
-        out.put("categories", hide(db.list(LINES + "select coalesce(c.name, 'Pa kategori') as name, sum(l.total) as revenue, round(sum(l.net - l.cost), 2) as profit from lines l join products p on p.id = l.product_id left join categories c on c.id = p.category_id group by 1 order by revenue desc", p)));
+        out.put("categories", hide(db.list(LINES + "select coalesce(c.name, 'Pa kategori') as name, sum(l.total) as revenue, sum(l.net - l.cost) as profit from lines l join products p on p.id = l.product_id left join categories c on c.id = p.category_id group by 1 order by revenue desc", p)));
         out.put("cashiers", db.list(LINES + "select u.id, u.full_name as name, count(distinct l.sale_id) as sales, sum(l.total) as revenue from lines l join users u on u.id = l.user_id group by u.id, u.full_name order by revenue desc", p));
         out.put("hours", db.list(LINES + "select h as hour, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue from generate_series(0, 23) h left join lines l on l.sale_id is not null and extract(hour from l.at at time zone :tz) = h group by h order by h", p));
         out.put("payments", db.list("select p.method, sum(p.amount) as amount from sale_payments p join sales s on s.id = p.sale_id where s.status = 'completed' and s.store_id = any(:stores) and " + Range.on("s.sold_at") + " group by p.method order by amount desc", p));
         return out;
     }
+
+    /** Humbjet e mallit pa TVSH: dëmtime, korrigjime dhe diferenca inventari. */
+    static final String LOSSES = """
+            select m.store_id, m.created_at as at, round(-m.qty * m.unit_cost * 100 / (100 + case when b.vat_registered then p.vat_rate else 0 end), 2) as amount
+            from stock_movements m join products p on p.id = m.product_id cross join businesses b
+            where m.type in ('waste', 'adjust', 'inventory') and m.store_id = any(:stores) and """ + Range.on("m.created_at");
+
+    /** Viti muaj pas muaji, me vitin e kaluar përkrah. */
+    @Access(Perm.REPORTS)
+    @GetMapping("/reports/year")
+    public Map<String, Object> year(@RequestParam(required = false) UUID storeId, @RequestParam @Min(2000) @Max(2100) int year) {
+        Range r = new Range(LocalDate.of(year - 1, 1, 1), LocalDate.of(year, 12, 31));
+        Object[] p = params(storeId, r);
+        boolean costs = Ctx.can(Perm.COSTS);
+        String zero = "revenue|vat|netRevenue|cost|profit|expenses|losses|netProfit|lastRevenue|lastNetProfit";
+        var months = new ArrayList<Map<String, Object>>();
+        for (int m = 1; m <= 12; m++) {
+            var row = new LinkedHashMap<String, Object>(Map.of("month", m, "sales", 0L));
+            for (String k : zero.split("\\|")) row.put(k, Money.ZERO);
+            months.add(row);
+        }
+        String month = "extract(year from %1$s)::int as y, extract(month from %1$s)::int as m";
+        var sold = db.list(LINES + "select " + month.formatted("(at at time zone :tz)") + ", count(distinct sale_id) as sales, sum(total) as revenue, sum(vat) as vat, sum(net) as net, sum(cost) as cost from lines group by 1, 2", p);
+        for (var s : sold) {
+            var row = months.get((int) s.lng("m") - 1);
+            var profit = s.num("net").subtract(s.num("cost"));
+            if (s.lng("y") < year) {
+                row.put("lastRevenue", s.num("revenue"));
+                add(row, "lastNetProfit", profit);
+                continue;
+            }
+            row.put("sales", s.get("sales"));
+            row.put("revenue", s.num("revenue"));
+            row.put("vat", s.num("vat"));
+            row.put("netRevenue", s.num("net"));
+            row.put("cost", s.num("cost"));
+            row.put("profit", profit);
+            add(row, "netProfit", profit);
+        }
+        if (costs) {
+            minus(months, year, "expenses", db.list("select " + month.formatted("spent_on") + ", sum(amount) as amount from expenses where store_id = any(:stores) and deleted_at is null and spent_on between :from and :to group by 1, 2", p));
+            minus(months, year, "losses", db.list("select " + month.formatted("(l.at at time zone :tz)") + ", sum(l.amount) as amount from (" + LOSSES + ") l group by 1, 2", p));
+        } else months.forEach(m -> m.keySet().removeAll(Set.of("cost", "profit", "expenses", "losses", "netProfit", "lastNetProfit")));
+        var total = new LinkedHashMap<String, Object>(Map.of("sales", months.stream().mapToLong(m -> ((Number) m.get("sales")).longValue()).sum()));
+        for (String k : zero.split("\\|"))
+            if (months.getFirst().containsKey(k)) total.put(k, months.stream().map(m -> (BigDecimal) m.get(k)).reduce(Money.ZERO, BigDecimal::add));
+        return Map.of("year", year, "months", months, "total", total);
+    }
+
+    private static void add(Map<String, Object> row, String key, BigDecimal v) { row.put(key, ((BigDecimal) row.get(key)).add(v)); }
+
+    private static void minus(List<Map<String, Object>> months, int year, String key, List<Db.Row> rows) {
+        for (var x : rows) {
+            var row = months.get((int) x.lng("m") - 1);
+            if (x.lng("y") == year) add(row, key, x.num("amount"));
+            add(row, x.lng("y") == year ? "netProfit" : "lastNetProfit", x.num("amount").negate());
+        }
+    }
+
+    /** Skedari Excel për kontabilistin: shitjet sipas TVSH-së, blerjet, shpenzimet, arkëtimet dhe pagesat e periudhës. */
+    @Access(Perm.REPORTS)
+    @GetMapping("/reports/accountant")
+    public ResponseEntity<byte[]> accountant(@RequestParam(required = false) UUID storeId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        var f = finance(storeId, from, to);
+        Range r = Range.of(from, to);
+        Object[] p = params(storeId, r);
+        var b = db.one("select name, tax_number, address from businesses");
+        var x = new Xlsx();
+        var sum = x.sheet("Përmbledhje", "Përshkrimi", "Vlera");
+        sum.row("Biznesi", b.str("name"));
+        sum.row("Numri fiskal (NUI)", b.str("taxNumber"));
+        sum.row("Pikat", String.join(", ", db.list("select name from stores where id = any(:s) order by created_at", "s", Ctx.stores(storeId)).stream().map(s -> s.str("name")).toList()));
+        sum.row("Nga data", from);
+        sum.row("Deri më", to);
+        sum.row("Shitjet me TVSH (pa kthimet)", f.get("revenue"));
+        for (var v : db.list(LINES + "select vat_rate, sum(total) as total, sum(vat) as vat, sum(net) as net from lines group by vat_rate order by vat_rate", p)) {
+            String rate = Money.qty(v.num("vatRate")).replace('.', ',') + "%";
+            sum.row("Baza me normën " + rate, v.num("net"));
+            sum.row("TVSH " + rate, v.num("vat"));
+        }
+        sum.row("Shitjet pa TVSH", f.get("netRevenue"));
+        sum.row("TVSH gjithsej", f.get("vat"));
+        sum.row("Kosto e mallit të shitur (pa TVSH)", f.get("cost"));
+        sum.row("Fitimi bruto", f.get("profit"));
+        sum.row("Shpenzimet", f.get("expensesTotal"));
+        sum.row("Humbje malli", f.get("losses"));
+        sum.row("Fitimi neto (para tatimit)", f.get("netProfit"));
+
+        var s = x.sheet("Shitjet", "Data", "Pika", "Norma e TVSH %", "Shitur me TVSH", "Kthyer me TVSH", "Neto me TVSH", "Baza pa TVSH", "TVSH");
+        for (var v : db.list(LINES + """
+                select (l.at at time zone :tz)::date as day, st.name as store, l.vat_rate, coalesce(sum(l.total) filter (where l.sale_id is not null), 0) as sold,
+                  coalesce(-sum(l.total) filter (where l.sale_id is null), 0) as returned, sum(l.total) as total, sum(l.net) as net, sum(l.vat) as vat
+                from lines l join stores st on st.id = l.store_id group by 1, 2, 3 order by 1, 2, 3""", p))
+            s.row(v.get("day"), v.get("store"), v.get("vatRate"), v.get("sold"), v.get("returned"), v.get("total"), v.get("net"), v.get("vat"));
+
+        var buy = x.sheet("Blerjet", "Data e faturës", "Pika", "Distributori", "Numri fiskal", "Nr. i faturës", "Totali me TVSH", "TVSH e llogaritur*", "Paguar", "Mbetur", "Afati");
+        for (var v : db.list("""
+                select u.invoice_date, st.name as store, s.name as supplier, s.tax_number, coalesce(nullif(u.invoice_number, ''), '#' || u.number) as no, u.total, u.paid, u.due_date,
+                  (select coalesce(sum(round(round(i.qty * i.unit_cost, 2) * p.vat_rate / (100 + p.vat_rate), 2)), 0) from purchase_items i join products p on p.id = i.product_id where i.purchase_id = u.id) as vat
+                from purchases u join suppliers s on s.id = u.supplier_id join stores st on st.id = u.store_id
+                where u.store_id = any(:stores) and u.invoice_date between :from and :to order by u.invoice_date, u.number""", p))
+            buy.row(v.get("invoiceDate"), v.get("store"), v.get("supplier"), v.get("taxNumber"), v.get("no"), v.get("total"), v.get("vat"), v.get("paid"), v.num("total").subtract(v.num("paid")), v.get("dueDate"));
+        buy.row();
+        buy.row("* Llogaritur nga norma e secilit produkt. Për deklarim përdorni TVSH-në e shkruar në faturë.");
+
+        var e = x.sheet("Shpenzimet", "Data", "Pika", "Lloji", "Shuma", "Mënyra e pagesës", "Shënim");
+        for (var v : db.list("select e.spent_on, st.name as store, e.category, e.amount, e.method, e.note from expenses e join stores st on st.id = e.store_id where e.store_id = any(:stores) and e.deleted_at is null and e.spent_on between :from and :to order by e.spent_on, e.created_at", p))
+            e.row(v.get("spentOn"), v.get("store"), v.get("category"), v.get("amount"), METHODS.get(v.str("method")), v.get("note"));
+
+        var in = x.sheet("Arkëtimet", "Data", "Pika", "Shitje cash", "Shitje me kartelë", "Shitje me borxh");
+        for (var v : db.list("""
+                select (s.sold_at at time zone :tz)::date as day, st.name as store, coalesce(sum(p.amount) filter (where p.method = 'cash'), 0) as cash,
+                  coalesce(sum(p.amount) filter (where p.method = 'card'), 0) as card, coalesce(sum(p.amount) filter (where p.method = 'credit'), 0) as credit
+                from sales s join sale_payments p on p.sale_id = s.id join stores st on st.id = s.store_id
+                where s.status = 'completed' and s.store_id = any(:stores) and """ + Range.on("s.sold_at") + " group by 1, 2 order by 1, 2", p))
+            in.row(v.get("day"), v.get("store"), v.get("cash"), v.get("card"), v.get("credit"));
+
+        var pay = x.sheet("Pagesat", "Data", "Pika", "Distributori", "Shuma", "Mënyra e pagesës", "Shënim");
+        for (var v : db.list("select (p.paid_at at time zone :tz)::date as day, st.name as store, s.name as supplier, p.amount, p.method, p.note from supplier_payments p join suppliers s on s.id = p.supplier_id join stores st on st.id = p.store_id where p.store_id = any(:stores) and " + Range.on("p.paid_at") + " order by p.paid_at", p))
+            pay.row(v.get("day"), v.get("store"), v.get("supplier"), v.get("amount"), METHODS.get(v.str("method")), v.get("note"));
+        audit.log("report.export", storeId, null, "Nxori skedarin për kontabilistin, " + from + " deri " + to);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).body(x.bytes());
+    }
+
+    private static final Map<String, String> METHODS = Map.of("cash", "Cash", "till", "Cash nga arka", "bank", "Bankë", "card", "Kartelë");
 
     /** Stoku që nuk lëviz: para të bllokuara në rafte. */
     @Access(Perm.REPORTS)
@@ -149,13 +285,11 @@ public class ReportController {
         Object[] p = params(storeId, r);
         var t = totals(storeId, r);
         var out = new LinkedHashMap<String, Object>(t);
-        out.put("vat", t.num("revenue").subtract(t.num("netRevenue")));
         var expenses = db.list("select category, sum(amount) as amount from expenses where store_id = any(:stores) and deleted_at is null and spent_on between :from and :to group by category order by amount desc", p);
         out.put("expenses", expenses);
-        var total = expenses.stream().map(e -> e.num("amount")).reduce(Money.ZERO, java.math.BigDecimal::add);
+        var total = expenses.stream().map(e -> e.num("amount")).reduce(Money.ZERO, BigDecimal::add);
         out.put("expensesTotal", total);
-        var losses = db.one("select round(coalesce(-sum(m.qty * m.unit_cost / (1 + case when b.vat_registered then p.vat_rate else 0 end / 100)), 0), 2) as v from stock_movements m join products p on p.id = m.product_id cross join businesses b"
-                + " where m.type in ('waste', 'adjust', 'inventory') and m.store_id = any(:stores) and " + Range.on("m.created_at"), p).num("v");
+        var losses = db.one("select coalesce(sum(l.amount), 0) as v from (" + LOSSES + ") l", p).num("v");
         out.put("losses", losses);
         out.put("netProfit", t.num("profit").subtract(total).subtract(losses));
         out.put("purchases", db.one("select coalesce(sum(total), 0) as total, count(*) as count from purchases where store_id = any(:stores) and invoice_date between :from and :to", p));

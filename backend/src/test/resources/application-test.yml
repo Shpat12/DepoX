@@ -5,3 +5,6 @@ spring:
     clean-disabled: false
 app:
   admin-password: admin-test-1
+
+  fiscal-test-url: http://127.0.0.1:18099
+  fiscal-live-url: http://127.0.0.1:18098

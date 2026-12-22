@@ -1,6 +1,7 @@
 package com.marketetos.pos;
 
 import com.marketetos.core.*;
+import com.marketetos.fiscal.FiscalService;
 import com.marketetos.stock.StockService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -16,12 +17,14 @@ public class SaleService {
     private final Audit audit;
     private final StockService stock;
     private final ShiftService shifts;
+    private final FiscalService fiscal;
 
-    public SaleService(Db db, Audit audit, StockService stock, ShiftService shifts) {
+    public SaleService(Db db, Audit audit, StockService stock, ShiftService shifts, FiscalService fiscal) {
         this.db = db;
         this.audit = audit;
         this.stock = stock;
         this.shifts = shifts;
+        this.fiscal = fiscal;
     }
 
     public record Item(@NotNull UUID productId, @NotNull @Positive @Digits(integer = 9, fraction = 3) BigDecimal qty,
@@ -31,10 +34,10 @@ public class SaleService {
     /** offline = shitja ka ndodhur pa internet dhe po dërgohet më vonë; soldBy = arkëtari që e ka kryer. */
     public record Sale(@NotNull UUID id, @NotNull UUID registerId, @NotNull UUID shiftId, UUID customerId, UUID soldBy, Instant soldAt, boolean offline,
                        @NotEmpty @Size(max = 500) List<@Valid Item> items, @NotNull @Size(max = 3) List<@Valid Pay> payments,
-                       @Digits(integer = 8, fraction = 2) BigDecimal tendered) {}
+                       @Digits(integer = 8, fraction = 2) BigDecimal tendered, @Valid FiscalService.Coupon fiscal) {}
     public record ReturnItem(@NotNull UUID saleItemId, @NotNull @Positive @Digits(integer = 9, fraction = 3) BigDecimal qty) {}
     public record Return(@NotNull UUID id, UUID registerId, @NotBlank(message = "shkruani arsyen") String reason,
-                         @NotNull @Pattern(regexp = "cash|card|credit") String method, boolean restock, @NotEmpty List<@Valid ReturnItem> items) {}
+                         @NotNull @Pattern(regexp = "cash|card|credit") String method, boolean restock, @NotEmpty List<@Valid ReturnItem> items, @Valid FiscalService.Coupon fiscal) {}
 
     public Map<String, Object> sell(Sale in) {
         var reg = db.one("select id, store_id from registers where id = :r", "r", in.registerId());
@@ -54,7 +57,9 @@ public class SaleService {
         if (known != null) return known;
 
         boolean vatRegistered = db.one("select vat_registered from businesses").bool("vatRegistered");
-        record Line(Item in, Db.Row p, BigDecimal discount, BigDecimal total, BigDecimal vatRate) {}
+        record Line(Item in, Db.Row p, BigDecimal discount, BigDecimal total, BigDecimal vatRate, BigDecimal vat) {}
+        // TVSH-ja rrumbullakohet për secilën normë të kuponit; rreshtat e ndajnë mes vete pa mbetje.
+        var byRate = new TreeMap<BigDecimal, BigDecimal>();
         List<Line> lines = new ArrayList<>();
         BigDecimal subtotal = Money.ZERO, discount = Money.ZERO, total = Money.ZERO, vat = Money.ZERO;
         List<String> priceChanges = new ArrayList<>();
@@ -73,11 +78,13 @@ public class SaleService {
             }
             BigDecimal rate = vatRegistered ? p.num("vatRate") : BigDecimal.ZERO;
             BigDecimal t = gross.subtract(d);
-            lines.add(new Line(i, p, d, t, rate));
+            BigDecimal before = byRate.getOrDefault(rate, Money.ZERO), v = Money.vatOf(before.add(t), rate).subtract(Money.vatOf(before, rate));
+            byRate.put(rate, before.add(t));
+            lines.add(new Line(i, p, d, t, rate, v));
             subtotal = subtotal.add(gross);
             discount = discount.add(d);
             total = total.add(t);
-            vat = vat.add(Money.vatOf(t, rate));
+            vat = vat.add(v);
         }
 
         BigDecimal paid = in.payments().stream().map(Pay::amount).reduce(Money.ZERO, BigDecimal::add);
@@ -93,18 +100,20 @@ public class SaleService {
                 "o", in.offline(), "sub", subtotal, "d", discount, "t", total, "v", vat, "te", in.tendered());
         for (Line l : lines)
             db.exec("""
-                    insert into sale_items (sale_id, product_id, name, unit, qty, unit_price, discount, total, vat_rate, unit_cost)
-                    values (:s, :p, :n, :un, :q, :up, :d, :t, :v, :c)""", "s", in.id(), "p", l.p().id("id"), "n", l.p().str("name"), "un", l.p().str("unit"),
-                    "q", l.in().qty(), "up", l.in().unitPrice(), "d", l.discount(), "t", l.total(), "v", l.vatRate(), "c", l.p().num("costPrice"));
+                    insert into sale_items (sale_id, product_id, name, unit, qty, unit_price, discount, total, vat_rate, unit_cost, vat, cost)
+                    values (:s, :p, :n, :un, :q, :up, :d, :t, :v, :c, :vat, :cost)""", "s", in.id(), "p", l.p().id("id"), "n", l.p().str("name"), "un", l.p().str("unit"),
+                    "q", l.in().qty(), "up", l.in().unitPrice(), "d", l.discount(), "t", l.total(), "v", l.vatRate(), "c", l.p().num("costPrice"),
+                    "vat", l.vat(), "cost", Money.costOf(l.in().qty(), l.p().num("costPrice"), l.vatRate()));
         for (Pay p : in.payments())
             db.exec("insert into sale_payments (sale_id, method, amount) values (:s, :m, :a)", "s", in.id(), "m", p.method(), "a", p.amount());
-        if (credit.signum() > 0) ledger(in.customerId(), "sale", credit, in.id(), "Shitja #" + number);
+        if (credit.signum() > 0) ledger(in.customerId(), "sale", credit, in.id(), "Shitja #" + number, soldAt);
         // Rend i pandryshueshëm i produkteve = pa bllokime mes arkave që shesin të njëjtat artikuj.
         lines.stream().sorted(Comparator.comparing(l -> l.p().id("id")))
-                .forEach(l -> stock.move(store, l.p().id("id"), "sale", l.in().qty().negate(), l.p().num("costPrice"), in.id(), null));
+                .forEach(l -> stock.move(store, l.p().id("id"), "sale", l.in().qty().negate(), l.p().num("costPrice"), in.id(), null, soldAt));
 
         if (discount.signum() > 0) audit.log("sale.discount", store, in.id(), "Zbritje " + Money.fmt(discount) + " në shitjen #" + number);
         if (!priceChanges.isEmpty()) audit.log("sale.price_override", store, in.id(), "Çmim tjetër nga katalogu në shitjen #" + number + ": " + String.join(", ", priceChanges));
+        fiscal.keep(in.fiscal(), FiscalService.SALE, store, in.id(), null, total);
         if (in.offline()) afterLateSale(shift, store, in.id(), number, seller.equals(me.id()));
         return Map.of("id", in.id(), "number", number, "total", total, "duplicate", false);
     }
@@ -148,9 +157,11 @@ public class SaleService {
         return db.one("select coalesce(sum(amount), 0) as b from customer_ledger where customer_id = :c", "c", customer).num("b");
     }
 
-    public void ledger(UUID customer, String type, BigDecimal amount, UUID ref, String note) {
-        db.exec("insert into customer_ledger (customer_id, type, amount, ref_id, note, user_id) values (:c, :t, :a, :r, :n, :u)",
-                "c", customer, "t", type, "a", amount, "r", ref, "n", note, "u", Ctx.user().id());
+    public void ledger(UUID customer, String type, BigDecimal amount, UUID ref, String note) { ledger(customer, type, amount, ref, note, Once.at()); }
+
+    private void ledger(UUID customer, String type, BigDecimal amount, UUID ref, String note, Instant at) {
+        db.exec("insert into customer_ledger (customer_id, type, amount, ref_id, note, user_id, created_at) values (:c, :t, :a, :r, :n, :u, :at)",
+                "c", customer, "t", type, "a", amount, "r", ref, "n", note, "u", Ctx.user().id(), "at", at);
     }
 
     private Db.Row lockSale(UUID id) {
@@ -162,16 +173,17 @@ public class SaleService {
     }
 
     /** Anulimi lejohet vetëm derisa turni është i hapur; më vonë paratë dalin nga arka e sotme, pra bëhet kthim. */
-    public void voidSale(UUID id, String reason) {
+    public void voidSale(UUID id, String reason, FiscalService.Coupon coupon) {
         var s = lockSale(id);
         if (s.str("status").equals("voided")) throw ApiException.conflict("Shitja është anuluar tashmë.");
         if (s.get("shiftClosedAt") != null) throw ApiException.conflict("Arka e kësaj shitjeje është mbyllur. Përdorni «Kthim».");
         if (db.find("select id from returns where sale_id = :id", "id", id).isPresent()) throw ApiException.conflict("Kjo shitje ka kthime dhe nuk mund të anulohet.");
-        db.exec("update sales set status = 'voided', voided_by = :u, voided_at = now(), void_reason = :r where id = :id", "u", Ctx.user().id(), "r", reason, "id", id);
+        db.exec("update sales set status = 'voided', voided_by = :u, voided_at = :at, void_reason = :r where id = :id", "at", Once.at(), "u", Ctx.user().id(), "r", reason, "id", id);
         for (var i : db.list("select product_id, qty, unit_cost from sale_items where sale_id = :id order by product_id", "id", id))
             stock.move(s.id("storeId"), i.id("productId"), "void", i.num("qty"), i.num("unitCost"), id, reason);
         var credit = db.one("select coalesce(sum(amount), 0) as a from sale_payments where sale_id = :id and method = 'credit'", "id", id).num("a");
         if (credit.signum() > 0) ledger(s.id("customerId"), "void", credit.negate(), id, "Anulim i shitjes #" + s.get("number"));
+        fiscal.keep(coupon, FiscalService.CANCEL, s.id("storeId"), id, null, s.num("total"));
         audit.log("sale.void", s.id("storeId"), id, "Anuloi shitjen #" + s.get("number") + " (" + Money.fmt(s.num("total")) + "): " + reason);
     }
 
@@ -186,7 +198,7 @@ public class SaleService {
         if (shift != null && !db.one("select store_id from shifts where id = :s", "s", shift).id("storeId").equals(store)) throw ApiException.bad("Arka i takon një pike tjetër.");
         if (s.str("status").equals("voided")) throw ApiException.conflict("Shitja është anuluar.");
 
-        record Line(Db.Row item, BigDecimal qty, BigDecimal total) {}
+        record Line(Db.Row item, BigDecimal qty, BigDecimal total, BigDecimal vat, BigDecimal cost) {}
         List<Line> lines = new ArrayList<>();
         BigDecimal total = Money.ZERO;
         var seen = new HashSet<UUID>();
@@ -196,8 +208,8 @@ public class SaleService {
             BigDecimal before = i.num("returnedQty"), after = before.add(r.qty());
             if (after.compareTo(i.num("qty")) > 0) throw ApiException.bad("«" + i.str("name") + "»: sasia e kthyer është më e madhe se ajo e shitur.");
             // Diferenca e shumave të rrumbullakuara: disa kthime të pjesshme japin gjithmonë saktësisht totalin.
-            BigDecimal t = part(i, after).subtract(part(i, before));
-            lines.add(new Line(i, r.qty(), t));
+            BigDecimal t = part(i, "total", before, after);
+            lines.add(new Line(i, r.qty(), t, part(i, "vat", before, after), part(i, "cost", before, after)));
             total = total.add(t);
         }
         if (in.method().equals("credit")) {
@@ -205,23 +217,28 @@ public class SaleService {
             db.one("select id from customers where id = :c for update", "c", s.id("customerId"));
             if (balance(s.id("customerId")).compareTo(total) < 0) throw ApiException.bad("Borxhi i klientit është më i vogël se kthimi. Zgjidhni cash.");
         }
-        db.exec("insert into returns (id, sale_id, store_id, shift_id, user_id, method, total, restock, reason) values (:id, :s, :st, :sh, :u, :m, :t, :r, :n)",
-                "id", in.id(), "s", saleId, "st", store, "sh", shift, "u", Ctx.user().id(), "m", in.method(), "t", total, "r", in.restock(), "n", in.reason());
+        db.exec("insert into returns (id, sale_id, store_id, shift_id, user_id, method, total, restock, reason, created_at) values (:id, :s, :st, :sh, :u, :m, :t, :r, :n, :at)",
+                "id", in.id(), "s", saleId, "st", store, "sh", shift, "u", Ctx.user().id(), "m", in.method(), "t", total, "r", in.restock(), "n", in.reason(), "at", Once.at());
         for (Line l : lines) {
             db.exec("""
-                    insert into return_items (return_id, sale_item_id, product_id, qty, total, vat_rate, unit_cost) values (:r, :i, :p, :q, :t, :v, :c)""",
-                    "r", in.id(), "i", l.item().id("id"), "p", l.item().id("productId"), "q", l.qty(), "t", l.total(), "v", l.item().num("vatRate"), "c", l.item().num("unitCost"));
+                    insert into return_items (return_id, sale_item_id, product_id, qty, total, vat_rate, unit_cost, vat, cost) values (:r, :i, :p, :q, :t, :v, :c, :vat, :cost)""",
+                    "r", in.id(), "i", l.item().id("id"), "p", l.item().id("productId"), "q", l.qty(), "t", l.total(), "v", l.item().num("vatRate"), "c", l.item().num("unitCost"), "vat", l.vat(), "cost", l.cost());
             db.exec("update sale_items set returned_qty = returned_qty + :q where id = :i", "q", l.qty(), "i", l.item().id("id"));
         }
         if (in.restock()) lines.stream().sorted(Comparator.comparing(l -> l.item().id("productId")))
                 .forEach(l -> stock.move(store, l.item().id("productId"), "return", l.qty(), l.item().num("unitCost"), in.id(), in.reason()));
         if (in.method().equals("cash") && total.signum() > 0) shifts.cash(shift, "refund", total.negate(), "Kthim i shitjes #" + s.get("number"), in.id());
         if (in.method().equals("credit")) ledger(s.id("customerId"), "return", total.negate(), in.id(), "Kthim i shitjes #" + s.get("number"));
+        fiscal.keep(in.fiscal(), FiscalService.RETURN, store, saleId, in.id(), total);
         audit.log("sale.return", store, saleId, "Kthim " + Money.fmt(total) + " nga shitja #" + s.get("number") + ": " + in.reason());
         return Map.of("id", in.id(), "total", total);
     }
 
-    private static BigDecimal part(Db.Row item, BigDecimal qty) {
-        return item.num("total").multiply(qty).divide(item.num("qty"), 2, java.math.RoundingMode.HALF_UP);
+    private static BigDecimal part(Db.Row item, String field, BigDecimal before, BigDecimal after) {
+        return upTo(item, field, after).subtract(upTo(item, field, before));
+    }
+
+    private static BigDecimal upTo(Db.Row item, String field, BigDecimal qty) {
+        return item.num(field).multiply(qty).divide(item.num("qty"), 2, java.math.RoundingMode.HALF_UP);
     }
 }

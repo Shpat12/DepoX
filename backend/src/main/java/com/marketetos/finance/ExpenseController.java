@@ -16,11 +16,13 @@ import java.util.*;
 @Transactional
 public class ExpenseController {
     private final Db db;
+    private final Once once;
     private final Audit audit;
     private final ShiftService shifts;
 
-    public ExpenseController(Db db, Audit audit, ShiftService shifts) {
+    public ExpenseController(Db db, Once once, Audit audit, ShiftService shifts) {
         this.db = db;
+        this.once = once;
         this.audit = audit;
         this.shifts = shifts;
     }
@@ -51,7 +53,7 @@ public class ExpenseController {
         }
         db.exec("insert into expenses (id, store_id, category, amount, method, shift_id, spent_on, note, user_id) values (:id, :s, :c, :a, :m, :sh, :d, :n, :u)",
                 "id", in.id(), "s", in.storeId(), "c", in.category().trim(), "a", in.amount(), "m", in.method(), "sh", shift,
-                "d", in.spentOn() == null || shift != null ? Range.today() : in.spentOn(), "n", in.note(), "u", Ctx.user().id());
+                "d", in.spentOn() == null || shift != null ? Range.day(Once.at()) : in.spentOn(), "n", in.note(), "u", Ctx.user().id());
         if (shift != null) shifts.cash(shift, "expense", in.amount().negate(), in.category(), in.id());
         audit.log("expense.create", in.storeId(), in.id(), "Shpenzim " + in.category() + ": " + Money.fmt(in.amount()));
         return Map.of("id", in.id());
@@ -60,15 +62,17 @@ public class ExpenseController {
     @Access(Perm.EXPENSES)
     @DeleteMapping("/{id}")
     public Map<String, Object> remove(@PathVariable UUID id) {
-        var e = db.one("select * from expenses where id = :id and deleted_at is null", "id", id);
-        Ctx.store(e.id("storeId"));
-        if (e.get("shiftId") != null) {
-            var s = db.one("select closed_at from shifts where id = :s for update", "s", e.id("shiftId"));
-            if (s.get("closedAt") != null) throw ApiException.conflict("Ky shpenzim është paguar nga një arkë e mbyllur dhe nuk mund të fshihet.");
-        }
-        if (db.exec("update expenses set deleted_at = now() where id = :id and deleted_at is null", "id", id) == 0) throw ApiException.conflict("Shpenzimi është fshirë tashmë.");
-        if (e.get("shiftId") != null) shifts.cash(e.id("shiftId"), "expense", e.num("amount"), "Fshirje: " + e.str("category"), id);
-        audit.log("expense.delete", e.id("storeId"), id, "Fshiu shpenzimin " + e.str("category") + ": " + Money.fmt(e.num("amount")));
-        return Map.of("ok", true);
+        return once.run(() -> {
+            var e = db.one("select * from expenses where id = :id and deleted_at is null", "id", id);
+            Ctx.store(e.id("storeId"));
+            if (e.get("shiftId") != null) {
+                var s = db.one("select closed_at from shifts where id = :s for update", "s", e.id("shiftId"));
+                if (s.get("closedAt") != null) throw ApiException.conflict("Ky shpenzim është paguar nga një arkë e mbyllur dhe nuk mund të fshihet.");
+            }
+            if (db.exec("update expenses set deleted_at = now() where id = :id and deleted_at is null", "id", id) == 0) throw ApiException.conflict("Shpenzimi është fshirë tashmë.");
+            if (e.get("shiftId") != null) shifts.cash(e.id("shiftId"), "expense", e.num("amount"), "Fshirje: " + e.str("category"), id);
+            audit.log("expense.delete", e.id("storeId"), id, "Fshiu shpenzimin " + e.str("category") + ": " + Money.fmt(e.num("amount")));
+            return Map.of("ok", true);
+        });
     }
 }

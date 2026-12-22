@@ -1,6 +1,7 @@
 package com.marketetos.pos;
 
 import com.marketetos.core.*;
+import com.marketetos.fiscal.FiscalService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,14 +15,16 @@ import java.util.*;
 @Transactional
 public class SaleController {
     private final Db db;
+    private final Once once;
     private final SaleService sales;
 
-    public SaleController(Db db, SaleService sales) {
+    public SaleController(Db db, Once once, SaleService sales) {
         this.db = db;
+        this.once = once;
         this.sales = sales;
     }
 
-    public record Reason(@NotBlank(message = "shkruani arsyen") String reason) {}
+    public record Reason(@NotBlank(message = "shkruani arsyen") String reason, @Valid FiscalService.Coupon fiscal) {}
 
     /** Gjithçka që i duhet arkës për të punuar edhe pa internet. */
     @Access(Perm.SELL)
@@ -80,24 +83,45 @@ public class SaleController {
     @Access({Perm.SALES_VIEW, Perm.SELL})
     @GetMapping("/sales/{id}")
     public Map<String, Object> detail(@PathVariable UUID id) {
-        var s = db.one("""
+        var out = details(new UUID[]{id}).stream().findFirst().orElseThrow(() -> ApiException.notFound("Shitja nuk u gjet."));
+        Ctx.store((UUID) out.get("storeId"));
+        if (!Ctx.can(Perm.SALES_VIEW) && !Ctx.user().id().equals(out.get("userId"))) throw ApiException.forbidden("Nuk keni leje për këtë veprim.");
+        return out;
+    }
+
+    /** Shitjet e tri ditëve të fundit me gjithë rreshtat: pajisja i ruan, që kthimi i mallit të bëhet edhe pa internet. */
+    @Access({Perm.SALES_REFUND, Perm.SALES_VOID})
+    @GetMapping("/sales/recent")
+    public List<Map<String, Object>> recent(@RequestParam(required = false) UUID storeId) {
+        return details(db.list("select id from sales where store_id = any(:s) and status = 'completed' and sold_at > now() - interval '3 days' and (:all or user_id = :u) order by sold_at desc limit 600",
+                "s", Ctx.stores(storeId), "all", Ctx.can(Perm.SALES_VIEW), "u", Ctx.user().id()).stream().map(r -> r.id("id")).toArray(UUID[]::new));
+    }
+
+    private List<Map<String, Object>> details(UUID[] ids) {
+        var parts = new LinkedHashMap<String, List<Db.Row>>();
+        parts.put("items", db.list("select sale_id, id, product_id, name, unit, qty, unit_price, discount, total, vat_rate, vat, returned_qty from sale_items where sale_id = any(:ids) order by name, id", "ids", ids));
+        parts.put("payments", db.list("select sale_id, method, amount from sale_payments where sale_id = any(:ids)", "ids", ids));
+        parts.put("returns", db.list("select r.sale_id, r.id, r.created_at, r.total, r.method, r.reason, r.restock, u.full_name as user_name from returns r join users u on u.id = r.user_id where r.sale_id = any(:ids) order by r.created_at", "ids", ids));
+        parts.put("coupons", db.list("select sale_id, type, coupon_no as no, reference_no as reference, verification_no, qr, status, transaction_no, mode, issued_at from fiscal_coupons where sale_id = any(:ids) order by issued_at", "ids", ids));
+        var by = new HashMap<String, Map<Object, List<Db.Row>>>();
+        parts.forEach((k, rows) -> by.put(k, rows.stream().collect(java.util.stream.Collectors.groupingBy(r -> r.remove("saleId")))));
+        return db.list("""
                 select s.*, u.full_name as user_name, st.name as store, r.name as register, c.name as customer, v.full_name as voided_by_name, sh.closed_at as shift_closed_at
                 from sales s join users u on u.id = s.user_id join stores st on st.id = s.store_id join registers r on r.id = s.register_id
-                join shifts sh on sh.id = s.shift_id left join customers c on c.id = s.customer_id left join users v on v.id = s.voided_by where s.id = :id""", "id", id);
-        Ctx.store(s.id("storeId"));
-        if (!Ctx.can(Perm.SALES_VIEW) && !s.id("userId").equals(Ctx.user().id())) throw ApiException.forbidden("Nuk keni leje për këtë veprim.");
-        var out = new LinkedHashMap<String, Object>(s);
-        out.put("items", db.list("select id, product_id, name, unit, qty, unit_price, discount, total, vat_rate, returned_qty from sale_items where sale_id = :id order by name", "id", id));
-        out.put("payments", db.list("select method, amount from sale_payments where sale_id = :id", "id", id));
-        out.put("returns", db.list("select r.id, r.created_at, r.total, r.method, r.reason, r.restock, u.full_name as user_name from returns r join users u on u.id = r.user_id where r.sale_id = :id order by r.created_at", "id", id));
-        return out;
+                join shifts sh on sh.id = s.shift_id left join customers c on c.id = s.customer_id left join users v on v.id = s.voided_by where s.id = any(:ids) order by s.sold_at desc""", "ids", ids).stream().map(s -> {
+            Map<String, Object> out = new LinkedHashMap<>(s);
+            parts.keySet().forEach(k -> out.put(k, by.get(k).getOrDefault(s.id("id"), List.of())));
+            return out;
+        }).toList();
     }
 
     @Access(Perm.SALES_VOID)
     @PostMapping("/sales/{id}/void")
     public Map<String, Object> voidSale(@PathVariable UUID id, @Valid @RequestBody Reason in) {
-        sales.voidSale(id, in.reason());
-        return Map.of("ok", true);
+        return once.run(() -> {
+            sales.voidSale(id, in.reason(), in.fiscal());
+            return Map.of("ok", true);
+        });
     }
 
     @Access(Perm.SALES_REFUND)

@@ -16,11 +16,13 @@ import java.util.stream.Collectors;
 @Transactional
 public class ProductController {
     private final Db db;
+    private final Once once;
     private final Audit audit;
     private final StockService stock;
 
-    public ProductController(Db db, Audit audit, StockService stock) {
+    public ProductController(Db db, Once once, Audit audit, StockService stock) {
         this.db = db;
+        this.once = once;
         this.audit = audit;
         this.stock = stock;
     }
@@ -51,13 +53,15 @@ public class ProductController {
     @Access(Perm.PRODUCTS)
     @PostMapping("/products")
     public Map<String, Object> create(@Valid @RequestBody ProductIn in) {
-        UUID id = insert(in);
-        audit.log("product.create", null, id, "Produkt i ri: " + in.name() + ", " + Money.fmt(in.salePrice()));
-        if (in.initialStock() != null && in.initialStock().signum() > 0) {
-            Ctx.require(Perm.STOCK);
-            stock.move(Ctx.store(in.storeId()), id, "initial", in.initialStock(), in.costPrice(), null, "Stoku fillestar");
-        }
-        return Map.of("id", id);
+        return once.run(() -> {
+            UUID id = insert(in);
+            audit.log("product.create", null, id, "Produkt i ri: " + in.name() + ", " + Money.fmt(in.salePrice()));
+            if (in.initialStock() != null && in.initialStock().signum() > 0) {
+                Ctx.require(Perm.STOCK);
+                stock.move(Ctx.store(in.storeId()), id, "initial", in.initialStock(), in.costPrice(), null, "Stoku fillestar");
+            }
+            return Map.of("id", id);
+        });
     }
 
     private UUID insert(ProductIn in) {
@@ -127,52 +131,54 @@ public class ProductController {
     @Access(Perm.PRODUCTS)
     @PostMapping("/products/import")
     public Map<String, Object> importRows(@Valid @RequestBody Import in) {
-        Ctx.require(Perm.PRICES);
-        Ctx.store(in.storeId());
-        boolean canStock = Ctx.can(Perm.STOCK);
-        BigDecimal vat = db.one("select default_vat from businesses").num("defaultVat");
-        var errors = new ArrayList<String>();
-        var seen = new HashSet<String>();
-        for (int i = 0; i < in.rows().size(); i++) {
-            ImportRow r = in.rows().get(i);
-            String at = "Rreshti " + (i + 1) + ": ";
-            if (r.name() == null || r.name().isBlank() || r.name().length() > 160) errors.add(at + "mungon emri");
-            if (bad(r.salePrice()) || r.salePrice() == null) errors.add(at + "çmimi i shitjes i pavlefshëm");
-            if (bad(r.costPrice()) || bad(r.minStock()) || bad(r.stock())) errors.add(at + "numër i pavlefshëm");
-            if (r.vatRate() != null && (r.vatRate().signum() < 0 || r.vatRate().intValue() > 100)) errors.add(at + "TVSH e pavlefshme");
-            if (r.barcode() != null && !r.barcode().isBlank() && !seen.add(r.barcode().trim())) errors.add(at + "barkodi " + r.barcode() + " përsëritet");
-        }
-        if (!errors.isEmpty()) throw ApiException.bad(String.join("; ", errors.subList(0, Math.min(8, errors.size()))) + (errors.size() > 8 ? "; … (" + errors.size() + " gabime)" : ""));
-
-        var categories = new HashMap<String, UUID>();
-        db.list("select id, name from categories").forEach(c -> categories.put(c.str("name").toLowerCase(), c.id("id")));
-        int created = 0, updated = 0;
-        for (ImportRow r : in.rows()) {
-            String cat = r.category() == null ? "" : r.category().trim();
-            UUID catId = cat.isEmpty() ? null : categories.computeIfAbsent(cat.toLowerCase(),
-                    k -> db.one("insert into categories (name) values (:n) returning id", "n", cat).id("id"));
-            String code = r.barcode() == null ? "" : r.barcode().trim();
-            var existing = code.isEmpty() ? Optional.<Db.Row>empty()
-                    : db.find("select p.* from products p join product_barcodes b on b.product_id = p.id where b.barcode = :c", "c", code);
-            UUID id;
-            if (existing.isPresent()) {
-                var old = existing.get();
-                id = old.id("id");
-                priceChange(id, old, Money.round(r.salePrice()));
-                db.exec("""
-                        update products set name = :n, category_id = coalesce(:c::uuid, category_id), sale_price = :s,
-                          cost_price = coalesce(:k::numeric, cost_price), updated_at = now() where id = :id""",
-                        "n", r.name().trim(), "c", catId, "s", Money.round(r.salePrice()), "k", Ctx.can(Perm.COSTS) ? r.costPrice() : null, "id", id);
-                updated++;
-            } else {
-                id = insert(new ProductIn(r.name(), code.isEmpty() ? List.of() : List.of(code), catId, r.unit() == null || r.unit().isBlank() ? "copë" : r.unit().trim(),
-                        Money.round(r.salePrice()), r.costPrice(), r.vatRate() == null ? vat : r.vatRate(), r.minStock(), null, false, null, null));
-                created++;
+        return once.run(() -> {
+            Ctx.require(Perm.PRICES);
+            Ctx.store(in.storeId());
+            boolean canStock = Ctx.can(Perm.STOCK);
+            BigDecimal vat = db.one("select default_vat from businesses").num("defaultVat");
+            var errors = new ArrayList<String>();
+            var seen = new HashSet<String>();
+            for (int i = 0; i < in.rows().size(); i++) {
+                ImportRow r = in.rows().get(i);
+                String at = "Rreshti " + (i + 1) + ": ";
+                if (r.name() == null || r.name().isBlank() || r.name().length() > 160) errors.add(at + "mungon emri");
+                if (bad(r.salePrice()) || r.salePrice() == null) errors.add(at + "çmimi i shitjes i pavlefshëm");
+                if (bad(r.costPrice()) || bad(r.minStock()) || bad(r.stock())) errors.add(at + "numër i pavlefshëm");
+                if (r.vatRate() != null && (r.vatRate().signum() < 0 || r.vatRate().intValue() > 100)) errors.add(at + "TVSH e pavlefshme");
+                if (r.barcode() != null && !r.barcode().isBlank() && !seen.add(r.barcode().trim())) errors.add(at + "barkodi " + r.barcode() + " përsëritet");
             }
-            if (canStock && r.stock() != null) stock.set(in.storeId(), id, "initial", r.stock(), r.costPrice(), null, "Import");
-        }
-        audit.log("product.import", in.storeId(), null, "Import: " + created + " produkte të reja, " + updated + " të përditësuara");
-        return Map.of("created", created, "updated", updated);
+            if (!errors.isEmpty()) throw ApiException.bad(String.join("; ", errors.subList(0, Math.min(8, errors.size()))) + (errors.size() > 8 ? "; … (" + errors.size() + " gabime)" : ""));
+
+            var categories = new HashMap<String, UUID>();
+            db.list("select id, name from categories").forEach(c -> categories.put(c.str("name").toLowerCase(), c.id("id")));
+            int created = 0, updated = 0;
+            for (ImportRow r : in.rows()) {
+                String cat = r.category() == null ? "" : r.category().trim();
+                UUID catId = cat.isEmpty() ? null : categories.computeIfAbsent(cat.toLowerCase(),
+                        k -> db.one("insert into categories (name) values (:n) returning id", "n", cat).id("id"));
+                String code = r.barcode() == null ? "" : r.barcode().trim();
+                var existing = code.isEmpty() ? Optional.<Db.Row>empty()
+                        : db.find("select p.* from products p join product_barcodes b on b.product_id = p.id where b.barcode = :c", "c", code);
+                UUID id;
+                if (existing.isPresent()) {
+                    var old = existing.get();
+                    id = old.id("id");
+                    priceChange(id, old, Money.round(r.salePrice()));
+                    db.exec("""
+                            update products set name = :n, category_id = coalesce(:c::uuid, category_id), sale_price = :s,
+                              cost_price = coalesce(:k::numeric, cost_price), updated_at = now() where id = :id""",
+                            "n", r.name().trim(), "c", catId, "s", Money.round(r.salePrice()), "k", Ctx.can(Perm.COSTS) ? r.costPrice() : null, "id", id);
+                    updated++;
+                } else {
+                    id = insert(new ProductIn(r.name(), code.isEmpty() ? List.of() : List.of(code), catId, r.unit() == null || r.unit().isBlank() ? "copë" : r.unit().trim(),
+                            Money.round(r.salePrice()), r.costPrice(), r.vatRate() == null ? vat : r.vatRate(), r.minStock(), null, false, null, null));
+                    created++;
+                }
+                if (canStock && r.stock() != null) stock.set(in.storeId(), id, "initial", r.stock(), r.costPrice(), null, "Import");
+            }
+            audit.log("product.import", in.storeId(), null, "Import: " + created + " produkte të reja, " + updated + " të përditësuara");
+            return Map.of("created", created, "updated", updated);
+        });
     }
 
     private static boolean bad(BigDecimal v) { return v != null && (v.signum() < 0 || v.compareTo(new BigDecimal(9_999_999)) > 0); }

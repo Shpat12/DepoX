@@ -18,11 +18,13 @@ import java.util.*;
 @Transactional
 public class AdminController {
     private final Db db;
+    private final Once once;
     private final BusinessSetup setup;
     private final Passwords passwords;
 
-    public AdminController(Db db, BusinessSetup setup, Passwords passwords) {
+    public AdminController(Db db, Once once, BusinessSetup setup, Passwords passwords) {
         this.db = db;
+        this.once = once;
         this.setup = setup;
         this.passwords = passwords;
     }
@@ -51,9 +53,11 @@ public class AdminController {
     @Access(kind = Kind.SUPER_ADMIN)
     @PostMapping("/businesses")
     public Map<String, Object> create(@Valid @RequestBody NewBusiness in) {
-        UUID id = setup.create(in.name().trim(), in.phone(), in.address(), "standard",
-                LocalDate.now().plusMonths(Math.max(in.trialMonths(), 0)), in.ownerName().trim(), in.username(), passwords.hash(in.password(), in.username()), true);
-        return Map.of("id", id);
+        return once.run(() -> {
+            UUID id = setup.create(in.name().trim(), in.phone(), in.address(), "standard",
+                    LocalDate.now().plusMonths(Math.max(in.trialMonths(), 0)), in.ownerName().trim(), in.username(), passwords.hash(in.password(), in.username()), true);
+            return Map.of("id", id);
+        });
     }
 
     @Access(kind = Kind.SUPER_ADMIN)
@@ -73,13 +77,15 @@ public class AdminController {
     @Access(kind = Kind.SUPER_ADMIN)
     @PostMapping("/businesses/{id}/payments")
     public Map<String, Object> pay(@PathVariable UUID id, @Valid @RequestBody Payment in) {
-        // Muajt shtohen mbi datën ekzistuese nëse abonimi ende vlen, përndryshe nga sot.
-        var b = db.one("""
-                update businesses set paid_until = (greatest(coalesce(paid_until, current_date), current_date) + make_interval(months => :m))::date
-                where id = :id returning paid_until""", "m", in.months(), "id", id);
-        db.exec("insert into subscription_payments (business_id, months, amount, note, paid_until, created_by) values (:b, :m, :a, :n, :p, :u)",
-                "b", id, "m", in.months(), "a", in.amount(), "n", in.note(), "p", b.get("paidUntil"), "u", Ctx.user().id());
-        return Map.of("paidUntil", b.get("paidUntil"));
+        return once.run(() -> {
+            // Muajt shtohen mbi datën ekzistuese nëse abonimi ende vlen, përndryshe nga sot.
+            var b = db.one("""
+                    update businesses set paid_until = (greatest(coalesce(paid_until, current_date), current_date) + make_interval(months => :m))::date
+                    where id = :id returning paid_until""", "m", in.months(), "id", id);
+            db.exec("insert into subscription_payments (business_id, months, amount, note, paid_until, created_by) values (:b, :m, :a, :n, :p, :u)",
+                    "b", id, "m", in.months(), "a", in.amount(), "n", in.note(), "p", b.get("paidUntil"), "u", Ctx.user().id());
+            return Map.of("paidUntil", b.get("paidUntil"));
+        });
     }
 
     @Access(kind = Kind.SUPER_ADMIN)
@@ -87,7 +93,7 @@ public class AdminController {
     public Map<String, Object> resetOwner(@PathVariable UUID id, @Valid @RequestBody Reset in) {
         String username = db.one("select username from users where business_id = :b and kind = 'owner' order by created_at limit 1", "b", id).str("username");
         var o = db.one("""
-                update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null, active = true
+                update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null, totp_secret = null, totp_pending = null, totp_codes = '{}', active = true
                 where id = (select id from users where business_id = :b and kind = 'owner' order by created_at limit 1) returning id, username""",
                 "h", passwords.hash(in.password(), username), "b", id);
         db.exec("delete from sessions where user_id = :u", "u", o.id("id"));

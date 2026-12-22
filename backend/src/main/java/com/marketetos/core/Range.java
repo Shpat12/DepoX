@@ -1,5 +1,6 @@
 package com.marketetos.core;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 
@@ -13,7 +14,9 @@ public record Range(LocalDate from, LocalDate to) {
         return new Range(f, t);
     }
 
-    public static LocalDate today() { return LocalDate.now(ZoneId.of(Ctx.user().timezone())); }
+    public static LocalDate today() { return day(Instant.now()); }
+
+    public static LocalDate day(Instant at) { return LocalDate.ofInstant(at, ZoneId.of(Ctx.user().timezone())); }
 
     /** Kusht SQL për një kolonë timestamptz; kërkon parametrat :from, :to dhe :tz. */
     public static String on(String col) {

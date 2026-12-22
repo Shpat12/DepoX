@@ -15,11 +15,13 @@ import java.util.*;
 @Transactional
 public class StockController {
     private final Db db;
+    private final Once once;
     private final StockService stock;
     private final Audit audit;
 
-    public StockController(Db db, StockService stock, Audit audit) {
+    public StockController(Db db, Once once, StockService stock, Audit audit) {
         this.db = db;
+        this.once = once;
         this.stock = stock;
         this.audit = audit;
     }
@@ -36,58 +38,64 @@ public class StockController {
     @Access(Perm.STOCK)
     @PostMapping("/adjust")
     public Map<String, Object> adjust(@Valid @RequestBody Adjust in) {
-        Ctx.store(in.storeId());
-        var p = product(in.productId());
-        BigDecimal delta = in.type().equals("waste") ? in.qty().abs().negate() : in.qty();
-        if (delta.signum() == 0) throw ApiException.bad("Sasia nuk mund të jetë zero.");
-        BigDecimal after = stock.move(in.storeId(), in.productId(), in.type(), delta, p.num("costPrice"), null, in.note());
-        audit.log("stock." + in.type(), in.storeId(), in.productId(), (in.type().equals("waste") ? "Mall i dëmtuar/skaduar: " : "Korrigjim stoku: ")
-                + p.str("name") + " " + (delta.signum() > 0 ? "+" : "") + Money.qty(delta) + " " + p.str("unit") + " → " + Money.qty(after) + " (" + in.note() + ")");
-        return Map.of("qty", after);
+        return once.run(() -> {
+            Ctx.store(in.storeId());
+            var p = product(in.productId());
+            BigDecimal delta = in.type().equals("waste") ? in.qty().abs().negate() : in.qty();
+            if (delta.signum() == 0) throw ApiException.bad("Sasia nuk mund të jetë zero.");
+            BigDecimal after = stock.move(in.storeId(), in.productId(), in.type(), delta, p.num("costPrice"), null, in.note());
+            audit.log("stock." + in.type(), in.storeId(), in.productId(), (in.type().equals("waste") ? "Mall i dëmtuar/skaduar: " : "Korrigjim stoku: ")
+                    + p.str("name") + " " + (delta.signum() > 0 ? "+" : "") + Money.qty(delta) + " " + p.str("unit") + " → " + Money.qty(after) + " (" + in.note() + ")");
+            return Map.of("qty", after);
+        });
     }
 
     @Access(Perm.STOCK)
     @PostMapping("/inventory")
     public Map<String, Object> inventory(@Valid @RequestBody Inventory in) {
-        Ctx.store(in.storeId());
-        UUID ref = UUID.randomUUID();
-        int changed = 0;
-        BigDecimal value = Money.ZERO;
-        for (Count c : in.items().stream().sorted(Comparator.comparing(Count::productId)).toList()) {
-            var p = product(c.productId());
-            BigDecimal d = stock.set(in.storeId(), c.productId(), "inventory", c.counted(), p.num("costPrice"), ref, in.note());
-            if (d.signum() == 0) continue;
-            changed++;
-            value = value.add(d.multiply(p.num("costPrice")));
-        }
-        audit.log("stock.inventory", in.storeId(), ref, "Inventar: " + in.items().size() + " produkte të numëruara, " + changed
-                + " me diferencë, vlera e diferencës " + Money.fmt(value));
-        var out = new HashMap<String, Object>(Map.of("counted", in.items().size(), "changed", changed));
-        if (Ctx.can(Perm.COSTS)) out.put("value", Money.round(value));
-        return out;
+        return once.run(() -> {
+            Ctx.store(in.storeId());
+            UUID ref = UUID.randomUUID();
+            int changed = 0;
+            BigDecimal value = Money.ZERO;
+            for (Count c : in.items().stream().sorted(Comparator.comparing(Count::productId)).toList()) {
+                var p = product(c.productId());
+                BigDecimal d = stock.set(in.storeId(), c.productId(), "inventory", c.counted(), p.num("costPrice"), ref, in.note());
+                if (d.signum() == 0) continue;
+                changed++;
+                value = value.add(d.multiply(p.num("costPrice")));
+            }
+            audit.log("stock.inventory", in.storeId(), ref, "Inventar: " + in.items().size() + " produkte të numëruara, " + changed
+                    + " me diferencë, vlera e diferencës " + Money.fmt(value));
+            var out = new HashMap<String, Object>(Map.of("counted", in.items().size(), "changed", changed));
+            if (Ctx.can(Perm.COSTS)) out.put("value", Money.round(value));
+            return out;
+        });
     }
 
     @Access(Perm.STOCK)
     @PostMapping("/transfer")
     public Map<String, Object> transfer(@Valid @RequestBody Transfer in) {
-        Ctx.store(in.fromStoreId());
-        Ctx.store(in.toStoreId());
-        if (in.fromStoreId().equals(in.toStoreId())) throw ApiException.bad("Zgjidhni dy pika të ndryshme.");
-        UUID ref = UUID.randomUUID();
-        // Rend i pandryshueshëm i kyçjes së rreshtave, që dy transfere të kundërta të mos bllokojnë njëra-tjetrën.
-        List<UUID> order = new ArrayList<>(List.of(in.fromStoreId(), in.toStoreId()));
-        Collections.sort(order);
-        for (Item i : in.items().stream().sorted(Comparator.comparing(Item::productId)).toList()) {
-            var p = product(i.productId());
-            for (UUID s : order) {
-                boolean out = s.equals(in.fromStoreId());
-                BigDecimal after = stock.move(s, i.productId(), out ? "transfer_out" : "transfer_in", out ? i.qty().negate() : i.qty(), p.num("costPrice"), ref, in.note());
-                if (out && after.signum() < 0) throw ApiException.bad("Nuk ka mjaft stok për «" + p.str("name") + "».");
+        return once.run(() -> {
+            Ctx.store(in.fromStoreId());
+            Ctx.store(in.toStoreId());
+            if (in.fromStoreId().equals(in.toStoreId())) throw ApiException.bad("Zgjidhni dy pika të ndryshme.");
+            UUID ref = UUID.randomUUID();
+            // Rend i pandryshueshëm i kyçjes së rreshtave, që dy transfere të kundërta të mos bllokojnë njëra-tjetrën.
+            List<UUID> order = new ArrayList<>(List.of(in.fromStoreId(), in.toStoreId()));
+            Collections.sort(order);
+            for (Item i : in.items().stream().sorted(Comparator.comparing(Item::productId)).toList()) {
+                var p = product(i.productId());
+                for (UUID s : order) {
+                    boolean out = s.equals(in.fromStoreId());
+                    BigDecimal after = stock.move(s, i.productId(), out ? "transfer_out" : "transfer_in", out ? i.qty().negate() : i.qty(), p.num("costPrice"), ref, in.note());
+                    if (out && after.signum() < 0) throw ApiException.bad("Nuk ka mjaft stok për «" + p.str("name") + "».");
+                }
             }
-        }
-        audit.log("stock.transfer", in.fromStoreId(), ref, "Transfer " + in.items().size() + " produkte: "
-                + storeName(in.fromStoreId()) + " → " + storeName(in.toStoreId()));
-        return Map.of("ok", true);
+            audit.log("stock.transfer", in.fromStoreId(), ref, "Transfer " + in.items().size() + " produkte: "
+                    + storeName(in.fromStoreId()) + " → " + storeName(in.toStoreId()));
+            return Map.of("ok", true);
+        });
     }
 
     private String storeName(UUID id) { return db.one("select name from stores where id = :id", "id", id).str("name"); }

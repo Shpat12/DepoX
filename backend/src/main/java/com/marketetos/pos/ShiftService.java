@@ -40,8 +40,8 @@ public class ShiftService {
     }
 
     public void cash(UUID shift, String type, BigDecimal amount, String note, UUID ref) {
-        db.exec("insert into cash_movements (shift_id, type, amount, note, ref_id, user_id) values (:s, :t, :a, :n, :r, :u)",
-                "s", shift, "t", type, "a", amount, "n", note, "r", ref, "u", Ctx.user().id());
+        db.exec("insert into cash_movements (shift_id, type, amount, note, ref_id, user_id, created_at) values (:s, :t, :a, :n, :r, :u, :at)",
+                "s", shift, "t", type, "a", amount, "n", note, "r", ref, "u", Ctx.user().id(), "at", Once.at());
     }
 
     /** Paratë që duhet të jenë fizikisht në sirtar: fillimi + shitjet cash ± lëvizjet. */

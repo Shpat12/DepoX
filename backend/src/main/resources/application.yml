@@ -43,3 +43,6 @@ app:
   admin-password: ${ADMIN_PASSWORD:}
   # Vetëm për zhvillim/prova: krijon një market demo me fjalëkalime të njohura.
   demo: ${APP_DEMO:false}
+  # Shërbimi i fiskalizimit të ATK-së (Kosovë).
+  fiscal-live-url: ${FISCAL_LIVE_URL:https://fiskalizimi.atk-ks.org}
+  fiscal-test-url: ${FISCAL_TEST_URL:https://fiskalizimi-test.atk-ks.org}

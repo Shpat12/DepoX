@@ -112,7 +112,7 @@ public class StaffController {
                 "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new), "id", id);
         links(id, in);
         if (in.password() != null) {
-            db.exec("update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null where id = :id", "h", passwords.hash(in.password(), in.username()), "id", id);
+            db.exec("update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null, totp_secret = null, totp_pending = null, totp_codes = '{}' where id = :id", "h", passwords.hash(in.password(), in.username()), "id", id);
             audit.log("staff.password", null, id, "Vendosi fjalëkalim të ri për " + in.fullName());
         }
         if (!in.active() || in.password() != null) db.exec("delete from sessions where user_id = :u", "u", id);

@@ -127,7 +127,7 @@ public class Bootstrap implements ApplicationRunner {
                 }
                 boolean credit = rnd.nextInt(30) == 0 && total.compareTo(new BigDecimal(20)) < 0;
                 String method = credit ? "credit" : rnd.nextInt(4) == 0 ? "card" : "cash";
-                sales.sell(new Sale(UUID.randomUUID(), register, shift, credit ? customer : null, null, null, false, items, List.of(new Pay(method, total)), null));
+                sales.sell(new Sale(UUID.randomUUID(), register, shift, credit ? customer : null, null, null, false, items, List.of(new Pay(method, total)), null, null));
             }
             if (d > 0) {
                 BigDecimal e = shifts.expected(shift);
@@ -138,7 +138,7 @@ public class Bootstrap implements ApplicationRunner {
         UUID supplier = db.one("insert into suppliers (name, contact, phone) values ('Distributori Qendror', 'Ilir', '+383 44 000 333') returning id").id("id");
         UUID purchase = db.one("""
                 insert into purchases (id, store_id, supplier_id, number, invoice_number, invoice_date, due_date, total, paid, created_by)
-                values (gen_random_uuid(), :s, :u, 1, 'F-2041', current_date - 6, current_date + 9, 412.60, 150, :o) returning id""", "s", store, "u", supplier, "o", Ctx.user().id()).id("id");
+                values (gen_random_uuid(), :s, :u, 1, 'F-2041', current_date - 6, current_date + 9, 201.84, 50, :o) returning id""", "s", store, "u", supplier, "o", Ctx.user().id()).id("id");
         db.exec("update stores set last_doc_no = 1 where id = :s", "s", store);
         for (int i = 0; i < rows.length; i++) {
             String[] f = rows[i].split("\\|", -1);

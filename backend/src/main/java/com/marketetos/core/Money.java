@@ -15,7 +15,12 @@ public final class Money {
 
     /** TVSH-ja e përfshirë në një shumë bruto. */
     public static BigDecimal vatOf(BigDecimal gross, BigDecimal rate) {
-        return round(gross.multiply(rate).divide(HUNDRED.add(rate), 6, RoundingMode.HALF_UP));
+        return gross.multiply(rate).divide(HUNDRED.add(rate), 2, RoundingMode.HALF_UP);
+    }
+
+    /** Kosto pa TVSH e një rreshti; çmimi i blerjes ruhet me TVSH. */
+    public static BigDecimal costOf(BigDecimal qty, BigDecimal unitCost, BigDecimal rate) {
+        return qty.multiply(unitCost).multiply(HUNDRED).divide(HUNDRED.add(rate), 2, RoundingMode.HALF_UP);
     }
 
     public static String fmt(BigDecimal v) { return round(v).toPlainString().replace('.', ',') + " €"; }

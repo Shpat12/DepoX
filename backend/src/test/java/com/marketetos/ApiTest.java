@@ -51,11 +51,20 @@ class ApiTest {
 
     class Client {
         String token;
+        String key, at;
+        /** Dërgim nga radha e pajisjes: me çelës, dhe me kohën kur ndodhi. */
+        Res queued(String key, String at, String path, Object body) {
+            this.key = key;
+            this.at = at;
+            try { return post(path, body); } finally { this.key = this.at = null; }
+        }
         Res call(String method, String path, Object body) {
             try {
                 var b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path)).header("Content-Type", "application/json")
                         .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
                 if (token != null) b.header("Authorization", "Bearer " + token);
+                if (key != null) b.header("Idempotency-Key", key);
+                if (at != null) b.header("Happened-At", at);
                 var r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
                 return new Res(r.statusCode(), r.body().isEmpty() ? null : json.readTree(r.body()));
             } catch (Exception e) { throw new RuntimeException(e); }
@@ -452,5 +461,286 @@ class ApiTest {
         receipt.put("id", UUID.randomUUID().toString());
         m.owner.post("/supply/purchases", receipt).fails(409);
         eq("15", m.stock());
+    }
+
+    private static String today() { return java.time.LocalDate.now(java.time.ZoneId.of("Europe/Belgrade")).toString(); }
+
+    /** Njëqind shitje të rastit me kthime, anulime, zbritje dhe norma të ndryshme: çdo raport duhet të japë të njëjtat shuma, në cent. */
+    @Test
+    void everyReportAddsUpToTheCent() {
+        Market m = new Market();
+        var rnd = new Random(42);
+        var products = new ArrayList<String>();
+        var rates = List.of(18, 8, 0);
+        for (int i = 0; i < 9; i++) products.add(m.owner.post("/products", Map.of("name", "P" + i, "unit", "kg", "salePrice", "0." + (37 + i * 7), "costPrice", "0." + (21 + i * 3) + "37", "vatRate", rates.get(i % 3), "storeId", m.store, "initialStock", 1000)).ok().get("id").asString());
+        BigDecimal revenue = BigDecimal.ZERO, vat = BigDecimal.ZERO, cash = new BigDecimal("50.00");
+        for (int n = 0; n < 100; n++) {
+            var items = new ArrayList<Map<String, Object>>();
+            BigDecimal total = BigDecimal.ZERO;
+            var byRate = new HashMap<Integer, BigDecimal>();
+            for (int k = 1 + rnd.nextInt(5); k > 0; k--) {
+                int p = rnd.nextInt(9);
+                BigDecimal q = BigDecimal.valueOf(1 + rnd.nextInt(2500), 3), price = new BigDecimal("0." + (37 + p * 7)), gross = q.multiply(price).setScale(2, java.math.RoundingMode.HALF_UP);
+                if (gross.signum() == 0) continue;
+                BigDecimal discount = rnd.nextInt(4) == 0 ? gross.divide(BigDecimal.TEN, 2, java.math.RoundingMode.DOWN) : BigDecimal.ZERO, line = gross.subtract(discount);
+                items.add(Map.of("productId", products.get(p), "qty", q, "unitPrice", price, "discount", discount));
+                total = total.add(line);
+                byRate.merge(rates.get(p % 3), line, BigDecimal::add);
+            }
+            if (items.isEmpty()) continue;
+            String id = UUID.randomUUID().toString(), method = rnd.nextInt(3) == 0 ? "card" : "cash";
+            m.owner.post("/sales", Map.of("id", id, "registerId", m.register, "shiftId", m.shift, "items", items, "payments", List.of(Map.of("method", method, "amount", total)))).ok();
+            var sale = m.owner.get("/sales/" + id).ok();
+            BigDecimal saleVat = BigDecimal.ZERO, sumLines = BigDecimal.ZERO;
+            for (var e : byRate.entrySet()) saleVat = saleVat.add(e.getValue().multiply(BigDecimal.valueOf(e.getKey())).divide(BigDecimal.valueOf(100 + e.getKey()), 2, java.math.RoundingMode.HALF_UP));
+            for (JsonNode i : sale.get("items")) sumLines = sumLines.add(i.get("vat").decimalValue());
+            eq(saleVat.toPlainString(), sale.get("vatTotal").decimalValue());
+            eq(saleVat.toPlainString(), sumLines);
+            int fate = rnd.nextInt(8);
+            if (fate == 0) {
+                m.owner.post("/sales/" + id + "/void", Map.of("reason", "x")).ok();
+                continue;
+            }
+            revenue = revenue.add(total);
+            vat = vat.add(saleVat);
+            if (method.equals("cash")) cash = cash.add(total);
+            if (fate < 3) { // i njëjti rresht kthehet në dy pjesë
+                JsonNode i = sale.get("items").get(0);
+                BigDecimal q = i.get("qty").decimalValue(), half = q.divide(BigDecimal.valueOf(2), 3, java.math.RoundingMode.DOWN);
+                BigDecimal back = BigDecimal.ZERO;
+                for (BigDecimal part : List.of(half, q.subtract(half))) {
+                    if (part.signum() == 0) continue;
+                    var r = m.owner.post("/sales/" + id + "/return", Map.of("id", UUID.randomUUID().toString(), "registerId", m.register, "reason", "x", "method", "cash", "restock", rnd.nextBoolean(), "items", List.of(Map.of("saleItemId", i.get("id").asString(), "qty", part))));
+                    if (r.status() == 200) back = back.add(r.body().get("total").decimalValue());
+                }
+                if (back.compareTo(i.get("total").decimalValue()) == 0) vat = vat.subtract(i.get("vat").decimalValue());
+                else vat = null;
+                assertNotNull(vat, "kthimi i plotë duhet të japë totalin e rreshtit");
+                revenue = revenue.subtract(back);
+                cash = cash.subtract(back);
+            }
+        }
+        m.owner.post("/stock/adjust", Map.of("storeId", m.store, "productId", products.get(1), "type", "waste", "qty", "1.337", "note", "x")).ok();
+        m.owner.post("/expenses", Map.of("id", UUID.randomUUID().toString(), "storeId", m.store, "category", "Rryma", "amount", "3.33", "method", "bank")).ok();
+        String q = "from=" + today() + "&to=" + today();
+        var f = m.owner.get("/reports/finance?" + q).ok();
+        eq(revenue.toPlainString(), f.get("revenue").decimalValue());
+        eq(vat.toPlainString(), f.get("vat").decimalValue());
+        eq(revenue.subtract(vat).toPlainString(), f.get("netRevenue").decimalValue());
+        eq(f.get("netRevenue").decimalValue().subtract(f.get("cost").decimalValue()).toPlainString(), f.get("profit").decimalValue());
+        eq(f.get("profit").decimalValue().subtract(new BigDecimal("3.33")).subtract(f.get("losses").decimalValue()).toPlainString(), f.get("netProfit").decimalValue());
+        eq(cash.toPlainString(), m.expected());
+
+        var r = m.owner.get("/reports/sales?" + q + "&group=year").ok();
+        for (String part : List.of("series", "products", "categories", "cashiers")) {
+            if (r.get(part) == null) continue;
+            BigDecimal sum = BigDecimal.ZERO, profit = BigDecimal.ZERO;
+            for (JsonNode x : r.get(part)) { sum = sum.add(x.get("revenue").decimalValue()); if (x.get("profit") != null) profit = profit.add(x.get("profit").decimalValue()); }
+            if (part.equals("cashiers")) continue;
+            eq(revenue.toPlainString(), sum);
+            eq(f.get("profit").decimalValue().toPlainString(), profit);
+        }
+        int y = java.time.LocalDate.parse(today()).getYear();
+        var total = m.owner.get("/reports/year?year=" + y).ok().get("total");
+        for (String k : List.of("revenue", "vat", "netRevenue", "cost", "profit", "losses", "netProfit")) eq(f.get(k).decimalValue().toPlainString(), total.get(k).decimalValue());
+        eq("3.33", total.get("expenses").decimalValue());
+        eq(revenue.toPlainString(), m.owner.get("/reports/year?year=" + (y + 1)).ok().get("total").get("lastRevenue").decimalValue());
+        eq(f.get("netProfit").decimalValue().toPlainString(), m.owner.get("/reports/year?year=" + (y + 1)).ok().get("total").get("lastNetProfit").decimalValue());
+    }
+
+    @Test
+    void accountantFileIsAReadableWorkbook() throws Exception {
+        Market m = new Market();
+        m.owner.post("/sales", m.sale("2", "1.99", "cash", "3.98")).ok();
+        var r = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/reports/accountant?from=" + today() + "&to=" + today())).header("Authorization", "Bearer " + m.owner.token).build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, r.statusCode());
+        var names = new HashMap<String, String>();
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(r.body()))) {
+            for (var e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                var bytes = zip.readAllBytes();
+                javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new java.io.ByteArrayInputStream(bytes));
+                names.put(e.getName(), new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        assertEquals(11, names.size());
+        assertTrue(names.get("xl/worksheets/sheet1.xml").contains("<v>3.98</v>"));
+        assertTrue(names.get("xl/worksheets/sheet1.xml").contains("<v>0.61</v>"));
+    }
+
+    /** Përgjigjja humbi rrugës dhe pajisja e dërgon përsëri: asgjë nuk numërohet dy herë. */
+    @Test
+    void repeatedActionsCountOnce() {
+        Market m = new Market();
+        String two = m.owner.post("/settings/stores", Map.of("name", "Pika 2", "active", true)).ok().get("id").asString();
+        String s = m.owner.post("/supply/suppliers", Map.of("name", "D")).ok().get("id").asString();
+        var actions = new LinkedHashMap<String, Object>();
+        actions.put("/stock/adjust", Map.of("storeId", m.store, "productId", m.product, "type", "waste", "qty", 1, "note", "x"));
+        actions.put("/stock/transfer", Map.of("fromStoreId", m.store, "toStoreId", two, "items", List.of(Map.of("productId", m.product, "qty", 2))));
+        actions.put("/shifts/" + m.shift + "/cash", Map.of("type", "out", "amount", 20, "note", "x"));
+        actions.put("/supply/orders", Map.of("storeId", m.store, "supplierId", s, "items", List.of(Map.of("productId", m.product, "qty", 10, "unitCost", 1))));
+        actions.put("/customers", Map.of("name", "Agimi", "openingDebt", 5));
+        actions.put("/shifts/" + m.shift + "/close", Map.of("countedCash", 30));
+        actions.forEach((path, body) -> {
+            String key = UUID.randomUUID().toString();
+            var first = m.owner.queued(key, null, path, body).ok();
+            assertEquals(first, m.owner.queued(key, null, path, body).ok(), path);
+        });
+        eq("7", m.stock());
+        eq("30.00", m.expected());
+        assertEquals(1, m.owner.get("/supply/orders").ok().size());
+        assertEquals(1, m.owner.get("/customers").ok().size());
+        // Çelësi i një veprimi nuk vlen për tjetrin; veprimi i dështuar mund të provohet përsëri me të njëjtin çelës.
+        String key = UUID.randomUUID().toString();
+        m.owner.queued(key, null, "/stock/transfer", Map.of("fromStoreId", m.store, "toStoreId", two, "items", List.of(Map.of("productId", m.product, "qty", 900)))).fails(400);
+        m.owner.queued(key, null, "/stock/transfer", Map.of("fromStoreId", m.store, "toStoreId", two, "items", List.of(Map.of("productId", m.product, "qty", 1)))).ok();
+        m.owner.queued(key, null, "/stock/adjust", actions.get("/stock/adjust")).fails(409);
+        eq("6", m.stock());
+        // Çelësat e një marketi nuk shihen nga tjetri.
+        Market other = new Market();
+        other.owner.queued(key, null, "/customers", Map.of("name", "B")).ok();
+
+        var pay = Map.of("plan", "standard", "amount", 20, "months", 1, "method", "bank");
+        Client admin = admin();
+        String k = UUID.randomUUID().toString();
+        var a = admin.queued(k, null, "/admin/businesses/" + m.businessId + "/payments", pay);
+        if (a.status() == 200) assertEquals(a.body(), admin.queued(k, null, "/admin/businesses/" + m.businessId + "/payments", pay).ok());
+        else fail(String.valueOf(a.body()));
+    }
+
+    @Test
+    void lateActionsKeepTheTimeTheyHappened() {
+        Market m = new Market();
+        String at = java.time.Instant.now().minusSeconds(3600).toString();
+        // Numërimi u bë para një ore me 10 copë; ndërkohë janë shitur 2. Stoku i vërtetë është 9 - 2.
+        m.owner.post("/sales", m.sale("2", "1.99", "cash", "3.98")).ok();
+        m.owner.queued(UUID.randomUUID().toString(), at, "/stock/inventory", Map.of("storeId", m.store, "items", List.of(Map.of("productId", m.product, "counted", 9)))).ok();
+        String moved = m.owner.get("/stock/movements?storeId=" + m.store).ok().toString();
+        eq("17", m.stock()); // stoku fillestar u fut pas kohës së numërimit, prandaj llogaritet si lëvizje e mëvonshme
+        assertTrue(moved.contains(at.substring(0, 16)), moved);
+        assertTrue(m.owner.get("/audit").ok().toString().contains("pa internet"));
+        String shift = UUID.randomUUID().toString();
+        assertEquals(m.shift, m.owner.post("/shifts/open", Map.of("id", shift, "registerId", m.register, "openingFloat", 50, "join", true)).ok().get("id").asString());
+        m.owner.post("/shifts/open", Map.of("id", shift, "registerId", m.register, "openingFloat", 50)).fails(409);
+    }
+
+    @Test
+    void twoStepSignIn() {
+        Market m = new Market();
+        m.owner.post("/auth/two-step/start", Map.of("password", "gabim-gabim")).fails(400);
+        String secret = m.owner.post("/auth/two-step/start", Map.of("password", "fjalekalim1-ri")).ok().get("secret").asString();
+        long step = System.currentTimeMillis() / 30_000;
+        m.owner.post("/auth/two-step/confirm", Map.of("code", "000000".equals(com.marketetos.auth.Totp.code(secret, step)) ? "111111" : "000000")).fails(400);
+        var spare = m.owner.post("/auth/two-step/confirm", Map.of("code", com.marketetos.auth.Totp.code(secret, step))).ok().get("codes");
+        assertEquals(8, spare.size());
+        assertTrue(m.owner.get("/auth/me").ok().toString().contains("\"twoStep\":true"));
+
+        var login = new HashMap<String, Object>(Map.of("username", "own" + m.tag, "password", "fjalekalim1-ri"));
+        Client c = new Client();
+        assertEquals("code_required", c.post("/auth/login", login).fails(401).body().get("code").asString());
+        login.put("code", com.marketetos.auth.Totp.code(secret, step));
+        assertEquals("bad_code", c.post("/auth/login", login).fails(401).body().get("code").asString(), "i njëjti kod nuk vlen dy herë");
+        login.put("code", com.marketetos.auth.Totp.code(secret, step + 1));
+        c.post("/auth/login", login).ok();
+        login.put("code", spare.get(0).asString().toLowerCase());
+        c.post("/auth/login", login).ok();
+        c.post("/auth/login", login).fails(401);
+        // Fjalëkalimi i gabuar nuk e zbulon që ka hap të dytë.
+        assertNotEquals("code_required", c.post("/auth/login", Map.of("username", "own" + m.tag, "password", "gabim-gabim")).fails(401).body().get("code").asString());
+        m.owner.post("/auth/two-step/off", Map.of("password", "fjalekalim1-ri", "code", spare.get(1).asString())).ok();
+        c.post("/auth/login", Map.of("username", "own" + m.tag, "password", "fjalekalim1-ri")).ok();
+    }
+
+    @Test
+    void totpMatchesTheStandard() { // RFC 6238, shtojca B
+        String secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        assertEquals("287082", com.marketetos.auth.Totp.code(secret, 59 / 30));
+        assertEquals("081804", com.marketetos.auth.Totp.code(secret, 1111111109L / 30));
+        assertEquals("353130", com.marketetos.auth.Totp.code(secret, 20000000000L / 30));
+    }
+
+    @Test
+    void fiscalCouponsAreVerifiedKeptAndSent() throws Exception {
+        var got = new java.util.concurrent.LinkedBlockingQueue<JsonNode>();
+        var answer = new java.util.concurrent.atomic.AtomicReference<>(new String[]{"503", "jo tani"});
+        var atk = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 18099), 0);
+        atk.createContext("/pos/coupon", x -> {
+            got.add(json.readTree(x.getRequestBody().readAllBytes()));
+            byte[] out = answer.get()[1].getBytes();
+            x.sendResponseHeaders(Integer.parseInt(answer.get()[0]), out.length);
+            x.getResponseBody().write(out);
+            x.close();
+        });
+        atk.start();
+        try {
+            Market m = new Market();
+            var gen = java.security.KeyPairGenerator.getInstance("EC");
+            gen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+            var key = gen.generateKeyPair();
+            String pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(key.getPublic().getEncoded()) + "\n-----END PUBLIC KEY-----";
+            var settings = Map.of("mode", "test", "fiscalNo", "F-1", "appId", 1234, "stores", List.of(Map.of("id", m.store, "branch", 1, "city", "Prishtinë")));
+            m.owner.put("/fiscal/settings", settings).fails(400); // pa NUI
+            db.exec("update businesses set tax_number = '601234567' where id = :b", "b", UUID.fromString(m.businessId));
+            m.owner.put("/fiscal/settings", settings).ok();
+            m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "mode", "test", "publicKey", "x")).fails(400);
+            m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "mode", "test", "publicKey", pem)).ok();
+
+            var sale = m.sale("1", "1.99", "cash", "1.99");
+            sale.put("fiscal", coupon(m, key.getPrivate(), 1, "1.99"));
+            m.owner.post("/sales", sale).ok();
+            m.owner.post("/sales", sale).ok();
+            var wrong = m.sale("1", "1.99", "cash", "1.99");
+            var bad = coupon(m, key.getPrivate(), 2, "1.99");
+            bad.put("details", "bmRyeXNodWFy");
+            wrong.put("fiscal", bad);
+            m.owner.post("/sales", wrong).ok(); // shitja mbetet, kuponi shënohet me gabim
+            m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99")).ok(); // pa kupon
+
+            String list = "/fiscal/coupons?from=" + today() + "&to=" + today();
+            var sender = app.getBean(com.marketetos.fiscal.FiscalSender.class);
+            sender.send();
+            assertEquals(sale.get("fiscal") instanceof Map<?, ?> f ? f.get("details") : null, got.take().get("details").asString());
+            var after = m.owner.get(list).ok();
+            assertEquals(1, after.get("totals").get("pending").asInt());
+            assertEquals(1, after.get("totals").get("failed").asInt());
+            assertEquals(1, after.get("missing").asInt());
+            sender.send(); // ende s'ka ardhur koha e provës së dytë
+            assertTrue(got.isEmpty());
+            db.exec("update fiscal_coupons set next_try = now() where status = 'pending'");
+            answer.set(new String[]{"200", "{\"message\":\"ok\",\"transaction_id\":77}"});
+            sender.send();
+            assertEquals(1, m.owner.get(list).ok().get("totals").get("sent").asInt());
+            assertEquals("77", m.owner.get("/sales/" + sale.get("id")).ok().get("coupons").get(0).get("transactionNo").asString());
+
+            var back = new HashMap<String, Object>(coupon(m, key.getPrivate(), 3, "1.99"));
+            back.put("reference", 1);
+            m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "x", "fiscal", back)).ok();
+            answer.set(new String[]{"400", "{\"error\":\"invalid reference\"}"});
+            sender.send();
+            assertTrue(m.owner.get(list + "&status=failed").ok().get("rows").toString().contains("invalid reference"));
+            assertEquals(3, m.owner.get("/fiscal/registers").ok().get(0).get("lastNo").asInt());
+            assertEquals(0, new Market().owner.get(list).ok().get("rows").size());
+        } finally {
+            atk.stop(0);
+        }
+    }
+
+    private Map<String, Object> coupon(Market m, java.security.PrivateKey key, int no, String total) throws Exception {
+        String details = Base64.getEncoder().encodeToString(("kuponi " + no + m.tag).getBytes());
+        var s = java.security.Signature.getInstance("SHA256withECDSA");
+        s.initSign(key);
+        s.update(details.getBytes());
+        String sig = Base64.getEncoder().encodeToString(s.sign());
+        return new HashMap<>(Map.ofEntries(Map.entry("id", UUID.randomUUID().toString()), Map.entry("registerId", m.register), Map.entry("no", no), Map.entry("reference", 0), Map.entry("verificationNo", "V" + no), Map.entry("total", total),
+                Map.entry("vat", "0.30"), Map.entry("mode", "test"), Map.entry("issuedAt", java.time.Instant.now().toString()), Map.entry("details", details), Map.entry("signature", sig), Map.entry("qr", details + "|" + sig)));
+    }
+
+    @Test
+    void recentSalesComeWithTheirLines() {
+        Market m = new Market();
+        m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99")).ok();
+        var r = m.owner.get("/sales/recent?storeId=" + m.store).ok();
+        assertEquals(1, r.size());
+        assertEquals(m.product, r.get(0).get("items").get(0).get("productId").asString());
+        m.staff("ark", List.of("pos.sell")).get("/sales/recent").fails(403);
     }
 }

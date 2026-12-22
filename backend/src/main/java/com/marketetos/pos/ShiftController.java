@@ -16,16 +16,18 @@ import java.util.*;
 @Transactional
 public class ShiftController {
     private final Db db;
+    private final Once once;
     private final ShiftService shifts;
     private final Audit audit;
 
-    public ShiftController(Db db, ShiftService shifts, Audit audit) {
+    public ShiftController(Db db, Once once, ShiftService shifts, Audit audit) {
         this.db = db;
+        this.once = once;
         this.shifts = shifts;
         this.audit = audit;
     }
 
-    public record Open(@NotNull UUID id, @NotNull UUID registerId, @NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal openingFloat, Instant openedAt, String note) {}
+    public record Open(@NotNull UUID id, @NotNull UUID registerId, @NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal openingFloat, Instant openedAt, String note, boolean join) {}
     public record Cash(@NotNull @Pattern(regexp = "in|out") String type, @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal amount, @NotBlank(message = "shkruani arsyen") String note) {}
     public record Close(@NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal countedCash, String note) {}
 
@@ -34,6 +36,14 @@ public class ShiftController {
     public Map<String, Object> open(@Valid @RequestBody Open in) {
         Instant now = Instant.now();
         Instant at = in.openedAt() == null || in.openedAt().isAfter(now) ? now : in.openedAt();
+        // Arka mund të jetë hapur ndërkohë nga një pajisje tjetër: puna e bërë pa internet i bashkohet atij turni.
+        if (in.join()) {
+            var open = db.find("select id, store_id from shifts where register_id = :r and closed_at is null", "r", in.registerId());
+            if (open.isPresent()) {
+                Ctx.store(open.get().id("storeId"));
+                return Map.of("id", open.get().id("id"));
+            }
+        }
         return Map.of("id", shifts.open(in.id(), in.registerId(), in.openingFloat(), at, in.note()));
     }
 
@@ -47,24 +57,28 @@ public class ShiftController {
     @Access(Perm.SELL)
     @PostMapping("/{id}/cash")
     public Map<String, Object> cash(@PathVariable UUID id, @Valid @RequestBody Cash in) {
-        var s = openShift(id);
-        boolean out = in.type().equals("out");
-        shifts.cash(id, in.type(), out ? in.amount().negate() : in.amount(), in.note(), null);
-        audit.log("cash." + in.type(), s.id("storeId"), id, (out ? "Tërheqje nga arka «" : "Depozitë në arkën «") + s.str("register") + "»: " + Money.fmt(in.amount()) + " (" + in.note() + ")");
-        return Map.of("ok", true);
+        return once.run(() -> {
+            var s = openShift(id);
+            boolean out = in.type().equals("out");
+            shifts.cash(id, in.type(), out ? in.amount().negate() : in.amount(), in.note(), null);
+            audit.log("cash." + in.type(), s.id("storeId"), id, (out ? "Tërheqje nga arka «" : "Depozitë në arkën «") + s.str("register") + "»: " + Money.fmt(in.amount()) + " (" + in.note() + ")");
+            return Map.of("ok", true);
+        });
     }
 
     @Access({Perm.SELL, Perm.SHIFTS})
     @PostMapping("/{id}/close")
     public Map<String, Object> close(@PathVariable UUID id, @Valid @RequestBody Close in) {
-        var s = openShift(id);
-        BigDecimal expected = shifts.expected(id);
-        db.exec("update shifts set closed_at = now(), closed_by = :u, expected_cash = :e, counted_cash = :c, note = coalesce(:n, note) where id = :id",
-                "u", Ctx.user().id(), "e", expected, "c", in.countedCash(), "n", in.note(), "id", id);
-        BigDecimal diff = in.countedCash().subtract(expected);
-        audit.log("shift.close", s.id("storeId"), id, "Mbylli arkën «" + s.str("register") + "»: sistemi " + Money.fmt(expected) + ", reale "
-                + Money.fmt(in.countedCash()) + ", diferenca " + (diff.signum() > 0 ? "+" : "") + Money.fmt(diff));
-        return detail(id);
+        return once.run(() -> {
+            var s = openShift(id);
+            BigDecimal expected = shifts.expected(id);
+            db.exec("update shifts set closed_at = greatest(:at, opened_at), closed_by = :u, expected_cash = :e, counted_cash = :c, note = coalesce(:n, note) where id = :id",
+                    "u", Ctx.user().id(), "e", expected, "c", in.countedCash(), "n", in.note(), "id", id, "at", Once.at());
+            BigDecimal diff = in.countedCash().subtract(expected);
+            audit.log("shift.close", s.id("storeId"), id, "Mbylli arkën «" + s.str("register") + "»: sistemi " + Money.fmt(expected) + ", reale "
+                    + Money.fmt(in.countedCash()) + ", diferenca " + (diff.signum() > 0 ? "+" : "") + Money.fmt(diff));
+            return detail(id);
+        });
     }
 
     @Access({Perm.SHIFTS, Perm.SELL})

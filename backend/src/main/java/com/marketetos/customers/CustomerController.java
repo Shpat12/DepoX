@@ -17,12 +17,14 @@ import java.util.*;
 @Transactional
 public class CustomerController {
     private final Db db;
+    private final Once once;
     private final Audit audit;
     private final ShiftService shifts;
     private final SaleService sales;
 
-    public CustomerController(Db db, Audit audit, ShiftService shifts, SaleService sales) {
+    public CustomerController(Db db, Once once, Audit audit, ShiftService shifts, SaleService sales) {
         this.db = db;
+        this.once = once;
         this.audit = audit;
         this.shifts = shifts;
         this.sales = sales;
@@ -54,11 +56,13 @@ public class CustomerController {
     @Access(Perm.CUSTOMERS)
     @PostMapping
     public Map<String, Object> add(@Valid @RequestBody Customer in) {
-        UUID id = db.one("insert into customers (name, phone, note, credit_limit) values (:n, :p, :o, :l) returning id",
-                "n", in.name().trim(), "p", in.phone(), "o", in.note(), "l", in.creditLimit()).id("id");
-        if (Money.nz(in.openingDebt()).signum() > 0) sales.ledger(id, "opening", in.openingDebt(), null, "Borxhi i mëparshëm");
-        audit.log("customer.create", null, id, "Klient i ri: " + in.name() + (Money.nz(in.openingDebt()).signum() > 0 ? ", borxh fillestar " + Money.fmt(in.openingDebt()) : ""));
-        return Map.of("id", id);
+        return once.run(() -> {
+            UUID id = db.one("insert into customers (name, phone, note, credit_limit) values (:n, :p, :o, :l) returning id",
+                    "n", in.name().trim(), "p", in.phone(), "o", in.note(), "l", in.creditLimit()).id("id");
+            if (Money.nz(in.openingDebt()).signum() > 0) sales.ledger(id, "opening", in.openingDebt(), null, "Borxhi i mëparshëm");
+            audit.log("customer.create", null, id, "Klient i ri: " + in.name() + (Money.nz(in.openingDebt()).signum() > 0 ? ", borxh fillestar " + Money.fmt(in.openingDebt()) : ""));
+            return Map.of("id", id);
+        });
     }
 
     @Access(Perm.CUSTOMERS)
@@ -87,8 +91,8 @@ public class CustomerController {
         if (db.find("select id from customer_ledger where ref_id = :r and type = 'payment'", "r", in.id()).isEmpty()) {
             BigDecimal balance = sales.balance(id);
             if (in.amount().compareTo(balance) > 0) throw ApiException.bad("Pagesa është më e madhe se borxhi (" + Money.fmt(balance) + ").");
-            db.exec("insert into customer_ledger (customer_id, type, amount, method, ref_id, note, user_id) values (:c, 'payment', :a, :m, :r, :n, :u)",
-                    "c", id, "a", in.amount().negate(), "m", in.method(), "r", in.id(), "n", in.note(), "u", Ctx.user().id());
+            db.exec("insert into customer_ledger (customer_id, type, amount, method, ref_id, note, user_id, created_at) values (:c, 'payment', :a, :m, :r, :n, :u, :at)",
+                    "c", id, "a", in.amount().negate(), "m", in.method(), "r", in.id(), "n", in.note(), "u", Ctx.user().id(), "at", Once.at());
             if (shift != null) shifts.cash(shift, "customer_payment", in.amount(), "Pagesë borxhi: " + c.str("name"), in.id());
             audit.log("customer.payment", null, id, c.str("name") + " pagoi " + Money.fmt(in.amount()) + " borxh");
         }

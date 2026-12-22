@@ -23,12 +23,14 @@ import java.util.*;
 public class SupplyController {
     private static final Set<String> FILE_TYPES = Set.of("image/jpeg", "image/png", "image/webp", "application/pdf");
     private final Db db;
+    private final Once once;
     private final Audit audit;
     private final StockService stock;
     private final ShiftService shifts;
 
-    public SupplyController(Db db, Audit audit, StockService stock, ShiftService shifts) {
+    public SupplyController(Db db, Once once, Audit audit, StockService stock, ShiftService shifts) {
         this.db = db;
+        this.once = once;
         this.audit = audit;
         this.stock = stock;
         this.shifts = shifts;
@@ -62,10 +64,12 @@ public class SupplyController {
     @Access(Perm.SUPPLY)
     @PostMapping("/suppliers")
     public Map<String, Object> addSupplier(@Valid @RequestBody Supplier in) {
-        UUID id = db.one("insert into suppliers (name, contact, phone, email, tax_number, address, note) values (:n, :c, :p, :e, :t, :a, :o) returning id",
-                "n", in.name().trim(), "c", in.contact(), "p", in.phone(), "e", in.email(), "t", in.taxNumber(), "a", in.address(), "o", in.note()).id("id");
-        audit.log("supplier.create", null, id, "Distributor i ri: " + in.name());
-        return Map.of("id", id);
+        return once.run(() -> {
+            UUID id = db.one("insert into suppliers (name, contact, phone, email, tax_number, address, note) values (:n, :c, :p, :e, :t, :a, :o) returning id",
+                    "n", in.name().trim(), "c", in.contact(), "p", in.phone(), "e", in.email(), "t", in.taxNumber(), "a", in.address(), "o", in.note()).id("id");
+            audit.log("supplier.create", null, id, "Distributor i ri: " + in.name());
+            return Map.of("id", id);
+        });
     }
 
     @Access(Perm.SUPPLY)
@@ -168,26 +172,30 @@ public class SupplyController {
     @Access(Perm.SUPPLY)
     @PostMapping("/orders")
     public Map<String, Object> addOrder(@Valid @RequestBody Order in) {
-        Ctx.store(in.storeId());
-        long no = docNo(in.storeId());
-        var s = db.one("select name from suppliers where id = :s and active", "s", in.supplierId());
-        UUID id = db.one("insert into purchase_orders (store_id, supplier_id, number, note, created_by) values (:s, :u, :n, :o, :b) returning id",
-                "s", in.storeId(), "u", in.supplierId(), "n", no, "o", in.note(), "b", Ctx.user().id()).id("id");
-        for (OrderItem i : in.items())
-            db.exec("insert into purchase_order_items (order_id, product_id, qty, unit_cost) values (:o, :p, :q, :c)", "o", id, "p", i.productId(), "q", i.qty(), "c", i.unitCost());
-        audit.log("order.create", in.storeId(), id, "Porosia #" + no + " te " + s.str("name") + ", " + in.items().size() + " produkte");
-        return Map.of("id", id, "number", no);
+        return once.run(() -> {
+            Ctx.store(in.storeId());
+            long no = docNo(in.storeId());
+            var s = db.one("select name from suppliers where id = :s and active", "s", in.supplierId());
+            UUID id = db.one("insert into purchase_orders (store_id, supplier_id, number, note, created_by) values (:s, :u, :n, :o, :b) returning id",
+                    "s", in.storeId(), "u", in.supplierId(), "n", no, "o", in.note(), "b", Ctx.user().id()).id("id");
+            for (OrderItem i : in.items())
+                db.exec("insert into purchase_order_items (order_id, product_id, qty, unit_cost) values (:o, :p, :q, :c)", "o", id, "p", i.productId(), "q", i.qty(), "c", i.unitCost());
+            audit.log("order.create", in.storeId(), id, "Porosia #" + no + " te " + s.str("name") + ", " + in.items().size() + " produkte");
+            return Map.of("id", id, "number", no);
+        });
     }
 
     @Access(Perm.SUPPLY)
     @PostMapping("/orders/{id}/cancel")
     public Map<String, Object> cancelOrder(@PathVariable UUID id) {
-        var o = db.one("select store_id, number, status from purchase_orders where id = :id for update", "id", id);
-        Ctx.store(o.id("storeId"));
-        if (!o.str("status").equals("ordered")) throw ApiException.conflict("Kjo porosi nuk mund të anulohet.");
-        db.exec("update purchase_orders set status = 'cancelled' where id = :id", "id", id);
-        audit.log("order.cancel", o.id("storeId"), id, "Anuloi porosinë #" + o.get("number"));
-        return Map.of("ok", true);
+        return once.run(() -> {
+            var o = db.one("select store_id, number, status from purchase_orders where id = :id for update", "id", id);
+            Ctx.store(o.id("storeId"));
+            if (!o.str("status").equals("ordered")) throw ApiException.conflict("Kjo porosi nuk mund të anulohet.");
+            db.exec("update purchase_orders set status = 'cancelled' where id = :id", "id", id);
+            audit.log("order.cancel", o.id("storeId"), id, "Anuloi porosinë #" + o.get("number"));
+            return Map.of("ok", true);
+        });
     }
 
     // ── Pranimi i mallit ──
@@ -228,9 +236,9 @@ public class SupplyController {
         var supplier = db.one("select name from suppliers where id = :s and active", "s", in.supplierId());
         long no = docNo(in.storeId());
         db.exec("""
-                insert into purchases (id, store_id, supplier_id, order_id, number, invoice_number, invoice_date, due_date, total, note, created_by)
-                values (:id, :s, :u, :o, :n, :in, :d, :due, :t, :note, :b)""", "id", in.id(), "s", in.storeId(), "u", in.supplierId(), "o", in.orderId(), "n", no,
-                "in", in.invoiceNumber(), "d", in.invoiceDate() == null ? Range.today() : in.invoiceDate(), "due", in.dueDate(), "t", total, "note", in.note(), "b", Ctx.user().id());
+                insert into purchases (id, store_id, supplier_id, order_id, number, invoice_number, invoice_date, due_date, total, note, created_by, created_at)
+                values (:id, :s, :u, :o, :n, :in, :d, :due, :t, :note, :b, :at)""", "id", in.id(), "s", in.storeId(), "u", in.supplierId(), "o", in.orderId(), "n", no,
+                "in", in.invoiceNumber(), "d", in.invoiceDate() == null ? Range.day(Once.at()) : in.invoiceDate(), "due", in.dueDate(), "t", total, "note", in.note(), "b", Ctx.user().id(), "at", Once.at());
         for (PurchaseItem i : in.items().stream().sorted(Comparator.comparing(PurchaseItem::productId)).toList()) {
             db.exec("insert into purchase_items (purchase_id, product_id, qty, unit_cost, expiry_date) values (:id, :p, :q, :c, :e)",
                     "id", in.id(), "p", i.productId(), "q", i.qty(), "c", i.unitCost(), "e", i.expiryDate());
@@ -322,8 +330,8 @@ public class SupplyController {
             if (left.signum() == 0) break;
         }
         if (left.signum() > 0) throw ApiException.bad("Pagesa është " + Money.fmt(left) + " më e madhe se borxhi.");
-        db.exec("insert into supplier_payments (id, supplier_id, store_id, amount, method, shift_id, note, user_id) values (:id, :s, :st, :a, :m, :sh, :n, :u)",
-                "id", in.id(), "s", in.supplierId(), "st", in.storeId(), "a", in.amount(), "m", in.method(), "sh", shift, "n", in.note(), "u", Ctx.user().id());
+        db.exec("insert into supplier_payments (id, supplier_id, store_id, amount, method, shift_id, note, user_id, paid_at) values (:id, :s, :st, :a, :m, :sh, :n, :u, :at)",
+                "id", in.id(), "s", in.supplierId(), "st", in.storeId(), "a", in.amount(), "m", in.method(), "sh", shift, "n", in.note(), "u", Ctx.user().id(), "at", Once.at());
         if (shift != null) shifts.cash(shift, "supplier_payment", in.amount().negate(), "Pagesë: " + s.str("name"), in.id());
         audit.log("supplier.payment", in.storeId(), in.supplierId(), "Pagoi " + Money.fmt(in.amount()) + " te " + s.str("name"));
     }
