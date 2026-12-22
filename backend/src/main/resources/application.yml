@@ -27,7 +27,7 @@ server:
   forward-headers-strategy: native
   compression:
     enabled: true
-    mime-types: application/json,text/html,text/css,text/javascript,application/javascript,image/svg+xml
+    mime-types: application/json
   error:
     include-message: never
 
@@ -43,7 +43,3 @@ app:
   admin-password: ${ADMIN_PASSWORD:}
   # Vetëm për zhvillim/prova: krijon një market demo me fjalëkalime të njohura.
   demo: ${APP_DEMO:false}
-  # false vetëm kur punohet pa HTTPS në localhost
-  secure-cookie: ${SECURE_COOKIE:true}
-  # Dosja ku ndodhet frontend-i i ndërtuar
-  web-dir: ${WEB_DIR:../frontend/dist}

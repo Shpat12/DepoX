@@ -1,0 +1,668 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/api.dart';
+import '../core/barcode.dart';
+import '../core/dates.dart';
+import '../core/json.dart';
+import '../core/money.dart';
+import '../core/session.dart';
+import '../main.dart';
+import '../scanner.dart';
+import '../theme.dart';
+import '../ui.dart';
+import 'shifts.dart';
+
+const _uuid = Uuid();
+String newId() => _uuid.v4();
+bool byWeight(String unit) => const {'kg', 'l', 'm'}.contains(unit.toLowerCase());
+
+/// Një rresht i shportës.
+class Line {
+  const Line({required this.id, required this.name, required this.unit, required this.price, required this.vat, required this.qty, this.pct = 0});
+  Line.of(J j) : id = j.s('id'), name = j.s('name'), unit = j.s('unit'), price = j.n('price'), vat = j.n('vat'), qty = j.n('qty'), pct = j.n('pct');
+  final String id, name, unit;
+  final double price, vat, qty, pct;
+  int get gross => lineGross(price, qty);
+  int get disc => (gross * pct / 100).round();
+  int get net => gross - disc;
+  Line copy({double? qty, double? price, double? pct}) => Line(id: id, name: name, unit: unit, price: price ?? this.price, vat: vat, qty: qty ?? this.qty, pct: pct ?? this.pct);
+  Map<String, dynamic> json() => {'id': id, 'name': name, 'unit': unit, 'price': price, 'vat': vat, 'qty': qty, 'pct': pct};
+}
+
+class PosPage extends StatefulWidget {
+  const PosPage({super.key});
+  @override
+  State<PosPage> createState() => _PosPageState();
+}
+
+class _PosPageState extends State<PosPage> {
+  Map<String, dynamic>? cat;
+  Map<String, J> codes = {}, scales = {};
+  List<J> products = [];
+  Object? error;
+  List<Line> lines = [for (final x in J.list(local.json('cart'))) Line.of(x)];
+  List<J> held = J.list(local.json('held'));
+  String chip = 'quick';
+  bool sheet = false, hadQueue = false;
+  final search = TextEditingController(), focus = FocusNode();
+  late final Timer timer;
+  final store = session.store;
+  String get storeId => store.s('id');
+  J? get last => local.json('lastReceipt') == null ? null : J.of(local.json('lastReceipt'));
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = local.catalog(storeId);
+    if (saved != null) _use(J.of(saved).m);
+    load();
+    timer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (api.online.value) load();
+    });
+    hadQueue = offline.waiting(session.businessId);
+    offline.addListener(_queue);
+    FocusManager.instance.addEarlyKeyEventHandler(_key);
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    offline.removeListener(_queue);
+    FocusManager.instance.removeEarlyKeyEventHandler(_key);
+    search.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  // Pasi radha dërgohet, turni dhe stoku merren përsëri nga serveri.
+  void _queue() {
+    final now = offline.waiting(session.businessId);
+    if (hadQueue && !now) load();
+    hadQueue = now;
+  }
+
+  void _use(Map<String, dynamic> c) {
+    cat = c;
+    products = J(c).l('products');
+    codes = {for (final p in products) for (final b in p.ss('barcodes')) b: p};
+    scales = {for (final p in products) if (int.tryParse(p.s('scaleCode')) case final n?) '$n': p};
+  }
+
+  void _patch(Map<String, dynamic> c) {
+    local.setCatalog(storeId, c);
+    if (mounted) setState(() => _use(c));
+  }
+
+  Future<void> load() async {
+    try {
+      final c = (await api.call('/pos/catalog?storeId=$storeId') as Map).cast<String, dynamic>();
+      // Derisa hapja e arkës pret të dërgohet, turni mbahet nga kopja lokale.
+      for (final q in offline.of(session.businessId)) {
+        if (q.kind != 'shift' || q.error != null) continue;
+        c['registers'] = [for (final r in J(c).l('registers')) r.s('id') == q.payload['registerId'] && !r.has('shiftId') ? {...r.m, 'shiftId': q.id, 'openedAt': q.createdAt, 'openedBy': q.userName} : r.m];
+      }
+      error = null;
+      _patch(c);
+      _reprice();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => error = e);
+      if (e is! NetworkError && cat != null) fail(e);
+    }
+  }
+
+  // Kur katalogu sjell çmim të ri, shporta e hapur e merr atë.
+  void _reprice() {
+    final price = {for (final p in products) p.s('id'): p.n('salePrice')};
+    if (!lines.any((l) => price[l.id] != null && price[l.id] != l.price)) return;
+    setLines([for (final l in lines) l.copy(price: price[l.id])]);
+    toast('Çmimet në shportë u përditësuan sipas katalogut.');
+  }
+
+  void setLines(List<Line> l) {
+    local.setJson('cart', [for (final x in l) x.json()]);
+    if (mounted) setState(() => lines = l);
+  }
+
+  void setHeld(List<Map<String, dynamic>> h) {
+    local.setJson('held', h);
+    setState(() => held = J.list(h));
+  }
+
+  J? get reg {
+    final rs = J(cat!).l('registers'), id = local.get('register:$storeId');
+    return rs.where((r) => r.s('id') == id).firstOrNull ?? (rs.length == 1 ? rs.first : null);
+  }
+
+  int get total => lines.fold(0, (a, l) => a + l.net);
+  int get discount => lines.fold(0, (a, l) => a + l.disc);
+
+  void add(J p, double q) {
+    final i = lines.indexWhere((l) => l.id == p.s('id') && l.price == p.n('salePrice'));
+    if (i < 0) return setLines([...lines, Line(id: p.s('id'), name: p.s('name'), unit: p.s('unit'), price: p.n('salePrice'), vat: p.n('vatRate'), qty: q)]);
+    final l = lines[i].copy(qty: round3(lines[i].qty + q));
+    setLines([for (final x in lines) if (x != lines[i]) x, l]);
+  }
+
+  Future<void> pick(J p, [double q = 1]) async {
+    if (!byWeight(p.s('unit')) || q != 1) return add(p, q);
+    final n = await _qty(p.s('name'), p.s('unit'), p.n('salePrice'), null);
+    if (n != null) add(p, n);
+  }
+
+  bool enter(String raw, {bool camera = false}) {
+    if (raw.trim().isEmpty) return false;
+    final (qty: q, :code) = parseScan(raw);
+    if (q <= 0) return false;
+    if (codes[code] case final p?) {
+      pick(p, q);
+      return true;
+    }
+    if (parseScale(code) case final s?) {
+      if (scales[s.scaleCode] case final p?) {
+        final price = p.n('salePrice');
+        final w = local.get('scaleMode') == 'price' ? s.value / 100 / (price == 0 ? 1 : price) : s.value / 1000;
+        add(p, max(.001, round3(w)));
+        return true;
+      }
+    }
+    if (!camera && !RegExp(r'^\d{6,}$').hasMatch(code)) {
+      final s = code.toLowerCase();
+      final hit = products.where((p) => p.s('name').toLowerCase().startsWith(s)).firstOrNull ?? products.where((p) => p.s('name').toLowerCase().contains(s)).firstOrNull;
+      if (hit != null) {
+        pick(hit, q);
+        return true;
+      }
+    }
+    toast('«$code» nuk u gjet në katalog.', bad: true);
+    return false;
+  }
+
+  void submit() {
+    if (enter(search.text)) {
+      search.clear();
+    } else {
+      search.selection = TextSelection(baseOffset: 0, extentOffset: search.text.length);
+    }
+    setState(() {});
+    if (focus.hasFocus || !isPhoneOs) focus.requestFocus();
+  }
+
+  /// Skaneri fizik shkruan si tastierë. Kur asnjë fushë nuk është e zgjedhur, shkronjat dhe Enter-in i merr arka vetë,
+  /// që kodi të mos shtypë butonin e fundit të prekur.
+  KeyEventResult _key(KeyEvent e) {
+    if (e is KeyUpEvent || !mounted || cat == null || reg?.sn('shiftId') == null || ModalRoute.of(context)?.isCurrent != true) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.f2) {
+      focus.requestFocus();
+      search.selection = TextSelection(baseOffset: 0, extentOffset: search.text.length);
+      return KeyEventResult.handled;
+    }
+    if ((k == LogicalKeyboardKey.f8 || k == LogicalKeyboardKey.f9) && lines.isNotEmpty) {
+      if (e is KeyDownEvent) k == LogicalKeyboardKey.f8 ? cash() : card();
+      return KeyEventResult.handled;
+    }
+    final at = FocusManager.instance.primaryFocus?.context;
+    if (at != null && (at.widget is EditableText || at.findAncestorWidgetOfExactType<EditableText>() != null)) return KeyEventResult.ignored;
+    final hk = HardwareKeyboard.instance;
+    if (hk.isControlPressed || hk.isMetaPressed || hk.isAltPressed) return KeyEventResult.ignored;
+    if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      if (search.text.isEmpty) return KeyEventResult.ignored;
+      submit();
+      return KeyEventResult.handled;
+    }
+    final ch = e.character;
+    if (ch == null || ch.isEmpty || ch.codeUnitAt(0) < 32 || ch.codeUnitAt(0) == 127 || (ch == ' ' && search.text.isEmpty)) return KeyEventResult.ignored;
+    setState(() => search.text += ch);
+    return KeyEventResult.handled;
+  }
+
+  /* ── Pagesa ── */
+  Future<void> finish(List<Map<String, dynamic>> payments, {double? tendered, J? customer}) async {
+    final r = reg!, sold = lines, at = DateTime.now().toUtc().toIso8601String(), sum = euro(total);
+    int? number;
+    try {
+      number = await offline.sell(
+        {
+          'id': newId(), 'registerId': r.s('id'), 'shiftId': r.s('shiftId'), 'customerId': customer?.s('id'), 'soldBy': session.me.s('id'), 'soldAt': at,
+          'items': [for (final l in sold) {'productId': l.id, 'qty': l.qty, 'unitPrice': l.price, 'discount': euro(l.disc)}], 'payments': payments, 'tendered': tendered,
+        },
+        businessId: session.businessId, userName: session.me.s('name'), total: sum,
+        clearCart: () => local.set('cart', null), restoreCart: () => local.setJson('cart', [for (final x in sold) x.json()]),
+      );
+    } on ApiError catch (e) {
+      if (e.code == 'price_changed') unawaited(load());
+      rethrow;
+    }
+    final receipt = <String, dynamic>{
+      'number': number, 'soldAt': at, 'cashier': session.me.s('name'), 'customer': customer?.s('name'), 'discount': euro(sold.fold(0, (a, l) => a + l.disc)), 'total': sum, 'tendered': tendered, 'payments': payments,
+      'items': [for (final l in sold) {'name': l.name, 'qty': l.qty, 'unit': l.unit, 'unitPrice': l.price, 'discount': euro(l.disc), 'total': euro(l.net), 'vatRate': l.vat}],
+    };
+    local.setJson('lastReceipt', receipt);
+    final used = <String, double>{};
+    for (final l in sold) {
+      used[l.id] = (used[l.id] ?? 0) + l.qty;
+    }
+    final credit = payments.where((p) => p['method'] == 'credit').fold(0.0, (a, p) => a + (p['amount'] as double));
+    final c = {...cat!};
+    c['products'] = [for (final p in products) used[p.s('id')] == null ? p.m : {...p.m, 'qty': round3(p.n('qty') - used[p.s('id')]!)}];
+    if (credit > 0) c['customers'] = [for (final x in J(c).l('customers')) x.s('id') == customer!.s('id') ? {...x.m, 'balance': x.n('balance') + credit} : x.m];
+    lines = [];
+    sheet = false;
+    search.clear();
+    _patch(c);
+    final cash = payments.where((p) => p['method'] == 'cash').fold(0.0, (a, p) => a + (p['amount'] as double));
+    final change = tendered == null ? 0 : cents(tendered) - cents(cash);
+    toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}', action: 'Printo', run: () => _print(J(receipt)));
+    if (local.flag('autoPrint')) {
+      unawaited(_print(J(receipt), drawer: cash > 0));
+    } else if (cash > 0 && printer.network && local.flag('drawer')) {
+      unawaited(printer.openDrawer().catchError(fail));
+    }
+  }
+
+  Future<void> _print(J r, {bool drawer = false}) => printer.receipt(r, session.business, store, drawer: drawer).catchError(fail);
+
+  void cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), (t) async {
+        await finish(total > 0 ? [{'method': 'cash', 'amount': euro(total)}] : [], tendered: t);
+        if (m.mounted) Navigator.pop(m);
+      }));
+  void card() {
+    if (total == 0) return;
+    ask(context, 'Pagesë me kartelë: ${money(euro(total))}', text: 'Kryeni pagesën në terminalin e bankës, pastaj konfirmoni këtu.', submit: 'Pagesa u krye', onOk: (_) => finish([{'method': 'card', 'amount': euro(total)}]));
+  }
+
+  void split() => modal<void>(context, 'Me borxh ose e ndarë: ${money(euro(total))}', (m) => _Split(total, J(cat!).l('customers'), (p, c) async {
+        await finish(p, customer: c);
+        if (m.mounted) Navigator.pop(m);
+      }));
+
+  Future<double?> _qty(String name, String unit, double price, double? start) => modal<double>(context, name, (m) => _Qty(unit, price, start, (q) => Navigator.pop(m, q)));
+
+  Future<void> editQty(Line l) async {
+    final q = await _qty(l.name, l.unit, l.price, l.qty);
+    if (q != null) setLines([for (final x in lines) identical(x, l) ? l.copy(qty: q) : x]);
+  }
+
+  void changeQty(Line l, double by) => setLines([for (final x in lines) if (!identical(x, l)) x else if (l.qty + by > 0) l.copy(qty: round3(l.qty + by))]);
+  void remove(Line l) => setLines([for (final x in lines) if (!identical(x, l)) x]);
+
+  Future<void> close() async {
+    final closed = await closeShift(context, reg!.s('shiftId'), before: () async {
+      await offline.sync(session.businessId, retryFailed: true);
+      if (offline.of(session.businessId).isNotEmpty) throw const Fail('Ka shitje të padërguara. Lidhuni me internet para mbylljes së arkës.');
+    });
+    if (closed) await load();
+  }
+
+  Future<void> openShift(double amount) async {
+    final id = reg!.s('id');
+    final body = {'id': newId(), 'registerId': id, 'openingFloat': amount, 'openedAt': DateTime.now().toUtc().toIso8601String()};
+    try {
+      await api.call('/shifts/open', body: body);
+      await load();
+    } on NetworkError {
+      offline.addShift(businessId: session.businessId, userName: session.me.s('name'), payload: body);
+      _patch({...cat!, 'registers': [for (final r in J(cat!).l('registers')) r.s('id') == id ? {...r.m, 'shiftId': body['id'], 'openedAt': body['openedAt'], 'openedBy': session.me.s('name')} : r.m]});
+      toast('Arka u hap pa internet.');
+    } on ApiError catch (e) {
+      if (e.status == 409) await load();
+      rethrow;
+    }
+  }
+
+  /* ── Pamja ── */
+  Widget _box(List<Widget> c) => Center(child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: Panel(child: Gap(c)))));
+
+  @override
+  Widget build(BuildContext context) {
+    if (session.stores.length > 1 && session.storeId.isEmpty) {
+      return _box([const Head2('Në cilën pikë po punoni?'), for (final s in session.stores) Btn(s.s('name'), () => session.setStore(s.s('id')))]);
+    }
+    if (cat == null) return error == null ? const Center(child: CircularProgressIndicator()) : Padding(padding: const EdgeInsets.all(16), child: Align(alignment: Alignment.topCenter, child: Note('$error Katalogu nuk është ruajtur ende në këtë pajisje.', bad: true, trailing: Btn('Provo përsëri', load, small: true))));
+    final r = reg, rs = J(cat!).l('registers');
+    if (r == null) {
+      return _box([
+        const Head2('Zgjidhni arkën e kësaj pajisjeje'),
+        for (final x in rs)
+          Btn('${x.s('name')}${x.has('shiftId') ? ' (e hapur nga ${x.s('openedBy')})' : ''}', () {
+            local.set('register:$storeId', x.s('id'));
+            setState(() {});
+          }),
+        if (rs.isEmpty) const Text('Kjo pikë nuk ka arkë. Shtojeni te Cilësimet.'),
+      ]);
+    }
+    if (r.sn('shiftId') == null) return _box([Head2('Hap «${r.s('name')}»'), _Open(openShift)]);
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth >= 760) return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: _left()), SizedBox(width: c.maxWidth > 1050 ? 400 : 340, child: _cart(r, false))]);
+      return Stack(children: [
+        Column(children: [
+          Expanded(child: _left()),
+          Material(
+            color: Pal.tag,
+            child: InkWell(
+              onTap: () {
+                FocusScope.of(context).unfocus();
+                setState(() => sheet = true);
+              },
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13), child: Row(children: [Expanded(child: Text('Shporta (${lines.length})', style: const TextStyle(color: Pal.tagInk, fontSize: 16))), Amount(money(euro(total)), bold: true, size: 22, color: Pal.tagInk)])),
+            ),
+          ),
+        ]),
+        if (sheet) Positioned.fill(child: PopScope(canPop: false, child: _cart(r, true))),
+      ]);
+    });
+  }
+
+  List<J> get shown {
+    final s = parseScan(search.text).code.toLowerCase();
+    if (s.isNotEmpty) return products.where((p) => p.s('name').toLowerCase().contains(s) || p.ss('barcodes').any((b) => b.startsWith(s))).take(80).toList();
+    if (chip == 'quick') {
+      final q = products.where((p) => p.b('quick')).toList();
+      return q.isEmpty ? products.take(80).toList() : q;
+    }
+    return chip == 'all' ? products : products.where((p) => p.s('categoryId') == chip).toList();
+  }
+
+  Widget _left() {
+    final p = context.p, list = shown;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      child: Column(children: [
+        Row(children: [
+          Expanded(
+              child: TextField(
+                  key: const ValueKey('f:Skano ose kërko produkt'), controller: search, focusNode: focus, autofocus: !isPhoneOs, autocorrect: false, enableSuggestions: false, textInputAction: TextInputAction.none,
+                  onChanged: (_) => setState(() {}), onSubmitted: (_) => submit(), style: const TextStyle(fontSize: 16),
+                  decoration: InputDecoration(hintText: 'Skano ose kërko (3*kod për tri copë)', prefixIcon: const Icon(LucideIcons.search, size: 18), suffixIcon: search.text.isEmpty ? null : IconButton(tooltip: 'Pastro', icon: const Icon(LucideIcons.x, size: 17), onPressed: () => setState(search.clear))))),
+          if (isPhoneOs) ...[const SizedBox(width: 8), IcoBtn(LucideIcons.camera, 'Skano me kamerë', camera, boxed: true)],
+        ]),
+        const SizedBox(height: 10),
+        Align(alignment: Alignment.centerLeft, child: Chips(search.text.isEmpty ? chip : null, [('quick', 'Të shpejta'), ('all', 'Të gjitha'), for (final x in J(cat!).l('categories')) (x.s('id'), x.s('name'))], (k) => setState(() {
+              chip = k;
+              search.clear();
+            }))),
+        const SizedBox(height: 10),
+        Expanded(
+          child: list.isEmpty
+              ? const Empty('Asnjë produkt.')
+              : GridView.builder(
+                  padding: const EdgeInsets.only(bottom: 14), itemCount: list.length,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisExtent: 102, mainAxisSpacing: 9, crossAxisSpacing: 9),
+                  itemBuilder: (_, i) {
+                    final x = list[i];
+                    return Material(
+                      color: p.surface, clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: p.line)),
+                      child: InkWell(
+                        onTap: () {
+                          final q = parseScan(search.text).qty;
+                          setState(search.clear);
+                          pick(x, q > 0 ? q : 1);
+                        },
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(11, 9, 11, 2), child: Text(x.s('name'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w500)))),
+                          Container(color: Pal.tag, padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5), child: Row(children: [Expanded(child: Amount(money(x.n('salePrice')), bold: true, color: Pal.tagInk)), Text('/${x.s('unit')}', style: const TextStyle(color: Pal.tagInk, fontSize: 12))])),
+                        ]),
+                      ),
+                    );
+                  }),
+        ),
+      ]),
+    );
+  }
+
+  void camera() => modal<void>(context, 'Skano barkodin', (_) => Gap([
+        Scanner((c) {
+          if (enter(c, camera: true)) HapticFeedback.mediumImpact();
+        }),
+        const Muted('Kamera mbetet e hapur që të skanoni disa artikuj radhazi.'),
+      ]));
+
+  Widget _cart(J r, bool phone) {
+    final p = context.p, any = lines.isNotEmpty;
+    return Container(
+      decoration: BoxDecoration(color: p.surface, border: Border(left: BorderSide(color: p.line))),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 7, 6, 7), decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))),
+            child: Row(children: [
+              Expanded(child: Text(r.s('name'), overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
+              if (held.isNotEmpty) Btn('Në pritje (${held.length})', showHeld, small: true),
+              IcoBtn(LucideIcons.pause, 'Lëre në pritje', any ? () {
+                setHeld([...held.map((h) => h.m), {'at': DateTime.now().toIso8601String(), 'lines': [for (final l in lines) l.json()]}]);
+                setLines([]);
+              } : null),
+              if (session.can('pos.discount')) IcoBtn(LucideIcons.percent, 'Zbritje', any ? discountDialog : null),
+              IcoBtn(LucideIcons.trash2, 'Zbraz shportën', any ? () {
+                final old = lines;
+                setLines([]);
+                toast('Shporta u zbraz.', action: 'Ktheje', run: () => setLines([...old, ...lines]));
+              } : null),
+              if (phone) IcoBtn(LucideIcons.x, 'Mbyll shportën', () => setState(() => sheet = false)),
+            ]),
+          ),
+          Expanded(
+            child: !any
+                ? Center(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(children: [
+                    Muted('Skanoni produktin e parë.', small: false), const SizedBox(height: 18),
+                    if (last != null) Btn('Printo kuponin e fundit', () => _print(last!), icon: LucideIcons.printer, small: true),
+                    const SizedBox(height: 9),
+                    Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true)]),
+                  ])))
+                : ListView.builder(itemCount: lines.length, itemBuilder: (_, i) => _line(lines[lines.length - 1 - i], i == 0)),
+          ),
+          if (discount > 0) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), child: Row(children: [const Expanded(child: Text('Zbritja')), Amount('-${money(euro(discount))}', color: p.bad)])),
+          Container(
+            color: Pal.tag, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [const Padding(padding: EdgeInsets.only(bottom: 5, right: 12), child: Text('Totali', style: TextStyle(color: Pal.tagInk))), Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Amount(money(euro(total)), key: const ValueKey('total'), bold: true, size: 36, color: Pal.tagInk)))]),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(13),
+            child: Gap(by: 8, [
+              Row(children: [
+                Expanded(child: SizedBox(height: 54, child: Btn('Cash', any ? cash : null, icon: LucideIcons.banknote, kind: K.primary))), const SizedBox(width: 8),
+                Expanded(child: SizedBox(height: 54, child: Btn('Kartelë', any && total > 0 ? card : null, icon: LucideIcons.creditCard))),
+              ]),
+              if (session.can('pos.credit')) Btn('Me borxh ose pagesë e ndarë', any && total > 0 ? split : null),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _line(Line l, bool newest) {
+    final p = context.p, weight = byWeight(l.unit), minus = !weight && l.qty > 1;
+    Widget step(IconData i, String label, void Function() f) => InkWell(onTap: f, child: SizedBox(width: 38, height: 38, child: Icon(i, size: 17, semanticLabel: '$label: ${l.name}')));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
+      decoration: BoxDecoration(color: newest ? p.warnBg.withValues(alpha: .7) : null, border: Border(bottom: BorderSide(color: p.line))),
+      child: Column(children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w600))), const SizedBox(width: 8), Amount(money(euro(l.net)), bold: true)]),
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(child: Text.rich(TextSpan(text: '${money(l.price)}/${l.unit}', children: [if (l.pct > 0) TextSpan(text: '  -${qty(l.pct)}%', style: TextStyle(color: p.bad))]), style: TextStyle(color: p.muted, fontSize: 13))),
+          Material(
+            color: p.surface, clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: p.line)),
+            child: Row(children: [
+              step(minus ? LucideIcons.minus : LucideIcons.trash2, minus ? 'Zvogëlo' : 'Hiq', () => minus ? changeQty(l, -1) : remove(l)),
+              InkWell(onTap: () => editQty(l), child: Semantics(button: true, label: 'Ndrysho sasinë: ${l.name}', child: Container(constraints: const BoxConstraints(minWidth: 44), height: 38, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 4), child: Amount(qty(l.qty))))),
+              step(LucideIcons.plus, 'Shto', () => weight ? editQty(l) : changeQty(l, 1)),
+            ]),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  void showHeld() => modal<void>(context, 'Shporta në pritje', (m) => Gap([
+        for (final h in held)
+          Row(children: [
+            Expanded(child: Text('${fmtClock(h.s('at'))} · ${h.l('lines').length} artikuj · ${money(euro(h.l('lines').fold(0, (a, l) => a + Line.of(l).net)))}')),
+            Btn('Vazhdo', () {
+              final now = lines;
+              setHeld([for (final x in held) if (x.s('at') != h.s('at')) x.m, if (now.isNotEmpty) {'at': DateTime.now().toIso8601String(), 'lines': [for (final l in now) l.json()]}]);
+              setLines([for (final l in h.l('lines')) Line.of(l)]);
+              _reprice();
+              Navigator.pop(m);
+            }, kind: K.primary, small: true),
+          ]),
+      ]));
+
+  void discountDialog() {
+    final c = TextEditingController(), gross = euro(total + discount);
+    void apply(BuildContext m, double v) {
+      setLines([for (final l in lines) l.copy(pct: v)]);
+      Navigator.pop(m);
+    }
+
+    modal<void>(context, 'Zbritje për gjithë shportën', (m) => StatefulBuilder(builder: (_, set) => FormBox(submit: 'Zbato', onSave: () async {
+          final n = parseNum(c.text);
+          if (n == null || n < 0 || n > 100) throw const Fail('Përqindja duhet të jetë 0–100.');
+          apply(m, n);
+        }, children: [
+          Txt('Përqindja', c, number: true, big: true, auto: true, placeholder: '0', onChanged: (_) => set(() {})),
+          Row(children: [for (final x in [0, 5, 10, 20]) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Btn('$x%', () => apply(m, x.toDouble()))))]),
+          Muted('Rreth ${money((parseNum(c.text) ?? 0) * gross / 100)} zbritje'),
+        ])));
+  }
+
+  void moveCash() {
+    final sum = TextEditingController(), note = TextEditingController();
+    var type = 'out';
+    modal<void>(context, 'Hyrje ose dalje parash', (m) => FormBox(onSave: () async {
+          await api.call('/shifts/${reg!.s('shiftId')}/cash', body: {'type': type, 'amount': parseNum(sum.text), 'note': note.text.trim()});
+          toast('U regjistrua.');
+          if (m.mounted) Navigator.pop(m);
+        }, children: [
+          Half(Sel('Lloji', type, const [('out', 'Dalje (tërheqje)'), ('in', 'Hyrje (depozitë)')], (v) => type = v)),
+          Half(Txt('Shuma', sum, number: true, required: true, auto: true, placeholder: '0,00')),
+          Txt('Arsyeja', note, required: true, placeholder: 'p.sh. iu dorëzuan pronarit'),
+        ]));
+  }
+}
+
+class _Open extends StatefulWidget {
+  const _Open(this.onOpen);
+  final Future<void> Function(double) onOpen;
+  @override
+  State<_Open> createState() => _OpenState();
+}
+
+class _OpenState extends State<_Open> {
+  final c = TextEditingController();
+  @override
+  Widget build(BuildContext context) => FormBox(cancel: false, submit: 'Hap arkën', onSave: () async {
+        final n = parseNum(c.text.isEmpty ? '0' : c.text);
+        if (n == null || n < 0) throw const Fail('Shuma nuk është e vlefshme.');
+        await widget.onOpen(n);
+      }, children: [Txt('Paratë në sirtar në fillim', c, number: true, big: true, auto: true, placeholder: '0,00', hint: 'Kusuri me të cilin e filloni ditën')]);
+}
+
+class _Total extends StatelessWidget {
+  const _Total(this.label, this.value, {this.bad = false});
+  final String label, value;
+  final bool bad;
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11), decoration: BoxDecoration(color: context.p.sunk, borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [Expanded(child: Text(label)), Amount(value, bold: true, size: 24, color: bad ? context.p.bad : null)]));
+}
+
+class _Qty extends StatefulWidget {
+  const _Qty(this.unit, this.price, this.start, this.onOk);
+  final String unit;
+  final double price;
+  final double? start;
+  final void Function(double) onOk;
+  @override
+  State<_Qty> createState() => _QtyState();
+}
+
+class _QtyState extends State<_Qty> {
+  late final c = TextEditingController(text: numText(widget.start));
+  @override
+  Widget build(BuildContext context) {
+    final n = parseNum(c.text);
+    return FormBox(submit: widget.start == null ? 'Shto në shportë' : 'Ndrysho', onSave: () async {
+      final v = round3(parseNum(c.text) ?? 0);
+      if (v <= 0) throw const Fail('Shkruani sasinë.');
+      widget.onOk(v);
+    }, children: [
+      Txt('Sasia (${widget.unit})', c, number: true, big: true, auto: true, placeholder: byWeight(widget.unit) ? '0,000' : '1', onChanged: (_) => setState(() {})),
+      _Total('${money(widget.price)}/${widget.unit}', money(n == null ? 0 : euro(lineGross(widget.price, n)))),
+    ]);
+  }
+}
+
+class _Cash extends StatefulWidget {
+  const _Cash(this.total, this.onPay);
+  final double total;
+  final Future<void> Function(double?) onPay;
+  @override
+  State<_Cash> createState() => _CashState();
+}
+
+class _CashState extends State<_Cash> {
+  final c = TextEditingController();
+  @override
+  Widget build(BuildContext context) {
+    final t = parseNum(c.text), change = t == null ? 0 : cents(t) - cents(widget.total);
+    final bills = {for (final b in [5, 10, 20, 50, 100]) (widget.total / b).ceil() * b}.where((b) => b > widget.total).take(4);
+    return FormBox(submit: 'Përfundo (Enter)', onSave: () async {
+      final t = parseNum(c.text);
+      if (t != null && cents(t) < cents(widget.total)) throw const Fail('Shuma e dhënë është më e vogël se totali.');
+      await widget.onPay(t);
+    }, children: [
+      Txt('Klienti dha', c, number: true, big: true, auto: true, placeholder: money(widget.total), hint: 'Lëreni bosh nëse dha shumën e saktë', onChanged: (_) => setState(() {})),
+      Row(children: [for (final b in bills) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Btn('$b €', () => setState(() => c.text = '$b'))))]),
+      _Total('Kusuri', money(euro(change)), bad: change < 0),
+    ]);
+  }
+}
+
+class _Split extends StatefulWidget {
+  const _Split(this.total, this.customers, this.onPay);
+  final int total;
+  final List<J> customers;
+  final Future<void> Function(List<Map<String, dynamic>>, J?) onPay;
+  @override
+  State<_Split> createState() => _SplitState();
+}
+
+class _SplitState extends State<_Split> {
+  final cash = TextEditingController(), card = TextEditingController();
+  J? who;
+  String text = '';
+  @override
+  Widget build(BuildContext context) {
+    final a = cents(parseNum(cash.text) ?? 0), b = cents(parseNum(card.text) ?? 0), rest = widget.total - a - b;
+    final limit = who?.nn('creditLimit'), over = rest > 0 && limit != null && cents(who!.n('balance')) + rest > cents(limit);
+    final s = text.trim().toLowerCase();
+    return FormBox(submit: 'Përfundo shitjen', onSave: () async {
+      if (a < 0 || b < 0 || rest < 0) throw const Fail('Shumat e kalojnë totalin.');
+      if (rest > 0 && who == null) throw const Fail('Zgjidhni klientin për pjesën me borxh.');
+      await widget.onPay([for (final (m, n) in [('cash', a), ('card', b), ('credit', rest)]) if (n > 0) {'method': m, 'amount': euro(n)}], rest > 0 ? who : null);
+    }, children: [
+      Half(Txt('Paguan cash', cash, number: true, placeholder: '0,00', onChanged: (_) => setState(() {}))), Half(Txt('Paguan me kartelë', card, number: true, placeholder: '0,00', onChanged: (_) => setState(() {}))),
+      _Total('Mbetet borxh', money(euro(rest)), bad: rest < 0),
+      if (rest > 0 && who != null)
+        Row(children: [Expanded(child: two(who!.s('name'), 'Borxhi tani ${money(who!.n('balance'))}${limit == null ? '' : ', limiti ${money(limit)}'}')), Btn('Ndërro', () => setState(() => who = null), small: true)]),
+      if (rest > 0 && who == null)
+        Gap(by: 4, [
+          SearchBox('Kërko klientin', (v) => setState(() => text = v)),
+          for (final c in widget.customers.where((c) => s.isEmpty || c.s('name').toLowerCase().contains(s) || c.s('phone').contains(s)).take(6)) ListTile(dense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 8), title: Text(c.s('name')), trailing: Muted(c.s('phone')), onTap: () => setState(() => who = c)),
+          if (widget.customers.isEmpty) const Muted('Asnjë klient. Shtojini te «Klientët».'),
+        ]),
+      if (over) const Note('Kjo shitje e kalon limitin e borxhit të klientit.', bad: true),
+    ]);
+  }
+}

@@ -1,4 +1,24 @@
+{
+	# Aplikacioni lidhet edhe me adresë IP (p.sh. 192.168.1.10), ku klienti nuk e tregon emrin e serverit.
+	default_sni {$DOMAIN}
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+# Me domen të vërtetë certifikata merret vetë nga Let's Encrypt; me IP ose emër lokal krijohet këtu.
 {$DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy app:8080
+	reverse_proxy {$UPSTREAM:app:8080}
+}
+
+:80 {
+	# Certifikata e serverit lokal: aplikacioni e merr herën e parë dhe përdoruesi e konfirmon kodin e saj.
+	handle /ca.crt {
+		root {$XDG_DATA_HOME:/data}/caddy/pki/authorities/local
+		rewrite * /root.crt
+		file_server
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
 }

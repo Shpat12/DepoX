@@ -1,0 +1,156 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'core/session.dart';
+import 'main.dart';
+import 'pages/admin.dart';
+import 'pages/audit.dart';
+import 'pages/customers.dart';
+import 'pages/dashboard.dart';
+import 'pages/finance.dart';
+import 'pages/pos.dart';
+import 'pages/products.dart';
+import 'pages/reports.dart';
+import 'pages/sales.dart';
+import 'pages/settings.dart';
+import 'pages/shifts.dart';
+import 'pages/staff.dart';
+import 'pages/stock.dart';
+import 'pages/supply.dart';
+import 'theme.dart';
+import 'ui.dart';
+
+typedef _Nav = ({String id, String label, IconData icon, List<String> perms, Widget Function() page});
+final List<_Nav> _nav = [
+  (id: 'home', label: 'Kryefaqja', icon: LucideIcons.house, perms: [], page: DashboardPage.new),
+  (id: 'pos', label: 'Arka', icon: LucideIcons.shoppingBasket, perms: ['pos.sell'], page: PosPage.new),
+  (id: 'sales', label: 'Shitjet', icon: LucideIcons.receipt, perms: ['sales.view', 'pos.sell'], page: SalesPage.new),
+  (id: 'shifts', label: 'Mbyllja e arkës', icon: LucideIcons.clipboardCheck, perms: ['shifts.manage', 'pos.sell'], page: ShiftsPage.new),
+  (id: 'products', label: 'Produktet', icon: LucideIcons.package, perms: ['products.manage', 'products.price'], page: ProductsPage.new),
+  (id: 'stock', label: 'Stoku', icon: LucideIcons.boxes, perms: ['stock.view'], page: StockPage.new),
+  (id: 'supply', label: 'Furnizimi', icon: LucideIcons.truck, perms: ['supply.manage', 'supply.pay'], page: SupplyPage.new),
+  (id: 'customers', label: 'Klientët', icon: LucideIcons.notebookPen, perms: ['customers.manage'], page: CustomersPage.new),
+  (id: 'finance', label: 'Financat', icon: LucideIcons.wallet, perms: ['expenses.manage', 'reports.view'], page: FinancePage.new),
+  (id: 'reports', label: 'Raportet', icon: LucideIcons.chartColumn, perms: ['reports.view'], page: ReportsPage.new),
+  (id: 'staff', label: 'Punëtorët', icon: LucideIcons.users, perms: ['staff.manage'], page: StaffPage.new),
+  (id: 'audit', label: 'Historia', icon: LucideIcons.history, perms: ['audit.view'], page: AuditPage.new),
+  (id: 'settings', label: 'Cilësimet', icon: LucideIcons.settings, perms: [], page: SettingsPage.new),
+];
+
+/// Faqja e hapur; e ndryshojnë menyja dhe lidhjet brenda faqeve.
+final page = ValueNotifier('home');
+
+Future<void> _leave(BuildContext context) async {
+  final n = session.superAdmin ? 0 : offline.of(session.businessId).length;
+  if (n == 0) return session.logout().catchError(fail);
+  await ask(context, 'Ka shitje të padërguara', submit: 'Dil gjithsesi', onOk: (_) => session.logout(),
+      text: '$n veprime janë ruajtur vetëm në këtë pajisje. Ato mbeten këtu dhe dërgohen kur të kyçet përsëri dikush nga ky market.');
+}
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  @override
+  void initState() {
+    super.initState();
+    page.value = 'home';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (session.superAdmin) {
+      return Scaffold(body: SafeArea(child: Column(children: [
+        Container(color: const Color(0xff0d4f40), padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [const Logo(size: 22), const Spacer(), Text(session.me.s('name'), style: const TextStyle(color: Colors.white)), IconButton(tooltip: 'Dil', color: Colors.white, icon: const Icon(LucideIcons.logOut, size: 20), onPressed: () => _leave(context))])),
+        const Expanded(child: AdminPage()),
+      ])));
+    }
+    return ListenableBuilder(listenable: Listenable.merge([page, offline, api.online, session]), builder: (context, _) => _shell(context));
+  }
+
+  Widget _shell(BuildContext context) {
+    final p = context.p, phone = context.phone;
+    final nav = _nav.where((n) => session.canAny(n.perms)).toList();
+    final at = nav.firstWhere((n) => n.id == page.value, orElse: () => nav.first);
+    final stores = session.stores;
+    final pending = offline.of(session.businessId), failed = pending.any((i) => i.error != null);
+    final body = Column(children: [
+      Container(
+        decoration: BoxDecoration(color: p.surface, border: Border(bottom: BorderSide(color: p.line))), padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+        child: Row(children: [
+          if (stores.length > 1)
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: phone ? 170 : 240, child: Sel('Pika e shitjes', session.storeId, [('', 'Të gjitha pikat'), for (final s in stores) (s.s('id'), s.s('name'))], session.setStore, bare: true))))
+          else
+            Expanded(child: Text(stores.firstOrNull?.s('name') ?? '', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+          if (!api.online.value) const Pill('Pa internet', Tone.warn),
+          if (pending.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => offline.sync(session.businessId, retryFailed: true), child: Pill('${pending.length} pa dërguar', failed ? Tone.bad : Tone.warn))),
+          if (!phone) Padding(padding: const EdgeInsets.only(left: 12), child: Muted(session.me.s('name'), small: false)),
+          IcoBtn(LucideIcons.logOut, 'Dil', () => _leave(context)),
+        ]),
+      ),
+      if (session.me.b('subscriptionExpired')) const Note('Abonimi ka skaduar. Të dhënat i shihni, por nuk mund të regjistroni shitje. Kontaktoni administratorin.', bad: true),
+      Expanded(child: stores.isEmpty ? const Empty('Nuk keni qasje në asnjë pikë shitjeje. Kontaktoni pronarin.') : KeyedSubtree(key: ValueKey('${at.id}:${session.storeId}'), child: at.page())),
+    ]);
+    return PopScope(
+      canPop: at.id == 'home',
+      onPopInvokedWithResult: (did, _) {
+        if (!did) page.value = 'home';
+      },
+      child: Scaffold(
+        body: SafeArea(child: phone ? body : Row(children: [_side(nav, at), Expanded(child: body)])),
+        bottomNavigationBar: phone ? _tabs(nav, at) : null,
+      ),
+    );
+  }
+
+  Widget _side(List<_Nav> nav, _Nav at) => Container(
+        width: 218, color: context.p.side,
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListView(padding: const EdgeInsets.all(10), children: [
+            const Padding(padding: EdgeInsets.fromLTRB(11, 12, 10, 18), child: Logo()),
+            for (final n in nav)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Semantics(
+                  selected: n == at, button: true,
+                  child: Material(
+                    color: n == at ? Pal.tag : Colors.transparent, borderRadius: BorderRadius.circular(9), clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => page.value = n.id,
+                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10), child: Row(children: [Icon(n.icon, size: 19, color: n == at ? Pal.tagInk : Colors.white), const SizedBox(width: 11), Expanded(child: Text(n.label, style: TextStyle(color: n == at ? Pal.tagInk : Colors.white, fontWeight: n == at ? FontWeight.w700 : FontWeight.w400)))])),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      );
+
+  Widget _tabs(List<_Nav> nav, _Nav at) {
+    final p = context.p, first = nav.take(4).toList();
+    Widget tab(String label, IconData icon, bool on, void Function() tap) => Expanded(
+        child: Semantics(
+            selected: on, button: true,
+            child: InkWell(onTap: tap, child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 21, color: on ? p.brand : p.muted), const SizedBox(height: 3), Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? p.brand : p.muted))])))));
+    return Material(
+      color: p.surface, shape: Border(top: BorderSide(color: p.line)),
+      child: SafeArea(top: false, child: Row(children: [
+        for (final n in first) tab(n.label.split(' ').first, n.icon, n == at, () => page.value = n.id),
+        tab('Menyja', LucideIcons.menu, !first.contains(at), () => showModalBottomSheet<void>(
+            context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: p.surface,
+            builder: (c) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(padding: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Text(session.me.s('name'), style: const TextStyle(fontWeight: FontWeight.w700))), IcoBtn(LucideIcons.x, 'Mbyll', () => Navigator.pop(c))])),
+              for (final n in nav)
+                ListTile(leading: Icon(n.icon, size: 20), title: Text(n.label), selected: n == at, selectedColor: p.brand, onTap: () {
+                  Navigator.pop(c);
+                  page.value = n.id;
+                }),
+            ]))))),
+      ])),
+    );
+  }
+}

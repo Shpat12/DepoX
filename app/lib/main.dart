@@ -1,0 +1,167 @@
+import 'dart:io';
+
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'core/api.dart';
+import 'core/local.dart';
+import 'core/offline.dart';
+import 'core/print.dart';
+import 'core/session.dart';
+import 'pages/settings.dart';
+import 'shell.dart';
+import 'theme.dart';
+import 'ui.dart';
+
+late final PrintService printer;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await boot();
+  runApp(const MarketetOS());
+}
+
+/// Hap databazën dhe shërbimet; testet japin rrugën e vet të skedarit.
+Future<void> boot([String? dbPath]) async {
+  local = await Local.open(dbPath);
+  api = Api(local);
+  offline = Offline(local, api);
+  printer = PrintService(local);
+  session = Session();
+  themeMode.value = switch (local.get('theme')) { 'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system };
+}
+
+class MarketetOS extends StatefulWidget {
+  const MarketetOS({super.key});
+  @override
+  State<MarketetOS> createState() => _MarketetOSState();
+}
+
+class _MarketetOSState extends State<MarketetOS> {
+  final nav = GlobalKey<NavigatorState>();
+  late Stage last = session.stage;
+  @override
+  void initState() {
+    super.initState();
+    session.addListener(_stage);
+    session.start();
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_stage);
+    super.dispose();
+  }
+
+  // Kur mbyllet sesioni, mbyllen edhe dritaret e hapura.
+  void _stage() {
+    if (session.stage != last && last == Stage.ready) nav.currentState?.popUntil((r) => r.isFirst);
+    if (session.stage != last) clearToasts();
+    last = session.stage;
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: themeMode,
+        builder: (_, mode, _) => MaterialApp(
+          title: 'MarketetOS', debugShowCheckedModeBanner: false, navigatorKey: nav,
+          theme: appTheme(Brightness.light), darkTheme: appTheme(Brightness.dark), themeMode: mode,
+          locale: const Locale('sq'), supportedLocales: const [Locale('sq')], localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (_, child) => Toasts(child: child!),
+          home: ListenableBuilder(
+            listenable: session,
+            builder: (_, _) => switch (session.stage) {
+              Stage.opening => const Scaffold(body: Center(child: CircularProgressIndicator())),
+              Stage.server => const ServerPage(),
+              Stage.login => const LoginPage(),
+              Stage.ready => session.me.b('mustChangePassword') ? const Scaffold(body: SafeArea(child: _First())) : const Shell(),
+            },
+          ),
+        ),
+      );
+}
+
+class _First extends StatelessWidget {
+  const _First();
+  @override
+  Widget build(BuildContext context) => Center(child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: const PasswordPanel(first: true))));
+}
+
+class Logo extends StatelessWidget {
+  const Logo({super.key, this.size = 26, this.color = Colors.white});
+  final double size;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.shoppingBasket, color: Pal.tag, size: size), const SizedBox(width: 12), Text('MarketetOS', style: TextStyle(color: color, fontSize: size * .7, fontWeight: FontWeight.w700))]);
+}
+
+class _Gate extends StatelessWidget {
+  const _Gate(this.child);
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final form = Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: child)));
+    Widget tag(String a, String b) => Container(
+        width: 176, margin: const EdgeInsets.only(right: 12, bottom: 12), clipBehavior: Clip.antiAlias, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Padding(padding: const EdgeInsets.all(11), child: Text(a, style: const TextStyle(color: Pal.tagInk))), Container(color: Pal.tag, padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5), child: Text(b, style: const TextStyle(color: Pal.tagInk, fontWeight: FontWeight.w700, fontSize: 20)))]));
+    return Scaffold(
+      body: context.phone
+          ? SafeArea(child: Column(children: [Container(width: double.infinity, color: const Color(0xff0d4f40), padding: const EdgeInsets.all(20), child: const Logo()), Expanded(child: form)]))
+          : Row(children: [
+              Expanded(
+                  child: Container(
+                      color: const Color(0xff0d4f40), padding: const EdgeInsets.all(48),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Logo(), const Spacer(),
+                        const Text('Marketi juaj, i gjithi në një vend.', style: TextStyle(color: Colors.white, fontSize: 40, height: 1.1, fontWeight: FontWeight.w700, letterSpacing: -1)),
+                        const Spacer(), ExcludeSemantics(child: Wrap(children: [tag('Bukë e bardhë', '0,60 €'), tag('Qumësht 1L', '1,19 €'), tag('Domate, kg', '1,49 €')])),
+                      ]))),
+              Expanded(child: form),
+            ]),
+    );
+  }
+}
+
+class ServerPage extends StatefulWidget {
+  const ServerPage({super.key});
+  @override
+  State<ServerPage> createState() => _ServerPageState();
+}
+
+class _ServerPageState extends State<ServerPage> {
+  final address = TextEditingController();
+  Future<void> connect() async {
+    try {
+      await session.connect(address.text);
+    } on NeedsTrust catch (t) {
+      if (!mounted) return;
+      final code = t.fingerprint.toUpperCase().replaceAllMapped(RegExp('.{4}'), (m) => '${m[0]} ').trim();
+      await ask(context, 'Server në rrjetin tuaj', submit: 'Po, është serveri im',
+          text: 'Ky server përdor certifikatë të vetën. Pranojeni vetëm nëse është serveri i marketit tuaj.\n\nKodi i tij duhet të jetë i njëjtë me atë që shfaqet në server:\n\n$code', onOk: (_) => session.connect(address.text, trust: t.pem));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _Gate(Gap([
+        Text('Lidhu me serverin', style: Theme.of(context).textTheme.headlineSmall),
+        const Muted('Shkruhet vetëm herën e parë. Adresën jua jep administratori i MarketetOS.', small: false),
+        FormBox(cancel: false, submit: 'Vazhdo', onSave: connect, children: [Txt('Adresa e serverit', address, required: true, auto: true, plain: true, keyboard: TextInputType.url, placeholder: 'market.shembull.com', hint: Platform.isAndroid || Platform.isIOS ? 'Ose adresa në rrjetin lokal, p.sh. 192.168.1.10' : 'Ose p.sh. 192.168.1.10, ose localhost në vetë serverin')]),
+      ]));
+}
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  final u = TextEditingController(), p = TextEditingController();
+  @override
+  Widget build(BuildContext context) => _Gate(Gap([
+        Text('Kyçuni', style: Theme.of(context).textTheme.headlineSmall),
+        FormBox(cancel: false, submit: 'Kyçu', onSave: () => session.login(u.text.trim(), p.text), children: [Txt('Përdoruesi', u, required: true, auto: true, plain: true), Txt('Fjalëkalimi', p, required: true, secret: true)]),
+        Btn('Kam harruar fjalëkalimin', () => toast('Kërkojini pronarit të marketit t\'ju vendosë fjalëkalim të ri te «Punëtorët».'), kind: K.ghost),
+        Row(children: [Expanded(child: Muted('Serveri: ${Uri.parse(api.base).host}')), Btn('Ndërro', session.changeServer, kind: K.ghost, small: true)]),
+      ]));
+}

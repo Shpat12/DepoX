@@ -1,0 +1,151 @@
+# Instaluesit për Windows, Linux, Android dhe iPhone, me të njëjtën provë të plotë në secilën platformë.
+# Niset me dorë, me tag «v1.2.3», ose kur mesazhi i commit-it përmban [instaluesit] (minutat e macOS dhe Windows kushtojnë).
+name: Instaluesit
+on:
+  workflow_dispatch:
+  push:
+permissions:
+  contents: read
+concurrency:
+  group: instaluesit-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  FLUTTER: 3.50.4
+jobs:
+  server:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[instaluesit]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - run: mvn -B -q -DskipTests package
+        working-directory: backend
+      - uses: actions/upload-artifact@v4
+        with: { name: server, path: backend/target/marketetos.jar, retention-days: 3 }
+
+  linux:
+    needs: server
+    runs-on: ubuntu-22.04 # më i vjetri, që programi të hapet edhe në Linux më të vjetër
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER }}", cache: true }
+      - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build libgtk-3-dev xvfb
+      - run: flutter build linux --release && bash packaging/linux.sh
+      - name: Instalimi dhe hapja
+        run: |
+          sudo apt-get install -y ./build/installers/*.deb
+          xvfb-run -a timeout 15 marketetos || test $? = 124
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: app/build/installers/* }
+
+  windows:
+    needs: server
+    runs-on: windows-latest
+    env: { PGUSER: postgres, PGPASSWORD: root }
+    defaults: { run: { working-directory: app, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER }}", cache: true }
+      - uses: actions/download-artifact@v4
+        with: { name: server, path: server }
+      - run: flutter build windows --release
+      - name: Instaluesi
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$iscc" ] || choco install innosetup -y --no-progress
+          v=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          MSYS_NO_PATHCONV=1 "$iscc" /DVersion=$v 'packaging\windows.iss'
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: app/build/installers/* }
+      - name: Instalimi dhe hapja
+        shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem build/installers/*.exe).FullName -ArgumentList '/VERYSILENT','/CURRENTUSER' -Wait
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\MarketetOS\marketetos.exe" -PassThru; Start-Sleep 12
+          if ($p.HasExited) { throw "Programi u mbyll me kodin $($p.ExitCode)" }; Stop-Process $p
+      - name: Prova e plotë
+        run: |
+          powershell -c "Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service"
+          export PATH="$(cygpath "$PGBIN"):$PATH"
+          bash packaging/server.sh ../server/marketetos.jar
+          flutter test integration_test/full_test.dart -d windows --dart-define=SERVER=localhost:8080
+
+  android:
+    needs: server
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    env: { PGUSER: postgres, PGPASSWORD: ci }
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER }}", cache: true }
+      - uses: actions/download-artifact@v4
+        with: { name: server, path: server }
+      - name: Çelësi i nënshkrimit (nëse është vendosur te Secrets)
+        env: { KEY: "${{ secrets.ANDROID_KEYSTORE_BASE64 }}", PASS: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
+        run: |
+          [ -n "$KEY" ] || { echo "::warning::Pa çelës: APK-ja është vetëm për provë"; exit 0; }
+          echo "$KEY" | base64 -d > android/release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=marketetos\nkeyPassword=%s\n' "$PASS" "$PASS" > android/key.properties
+      - run: |
+          flutter build apk --release
+          v=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          mkdir -p build/installers && cp build/app/outputs/flutter-apk/app-release.apk build/installers/MarketetOS-$v-android.apk
+          if [ -f android/key.properties ]; then flutter build appbundle --release && cp build/app/outputs/bundle/release/app-release.aab build/installers/MarketetOS-$v-google-play.aab; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: app/build/installers/* }
+      - run: |
+          bash packaging/server.sh ../server/marketetos.jar
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Prova e plotë në emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          working-directory: app
+          script: flutter test integration_test/full_test.dart -d emulator-5554 --dart-define=SERVER=10.0.2.2:8080
+
+  iphone:
+    needs: server
+    runs-on: macos-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER }}", cache: true }
+      - uses: actions/download-artifact@v4
+        with: { name: server, path: server }
+      - name: Ndërtimi për iPhone (pa nënshkrim; nënshkrimi kërkon llogari Apple Developer)
+        run: |
+          flutter build ios --release --no-codesign
+          mkdir -p build/installers/Payload && cp -r build/ios/iphoneos/Runner.app build/installers/Payload/
+          cd build/installers && zip -qry MarketetOS-iphone-pa-nenshkrim.ipa Payload && rm -r Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: iphone, path: app/build/installers/* }
+      - name: Prova e plotë në simulator
+        run: |
+          brew install -q postgresql@17 && brew services start postgresql@17
+          export PATH="$(brew --prefix postgresql@17)/bin:$PATH"; until pg_isready; do sleep 1; done
+          bash packaging/server.sh ../server/marketetos.jar
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id"
+          flutter test integration_test/full_test.dart -d "$id" --dart-define=SERVER=localhost:8080

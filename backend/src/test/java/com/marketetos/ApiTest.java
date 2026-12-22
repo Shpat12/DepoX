@@ -50,21 +50,20 @@ class ApiTest {
     }
 
     class Client {
-        String cookie;
+        String token;
         Res call(String method, String path, Object body) {
             try {
-                var b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path)).header("Content-Type", "application/json").header("X-Requested-With", "t")
+                var b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path)).header("Content-Type", "application/json")
                         .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
-                if (cookie != null) b.header("Cookie", cookie);
+                if (token != null) b.header("Authorization", "Bearer " + token);
                 var r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-                r.headers().firstValue("Set-Cookie").ifPresent(c -> cookie = c.split(";")[0]);
                 return new Res(r.statusCode(), r.body().isEmpty() ? null : json.readTree(r.body()));
             } catch (Exception e) { throw new RuntimeException(e); }
         }
         Res get(String p) { return call("GET", p, null); }
         Res post(String p, Object b) { return call("POST", p, b); }
         Res put(String p, Object b) { return call("PUT", p, b); }
-        Client login(String u, String p) { post("/auth/login", Map.of("username", u, "password", p)).ok(); return this; }
+        Client login(String u, String p) { token = post("/auth/login", Map.of("username", u, "password", p)).ok().get("token").asString(); return this; }
         Client loginAndChange(String u, String p) {
             login(u, p);
             post("/auth/password", Map.of("current", p, "next", p + "-ri")).ok();
@@ -228,7 +227,7 @@ class ApiTest {
         var closed = cashier.post("/shifts/" + shift + "/close", Map.of("countedCash", "73.98")).ok();
         eq("83.98", closed.get("expectedCash").decimalValue());
         eq("-10.00", closed.get("difference").decimalValue());
-        assertTrue(m.owner.get("/audit?type=shift").ok().get(0).get("summary").asString().contains("-10.00"));
+        assertTrue(m.owner.get("/audit?type=shift").ok().get(0).get("summary").asString().contains("-10,00"));
     }
 
     @Test

@@ -3,14 +3,11 @@ package com.marketetos.auth;
 import com.marketetos.core.*;
 import com.marketetos.core.Access.Kind;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import org.springframework.http.ResponseCookie;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
@@ -22,14 +19,12 @@ public class AuthController {
     private final Db db;
     private final SessionService sessions;
     private final PasswordEncoder encoder;
-    private final AppProps props;
     private final String dummyHash;
 
-    public AuthController(Db db, SessionService sessions, PasswordEncoder encoder, AppProps props) {
+    public AuthController(Db db, SessionService sessions, PasswordEncoder encoder) {
         this.db = db;
         this.sessions = sessions;
         this.encoder = encoder;
-        this.props = props;
         this.dummyHash = encoder.encode("x");
     }
 
@@ -38,7 +33,7 @@ public class AuthController {
 
     @Access(kind = Kind.PUBLIC)
     @PostMapping("/login")
-    public Map<String, Object> login(@Valid @RequestBody Login in, HttpServletRequest req, HttpServletResponse res) {
+    public Map<String, Object> login(@Valid @RequestBody Login in, HttpServletRequest req) {
         var found = db.find("""
                 select u.id, u.business_id, u.password_hash, u.active, u.locked_until, b.status
                 from users u left join businesses b on b.id = u.business_id where lower(u.username) = lower(:n)""", "n", in.username().trim());
@@ -58,15 +53,13 @@ public class AuthController {
         if ("suspended".equals(u.str("status"))) throw ApiException.forbidden("Llogaria e marketit është çaktivizuar. Kontaktoni administratorin.");
         db.exec("update users set failed_logins = 0, locked_until = null, last_login_at = now() where id = :id", "id", u.id("id"));
         String token = sessions.create(u.id("id"), u.id("businessId"), req.getHeader("User-Agent"));
-        cookie(res, token, SessionService.TTL);
-        return Map.of("ok", true);
+        return Map.of("token", token);
     }
 
     @Access(kind = Kind.PUBLIC)
     @PostMapping("/logout")
-    public Map<String, Object> logout(HttpServletRequest req, HttpServletResponse res) {
+    public Map<String, Object> logout(HttpServletRequest req) {
         SessionService.token(req).ifPresent(sessions::delete);
-        cookie(res, "", Duration.ZERO);
         return Map.of("ok", true);
     }
 
@@ -102,10 +95,5 @@ public class AuthController {
                     "ids", u.stores().toArray(UUID[]::new)));
         }
         return out;
-    }
-
-    private void cookie(HttpServletResponse res, String value, Duration age) {
-        res.addHeader("Set-Cookie", ResponseCookie.from(SessionService.COOKIE, value).httpOnly(true).secure(props.secureCookie())
-                .sameSite("Strict").path("/").maxAge(age).build().toString());
     }
 }

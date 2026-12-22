@@ -18,7 +18,7 @@ public final class Money {
         return round(gross.multiply(rate).divide(HUNDRED.add(rate), 6, RoundingMode.HALF_UP));
     }
 
-    public static String fmt(BigDecimal v) { return round(v).toPlainString() + " €"; }
+    public static String fmt(BigDecimal v) { return round(v).toPlainString().replace('.', ',') + " €"; }
 
     public static String qty(BigDecimal v) { return v.signum() == 0 ? "0" : v.stripTrailingZeros().toPlainString(); }
 }

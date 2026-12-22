@@ -23,8 +23,6 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (!(handler instanceof HandlerMethod m) || !m.getBeanType().getName().startsWith("com.marketetos.")) return true;
         Access a = m.getMethodAnnotation(Access.class);
         if (a == null) throw ApiException.forbidden("Endpoint pa rregull qasjeje.");
-        // CSRF: faqet e tjera nuk mund të dërgojnë këtë header pa CORS, të cilin nuk e lejojmë.
-        if (!SAFE.contains(req.getMethod()) && req.getHeader("X-Requested-With") == null) throw ApiException.forbidden("Kërkesë e pavlefshme.");
         if (a.kind() == Access.Kind.PUBLIC) return true;
 
         CurrentUser u = sessions.authenticate(req).orElseThrow(ApiException::unauthorized);

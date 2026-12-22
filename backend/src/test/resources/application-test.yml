@@ -5,4 +5,3 @@ spring:
     clean-disabled: false
 app:
   admin-password: admin-test-1
-  secure-cookie: false

@@ -1,0 +1,157 @@
+import 'dart:math';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/api.dart';
+import '../core/dates.dart';
+import '../core/json.dart';
+import '../core/money.dart';
+import '../core/session.dart';
+import '../theme.dart';
+import '../ui.dart';
+
+const _types = {'sale': 'Shitje', 'return': 'Kthim', 'void': 'Anulim', 'purchase': 'Pranim malli', 'adjust': 'Korrigjim', 'waste': 'Dëmtim/skadim', 'inventory': 'Inventar', 'transfer_in': 'Transfer (hyrje)', 'transfer_out': 'Transfer (dalje)', 'initial': 'Stok fillestar'};
+bool _low(J x) => x.n('minStock') > 0 && x.n('qty') <= x.n('minStock');
+
+class StockPage extends StatefulWidget {
+  const StockPage({super.key});
+  @override
+  State<StockPage> createState() => _StockPageState();
+}
+
+class _StockPageState extends State<StockPage> with Queries, Busy {
+  String tab = 'now', text = '', f = '', days = '30';
+  Period p = (from: today(-6), to: today());
+  J? only;
+  late final q = query(), moves = query(), exp = query();
+  final store = session.store, edit = session.can('stock.adjust'), costs = session.can('products.cost');
+  String get sid => store.s('id');
+  late Map<String, String> counts = {for (final e in (local.json('inventory:$sid') as Map? ?? {}).entries) '${e.key}': '${e.value}'};
+  late final others = [for (final s in session.stores) if (s.s('id') != sid) s];
+  late String to = others.firstOrNull?.s('id') ?? '';
+  Map<String, String> move = {};
+
+  @override
+  Widget build(BuildContext context) {
+    q.use('/products?storeId=$sid');
+    final many = session.stores.length > 1;
+    return PageBody(title: 'Stoku', sub: many ? '${store.s('name')}${session.storeId.isEmpty ? ' (zgjidhni pikën lart)' : ''}' : null, onRefresh: q.reload, children: [
+      Seg(tab, [('now', 'Gjendja'), ('moves', 'Lëvizjet'), ('exp', 'Skadencat'), if (edit) ('inv', 'Inventarizimi'), if (edit && many) ('tr', 'Transferi')], (v) => setState(() => tab = v)),
+      Load(q, () => Gap(by: 14, switch (tab) { 'moves' => _moves(), 'exp' => _expiring(), 'inv' => _inventory(), 'tr' => _transfer(), _ => _now() })),
+    ]);
+  }
+
+  List<Widget> _now() {
+    final all = q.list, s = text.trim().toLowerCase();
+    final rows = [for (final x in all) if ((s.isEmpty || x.s('name').toLowerCase().contains(s) || x.ss('barcodes').any((b) => b.contains(s))) && switch (f) { 'low' => _low(x), 'neg' => x.n('qty') < 0, 'zero' => x.n('qty') == 0, _ => true }) x];
+    return [
+      Stats([Stat('Produkte', all.length), Stat('Afër përfundimit', all.where(_low).length), Stat('Pa stok', all.where((x) => x.n('qty') <= 0).length), if (costs) Stat('Vlera e stokut (blerje)', money(all.fold(0.0, (a, x) => a! + max(0, x.n('qty')) * x.n('costPrice'))))]),
+      Filters([SearchBox('Emri ose barkodi', (v) => setState(() => text = v)), Sel('Filtri', f, const [('', 'Të gjitha'), ('low', 'Afër përfundimit'), ('zero', 'Zero'), ('neg', 'Nën zero')], (v) => setState(() => f = v), bare: true)]),
+      Panel(flush: true, child: Tbl<J>(rows, [Col('Produkti', (x) => x.s('name')), Col('Kategoria', (x) => x.sn('category') ?? '—', hide: true), Col('Minimumi', (x) => x.n('minStock') > 0 ? qty(x.n('minStock')) : '—', right: true), Col('Stoku', (x) => Pill('${qty(x.n('qty'))} ${x.s('unit')}', x.n('qty') <= 0 ? Tone.bad : _low(x) ? Tone.warn : Tone.plain), right: true)], onRow: edit ? (x) => adjust(x, x.n('qty')) : null)),
+    ];
+  }
+
+  void adjust(J x, double now, {double? waste, String? id}) {
+    final n = ctl(numText(waste)), note = ctl(waste == null ? '' : 'Skaduar');
+    var type = waste == null ? 'in' : 'waste';
+    modal<void>(context, x.sn('name') ?? x.s('product'), (m) => Live(builder: (_, set) {
+          final v = parseNum(n.text) ?? 0;
+          return FormBox(onSave: () async {
+            final v = parseNum(n.text) ?? 0;
+            if (v <= 0) throw const Fail('Shkruani sasinë.');
+            await api.call('/stock/adjust', body: {'storeId': sid, 'productId': id ?? x.s('id'), 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': type == 'in' ? v : -v, 'note': note.text.trim()});
+            toast('Stoku u korrigjua.');
+            if (m.mounted) Navigator.pop(m);
+            q.reload();
+            if (tab == 'exp') exp.reload();
+          }, children: [
+            Half(Sel('Veprimi', type, const [('in', 'Shto në stok'), ('out', 'Hiq nga stoku'), ('waste', 'Dëmtuar ose skaduar')], (v) => set(() => type = v))),
+            Half(Txt('Sasia (${x.s('unit')})', n, number: true, required: true, auto: true, hint: 'Tani ${qty(now)}, pas ruajtjes ${qty(now + (type == 'in' ? v : -v))}', onChanged: (_) => set(() {}))),
+            Txt('Arsyeja', note, required: true),
+          ]);
+        }));
+  }
+
+  List<Widget> _moves() {
+    moves.use('/stock/movements${qs({'storeId': sid, 'productId': only?.s('id'), 'from': p.from, 'to': p.to})}');
+    return [
+      PeriodPicker(p, (v) => setState(() => p = v)),
+      if (only != null) Wrap(spacing: 9, crossAxisAlignment: WrapCrossAlignment.center, children: [Pill(only!.s('name')), Btn('Hiq filtrin', () => setState(() => only = null), small: true)]) else ProductSearch(q.list, (x) => setState(() => only = x)),
+      Load(moves, () => Panel(flush: true, child: Tbl<J>(moves.list, [
+            Col('Koha', (r) => fmtTime(r.sn('createdAt'))), Col('Produkti', (r) => r.s('product')), Col('Lloji', (r) => two(_types[r.s('type')] ?? r.s('type'), r.sn('note'))), Col('Punëtori', (r) => r.s('userName'), hide: true),
+            Col('Sasia', (r) => _sign(r.n('qty')), right: true), Col('Mbeti', (r) => qty(r.n('qtyAfter')), right: true, hide: true),
+          ], empty: 'Asnjë lëvizje në këtë periudhë.'))),
+    ];
+  }
+
+  Widget _sign(double v) => Amount('${v > 0 ? '+' : ''}${qty(v)}', color: v < 0 ? context.p.bad : v > 0 ? context.p.good : null);
+
+  List<Widget> _expiring() {
+    exp.use('/stock/expiring?storeId=$sid&days=$days');
+    return [
+      SizedBox(width: 220, child: Sel('Afati', days, [for (final d in [7, 14, 30, 60, 90]) ('$d', 'Brenda $d ditësh')], (v) => setState(() => days = v), bare: true)),
+      const Muted('Llogaritet nga datat e shënuara gjatë pranimit, duke supozuar se malli i vjetër shitet i pari.'),
+      Load(exp, () => Panel(flush: true, child: Tbl<J>(exp.list, [
+            Col('Produkti', (r) => r.s('product')), Col('Skadon', (r) => Pill(fmtDate(r.sn('expiryDate')), r.s('expiryDate').compareTo(today(2)) <= 0 ? Tone.bad : Tone.warn)), Col('Sasia', (r) => '${qty(r.n('qty'))} ${r.s('unit')}', right: true),
+            if (edit) Col('', (r) => Btn('Hiqe nga stoku', () => adjust(r, q.list.where((x) => x.s('id') == r.s('productId')).firstOrNull?.n('qty') ?? r.n('qty'), waste: r.n('qty'), id: r.s('productId')), small: true), right: true, w: 160),
+          ], empty: 'Asnjë produkt nuk skadon në këtë afat.'))),
+    ];
+  }
+
+  void setCounts(Map<String, String> c) {
+    local.setJson('inventory:$sid', c.isEmpty ? null : c);
+    setState(() => counts = c);
+  }
+
+  List<Widget> _inventory() {
+    final by = {for (final x in q.list) x.s('id'): x};
+    final rows = [for (final id in counts.keys.toList().reversed) ?by[id]];
+    double? diff(J x) => switch (parseNum(counts[x.s('id')])) { null => null, final n => round3(n - x.n('qty')) };
+    return [
+      const Muted('Skanoni ose kërkoni produktin dhe shkruani sasinë e numëruar. Numërimi ruhet në këtë pajisje derisa ta përfundoni.', small: false),
+      ProductSearch(q.list, (x) {
+        final c = {...counts}, old = c.remove(x.s('id'));
+        setCounts({...c, x.s('id'): old ?? ''});
+      }),
+      Panel(flush: true, child: Tbl<J>(rows, [
+        Col('Produkti', (x) => x.s('name')), Col('Sistemi', (x) => '${qty(x.n('qty'))} ${x.s('unit')}', right: true), Col('Numëruar', (x) => Cell('Numëruar: ${x.s('name')}', counts[x.s('id')] ?? '', (v) => setCounts({...counts, x.s('id'): v})), right: true, w: 112),
+        Col('Diferenca', (x) => switch (diff(x)) { null => '—', final d => _sign(d) }, right: true), if (costs) Col('Vlera', (x) => Diff((diff(x) ?? 0) * x.n('costPrice')), right: true, hide: true),
+      ], empty: 'Asnjë produkt i numëruar ende.')),
+      Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
+        Btn('Fillo nga e para', rows.isEmpty ? null : () => ask(context, 'Fshi numërimin', text: '${rows.length} produkte të numëruara do të hiqen nga lista.', submit: 'Fillo nga e para', onOk: (_) async => setCounts({}))),
+        Btn('Përfundo inventarin', rows.isEmpty ? null : () => run(() async {
+              final items = [for (final x in rows) {'productId': x.s('id'), 'counted': parseNum(counts[x.s('id')])}];
+              if (items.any((i) => i['counted'] == null || (i['counted'] as double) < 0)) throw const Fail('Disa produkte janë pa sasi të numëruar.');
+              final r = J.of(await api.call('/stock/inventory', body: {'storeId': sid, 'items': items}));
+              setCounts({});
+              toast('Inventari u ruajt, ${r.i('changed')} produkte me diferencë.');
+              q.reload();
+              setState(() => tab = 'now');
+            }), kind: K.primary, busy: busy),
+      ]),
+    ];
+  }
+
+  List<Widget> _transfer() {
+    final rows = [for (final id in move.keys) ...q.list.where((x) => x.s('id') == id)];
+    return [
+      Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [Text('Nga ${store.s('name')} te'), SizedBox(width: 230, child: Sel('Te pika', to, [for (final s in others) (s.s('id'), s.s('name'))], (v) => setState(() => to = v), bare: true))]),
+      ProductSearch(q.list, (x) => setState(() => move = {...move, x.s('id'): move[x.s('id')] ?? '1'})),
+      Panel(flush: true, child: Tbl<J>(rows, [
+        Col('Produkti', (x) => x.s('name')), Col('Në stok', (x) => qty(x.n('qty')), right: true), Col('Sasia', (x) => Cell('Sasia: ${x.s('name')}', move[x.s('id')]!, (v) => setState(() => move[x.s('id')] = v)), right: true, w: 112),
+        Col('', (x) => Btn('Hiq', () => setState(() => move = {...move}..remove(x.s('id'))), small: true), right: true),
+      ], empty: 'Shtoni produktet për transfer.')),
+      Align(alignment: Alignment.centerRight, child: Btn('Kryej transferin', rows.isEmpty ? null : () => run(() async {
+            final items = [for (final e in move.entries) {'productId': e.key, 'qty': parseNum(e.value)}];
+            if (items.any((i) => i['qty'] == null || (i['qty'] as double) <= 0)) throw const Fail('Kontrolloni sasitë.');
+            await api.call('/stock/transfer', body: {'fromStoreId': sid, 'toStoreId': to, 'items': items});
+            toast('Transferi u krye.');
+            q.reload();
+            setState(() {
+              move = {};
+              tab = 'now';
+            });
+          }), kind: K.primary, busy: busy)),
+    ];
+  }
+}

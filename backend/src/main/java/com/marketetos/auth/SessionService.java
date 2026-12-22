@@ -1,7 +1,6 @@
 package com.marketetos.auth;
 
 import com.marketetos.core.*;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -15,7 +14,6 @@ import java.util.*;
 /** Sesione të ruajtura në server: çaktivizimi i një llogarie vlen menjëherë, pa pritur skadimin e ndonjë token-i. */
 @Service
 public class SessionService {
-    public static final String COOKIE = "mos_session";
     public static final Duration TTL = Duration.ofDays(30);
     /** Ditë tolerancë pas skadimit të abonimit para se marketi të kalojë në vetëm-lexim. */
     private static final int GRACE_DAYS = 7;
@@ -35,9 +33,10 @@ public class SessionService {
         return token;
     }
 
+    /** Aplikacioni e dërgon token-in vetë në header; pa cookie, faqet e internetit nuk mund ta shfrytëzojnë sesionin. */
     public static Optional<String> token(HttpServletRequest req) {
-        return req.getCookies() == null ? Optional.empty()
-                : Arrays.stream(req.getCookies()).filter(c -> c.getName().equals(COOKIE)).map(Cookie::getValue).findFirst();
+        String h = req.getHeader("Authorization");
+        return h != null && h.startsWith("Bearer ") ? Optional.of(h.substring(7).trim()).filter(t -> !t.isEmpty()) : Optional.empty();
     }
 
     public Optional<CurrentUser> authenticate(HttpServletRequest req) {

@@ -1,0 +1,18 @@
+package com.marketetos.core;
+
+import com.marketetos.core.Access.Kind;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+/** E thërret aplikacioni para kyçjes: a është kjo adresë server i MarketetOS dhe a përputhen versionet. */
+@RestController
+@RequestMapping("/api/info")
+public class InfoController {
+    /** Rritet kur një ndryshim i serverit nuk punon më me aplikacionet e vjetra. */
+    static final int API = 1;
+
+    @Access(kind = Kind.PUBLIC)
+    @GetMapping
+    public Map<String, Object> info() { return Map.of("app", "marketetos", "api", API); }
+}

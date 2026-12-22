@@ -93,7 +93,7 @@ public class ProductController {
                 "m", Money.nz(in.minStock()), "sc", in.scaleCode(), "q", in.quick(), "id", id);
         barcodes(id, in.barcodes());
         if (cost.compareTo(old.num("costPrice")) != 0)
-            audit.log("product.cost", null, id, "Çmimi i blerjes i «" + old.str("name") + "»: " + old.num("costPrice").stripTrailingZeros().toPlainString() + " → " + cost.stripTrailingZeros().toPlainString() + " €");
+            audit.log("product.cost", null, id, "Çmimi i blerjes i «" + old.str("name") + "»: " + old.num("costPrice").stripTrailingZeros().toPlainString().replace('.', ',') + " → " + cost.stripTrailingZeros().toPlainString().replace('.', ',') + " €");
         audit.log("product.update", null, id, "Ndryshoi produktin «" + in.name() + "»");
         return Map.of("ok", true);
     }

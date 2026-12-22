@@ -2,9 +2,9 @@
 
 ## Pse këto teknologji
 
-Propozimi i dokumentit fillestar u mbajt: React + TypeScript, Spring Boot, PostgreSQL, PWA. Arsyet:
-
-- **PWA në vend të programeve të veçanta.** Një kod për Windows, Linux, macOS, Android dhe iOS. Instalohet si program, hapet pa internet dhe përditësohet vetë.
+- **Aplikacion i instaluar me Flutter, jo faqe në shfletues.** Një kod për Windows, Linux, Android dhe iPhone (macOS më vonë), me qasje te printeri, kamera dhe databaza lokale.
+- **SQLite në pajisje.** Shitja dhe pastrimi i shportës shkruhen në një transaksion: ndërprerja e rrymës nuk e humb dhe nuk e dyfishon.
+- **I njëjti server, lokal ose me qira.** Ndryshon vetëm adresa te `.env`. Në rrjet lokal serveri krijon certifikatë të vetën, të cilën përdoruesi e konfirmon një herë.
 - **SQL i drejtpërdrejtë, jo ORM.** Raportet, stoku dhe arka janë llogaritje; në SQL janë më të shkurtra dhe më të lehta për t'u kontrolluar.
 - **Sesione në server, jo JWT.** Kur pronari e çaktivizon një punëtor, ai del menjëherë.
 
@@ -29,7 +29,6 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 
 - **Kuponi nuk është fiskal.** Shkruhet edhe në kupon. Shihni hapin 1 më poshtë.
 - Pa internet punojnë hapja e arkës dhe shitja. Kthimet, anulimet, mbyllja e arkës, stoku dhe raportet duan internet.
-- Në iPhone, të dhënat lokale janë më të sigurta kur aplikacioni është shtuar në ekranin kryesor; në Safari të zakonshëm sistemi mund t'i fshijë pas disa javësh pa përdorim.
 - Çmimi i një produkti është i njëjtë në të gjitha pikat e një pronari.
 - Terminali i kartelave nuk është i lidhur: arkëtari e konfirmon pagesën me dorë.
 - Ndërfaqja është vetëm në shqip dhe monedha është euro.
@@ -37,9 +36,10 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 ## Hapat e ardhshëm, sipas rëndësisë
 
 1. **Fiskalizimi**, sipas shtetit ku do të shitet produkti. Duhet vendosur para klientit të parë: ndikon te kuponi, numërimi dhe anulimet, dhe rregullat duhen konfirmuar me autoritetin tatimor ose një kontabilist.
-2. **Serveri në cloud**: VPS në BE, domen, kopje rezervë jashtë serverit, monitorim.
-3. **Pajisjet e arkës**: printer termik ESC/POS, hapja e sirtarit, terminali i bankës. Këtu duhet një program i vogël desktopi (Tauri) mbi të njëjtin frontend.
-4. Aplikacionet në App Store / Google Play (Capacitor) dhe njoftimet push për stok, skadencë dhe diferenca.
+2. **Prova me pajisje të vërteta**: printer termik, sirtar, skaner dhe peshore në kompjuterin e një marketi.
+3. **Llogaritë e dyqaneve**: Apple Developer dhe Google Play, çelësi i Android-it, certifikata e Windows-it.
+4. Kopje rezervë jashtë serverit dhe monitorim; lidhja me terminalin e bankës; njoftimet push për stok, skadencë dhe diferenca.
 5. PIN i shpejtë për ndërrimin e arkëtarëve, verifikim me dy hapa për pronarin.
 6. Oferta («2 për 1», çmim me orar), çmime të ndryshme sipas pikës, karta e besnikërisë.
 7. Leximi automatik i faturës së furnizimit nga fotoja, eksport për kontabilistin, gjuhë të tjera.
+8. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.

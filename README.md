@@ -1,68 +1,66 @@
 # MarketetOS
 
-Platformë për markete, minimarkete dhe dyqane: arka (POS), stoku, furnizimi, borxhet, financat dhe punëtorët. Një sistem i vetëm për Windows, Linux, macOS, Android dhe iOS, i cili punon edhe pa internet.
+Program për markete, minimarkete dhe dyqane: arka (POS), stoku, furnizimi, borxhet, financat dhe punëtorët. Aplikacion i instaluar për Windows, Linux, Android dhe iPhone, me një server të përbashkët. Arka shet edhe pa internet.
 
 | Pjesa | Teknologjia |
 |---|---|
-| Frontend | React, TypeScript, CSS, PWA (`frontend/`) |
-| Backend | Java 21, Spring Boot, REST (`backend/`) |
+| Aplikacioni | Flutter, me databazë lokale SQLite (`app/`) |
+| Serveri | Java 21, Spring Boot, REST (`backend/`) |
 | Databaza | PostgreSQL me Row Level Security |
-| Serveri | Docker Compose, Caddy (HTTPS automatik), backup çdo natë |
+| Vendosja | Docker Compose, Caddy (HTTPS), kopje rezervë çdo natë |
 
-## Nisja me Docker
+## 1. Serveri
+
+Duhet një kompjuter ose server me Docker.
 
 ```bash
 cp .env.example .env
 ```
 
-Vendosni `DB_PASSWORD` te `.env` (dhe `APP_DEMO=true` nëse doni ta provoni me të dhëna shembull), pastaj:
+Te `.env` vendosni `DB_PASSWORD` dhe `DOMAIN`:
+
+- **Server me qira:** domeni që tregon te serveri, p.sh. `market.shembull.com`. HTTPS aktivizohet vetë; portat 80 dhe 443 duhet të jenë të hapura.
+- **Server lokal:** IP-ja e kompjuterit në rrjet, p.sh. `192.168.1.10`. Jepini kompjuterit IP të pandryshueshme te ruteri.
 
 ```bash
 docker compose up -d --build
 ```
 
-Hapeni `https://localhost`. Shfletuesi paralajmëron për certifikatën, sepse në localhost ajo është lokale. Me domen të vërtetë te `DOMAIN`, HTTPS rregullohet vetë.
-
-Me `APP_DEMO=true` ka tri llogari me fjalëkalimin `demo1234`: `pronari`, `arketari`, `depoisti`. **Mos e përdorni në prodhim.**
-
 Super Admin është `admin`. Nëse `ADMIN_PASSWORD` është bosh, fjalëkalimi i përkohshëm shfaqet një herë te `docker compose logs app`.
 
-## Instalimi te klienti
+Me `APP_DEMO=true` krijohet një market shembull me llogaritë `pronari`, `arketari`, `depoisti` dhe fjalëkalimin `demo1234`. **Vetëm për prova, kurrë në prodhim.**
 
-Hapni adresën në shfletues dhe zgjidhni:
+## 2. Aplikacioni
 
-- **Windows / Linux:** Chrome ose Edge → «Install MarketetOS». Për printim pa dritare konfirmimi, niseni Chrome me `--kiosk-printing` dhe vendosni printerin 80 mm si të parazgjedhur.
-- **Android:** Chrome → «Install app». **iPhone / iPad:** Safari → Share → «Add to Home Screen».
+Instaluesit krijohen te GitHub: **Actions → Instaluesit → Run workflow**, dhe shkarkohen në fund të faqes së atij ekzekutimi.
 
-Kyçja e parë dhe hapja e parë e arkës duan internet, që katalogu të ruhet në pajisje.
+| Pajisja | Skedari |
+|---|---|
+| Windows 10/11 | `MarketetOS-…-windows.exe` |
+| Ubuntu, Debian, Mint | `MarketetOS-…-linux.deb` |
+| Linux tjetër | `MarketetOS-…-linux.tar.gz` (hapeni `marketetos` brenda dosjes) |
+| Android | `MarketetOS-…-android.apk` |
+| iPhone | Kërkon llogari Apple Developer, shihni më poshtë |
 
-## Zhvillimi
-
-Duhen Java 21, Maven, Node 22 dhe PostgreSQL me përdoruesin `marketetos` (`CREATEROLE`) dhe databazat `marketetos`, `marketetos_test`.
-
-```bash
-cd backend && APP_DEMO=true SECURE_COOKIE=false mvn spring-boot:run
-```
-
-```bash
-cd frontend && npm install && npm run dev
-```
-
-Testet:
+Herën e parë aplikacioni kërkon **adresën e serverit**, të njëjtën që është te `DOMAIN`. Me server lokal ai tregon edhe kodin e certifikatës; krahasojeni me kodin që del në server:
 
 ```bash
-cd backend && mvn test
+docker compose exec proxy sha256sum /data/caddy/pki/authorities/local/root.crt
 ```
 
-```bash
-cd frontend && npm test && npm run build
-```
+Kyçja e parë dhe zgjedhja e arkës duan lidhje me serverin. Pastaj shitja vazhdon edhe pa të, dhe dërgohet vetë kur kthehet lidhja.
 
-`node e2e/smoke.cjs http://localhost:8080` kalon gjithë rrjedhën në shfletues mbi një server demo të freskët (kërkon Playwright).
+**Printeri:** te Cilësimet zgjidhni printerin e pajisjes (USB, Bluetooth) ose një printer termik në rrjet me IP (ESC/POS, porta 9100), i cili hap edhe sirtarin e parave.
 
-## Backup dhe rikthim
+### Nënshkrimi
 
-Kopjet ruhen te `./backups` (14 të fundit). Kopjojini rregullisht edhe jashtë serverit. Rikthimi, me aplikacionin të ndalur:
+- **Android:** pa çelës, APK-ja është vetëm për provë dhe nuk përditësohet dot me një version tjetër. Krijoni një çelës me alias `marketetos`, **ruajeni në dy vende**, dhe vendosni te GitHub Secrets `ANDROID_KEYSTORE_BASE64` dhe `ANDROID_KEYSTORE_PASSWORD`.
+- **iPhone:** duhet llogari Apple Developer. Pa të, skedari i ndërtuar nuk instalohet dot në telefon.
+- **Windows:** pa certifikatë nënshkrimi, Windows paralajmëron në instalim: «More info → Run anyway».
+
+## Kopjet rezervë
+
+Ruhen te `./backups` (14 të fundit). Kopjojini rregullisht edhe jashtë serverit. Rikthimi, me serverin të ndalur:
 
 ```bash
 docker compose stop app
@@ -76,6 +74,34 @@ docker compose exec -T db pg_restore -U marketetos -d marketetos --clean --if-ex
 docker compose start app
 ```
 
-Për server të ri, nisni fillimisht aplikacionin një herë (krijon rolin `app_tenant`), pastaj riktheni.
+Për server të ri, nisni fillimisht serverin një herë (krijon rolin `app_tenant`), pastaj riktheni.
+
+## Zhvillimi
+
+Serveri kërkon Java 21, Maven dhe PostgreSQL me përdoruesin `marketetos` (`CREATEROLE`) dhe databazat `marketetos`, `marketetos_test`. Aplikacioni kërkon Flutter 3.50.4.
+
+```bash
+cd backend && APP_DEMO=true mvn spring-boot:run
+```
+
+```bash
+cd app && flutter run -d linux
+```
+
+Testet:
+
+```bash
+cd backend && mvn test
+```
+
+```bash
+cd app && flutter analyze && flutter test
+```
+
+Prova e plotë hap aplikacionin e vërtetë mbi një server demo të freskët (shitje, pa internet, borxh, mbyllje arke, kthim, pranim malli, printer):
+
+```bash
+cd app && flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080
+```
 
 Arkitektura, rregullat e biznesit dhe hapat e ardhshëm: [docs/PLANI.md](docs/PLANI.md).
