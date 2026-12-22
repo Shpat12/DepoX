@@ -22,7 +22,9 @@ import java.util.*;
 @Component
 public class Bootstrap implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(Bootstrap.class);
-    private static final String DEMO_PASSWORD = "demo1234";
+    /** Fjalëkalimi i versioneve të para, që e di kushdo: llogaritë demo që e kanë ende marrin një të ri. */
+    private static final String OLD_DEMO = "demo1234";
+    private static final String DEMO_USERS = "kind <> 'super_admin' and lower(username) in ('pronari', 'arketari', 'depoisti')";
 
     private final Db db;
     private final AppProps props;
@@ -56,12 +58,39 @@ public class Bootstrap implements ApplicationRunner {
             if (given) log.info("U krijua Super Admin «{}»", props.adminUsername());
             else log.warn("U krijua Super Admin «{}» me fjalëkalimin e përkohshëm: {} (ndryshojeni në kyçjen e parë)", props.adminUsername(), password);
         }
-        if (props.demo()) log.warn("APP_DEMO=true: llogaritë demo kanë fjalëkalim që e di kushdo. Mos e përdorni në serverin e vërtetë.");
-        if (props.demo() && db.find("select id from users where lower(username) = 'pronari'").isEmpty()) demo();
+        if (!props.demo()) return;
+        log.warn("APP_DEMO=true: market demo për prova. Mos e përdorni në serverin e vërtetë.");
+        boolean given = props.demoPassword() != null && !props.demoPassword().isBlank();
+        String password = given ? props.demoPassword() : random();
+        if (db.find("select id from users where lower(username) = 'pronari'").isEmpty()) {
+            demo(password);
+            log.warn("U krijua marketi demo: pronari / arketari / depoisti, fjalëkalimi «{}»", password);
+        } else renew(password, given);
     }
 
-    private void demo() {
-        String hash = encoder.encode(DEMO_PASSWORD);
+    /** Fjalëkalimi te .env vlen gjithmonë për llogaritë demo; pa të, ndërrohet vetëm ai i vjetri që e di kushdo. */
+    private void renew(String password, boolean given) {
+        int changed = 0;
+        for (var u : db.list("select id, password_hash from users where " + DEMO_USERS)) {
+            if (given ? encoder.matches(password, u.str("passwordHash")) : !encoder.matches(OLD_DEMO, u.str("passwordHash"))) continue;
+            db.exec("update users set password_hash = :h where id = :id", "h", encoder.encode(password), "id", u.id("id"));
+            db.exec("delete from sessions where user_id = :id", "id", u.id("id"));
+            changed++;
+        }
+        if (changed > 0) log.warn("Llogaritë demo morën fjalëkalim të ri: «{}»", password);
+    }
+
+    /** P.sh. «k7mp-x3dn-w9ta»: lehtë për ta shkruar, pa shenja që ngatërrohen (0/o, 1/l). */
+    private static String random() {
+        String abc = "abcdefghjkmnpqrstuvwxyz23456789";
+        var rnd = new java.security.SecureRandom();
+        var s = new StringBuilder();
+        for (int i = 0; i < 12; i++) s.append(i > 0 && i % 4 == 0 ? "-" : "").append(abc.charAt(rnd.nextInt(abc.length())));
+        return s.toString();
+    }
+
+    private void demo(String password) {
+        String hash = encoder.encode(password);
         UUID business = setup.create("Market Demo", "+383 44 000 000", "Rr. e Dëshmorëve 12", "standard", LocalDate.now().plusYears(1), "Pronari Demo", "pronari", hash, false);
         UUID owner = db.one("select id from users where business_id = :b", "b", business).id("id");
         UUID store = db.one("select id from stores where business_id = :b", "b", business).id("id");
@@ -76,7 +105,6 @@ public class Bootstrap implements ApplicationRunner {
         db.exec("update sales s set sold_at = least(now(), h.opened_at + make_interval(mins => 5 + (s.number * 37 % 700)::int)) from shifts h where h.id = s.shift_id and s.business_id = :b", "b", business);
         db.exec("update stock_movements m set created_at = s.sold_at from sales s where s.id = m.ref_id and m.type = 'sale' and m.business_id = :b", "b", business);
         db.exec("update shifts set closed_at = opened_at + interval '13 hours' where closed_at is not null and business_id = :b", "b", business);
-        log.warn("U krijua marketi demo: pronari / arketari / depoisti, fjalëkalimi «{}». Mos e përdorni APP_DEMO në prodhim.", DEMO_PASSWORD);
     }
 
     private void seed(UUID store, UUID register, String hash) {

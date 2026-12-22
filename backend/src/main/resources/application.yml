@@ -41,8 +41,9 @@ app:
   # Super Admin-i i parë krijohet vetëm nëse nuk ekziston asnjë.
   admin-username: ${ADMIN_USERNAME:admin}
   admin-password: ${ADMIN_PASSWORD:}
-  # Vetëm për zhvillim/prova: krijon një market demo me fjalëkalime të njohura.
+  # Vetëm për zhvillim/prova: krijon një market demo. Pa fjalëkalim të dhënë, krijohet një i rastit dhe shfaqet në log.
   demo: ${APP_DEMO:false}
+  demo-password: ${DEMO_PASSWORD:}
   # Shërbimi i fiskalizimit të ATK-së (Kosovë).
   fiscal-live-url: ${FISCAL_LIVE_URL:https://fiskalizimi.atk-ks.org}
   fiscal-test-url: ${FISCAL_TEST_URL:https://fiskalizimi-test.atk-ks.org}

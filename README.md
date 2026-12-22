@@ -28,7 +28,7 @@ docker compose up -d --build
 
 Super Admin është `admin`. Nëse `ADMIN_PASSWORD` është bosh, fjalëkalimi i përkohshëm shfaqet një herë te `docker compose logs app`.
 
-Me `APP_DEMO=true` krijohet një market shembull me llogaritë `pronari`, `arketari`, `depoisti` dhe fjalëkalimin `demo1234`. **Vetëm për prova, kurrë në prodhim.**
+Me `APP_DEMO=true` krijohet një market shembull me llogaritë `pronari`, `arketari`, `depoisti` dhe me fjalëkalimin që vendosni te `DEMO_PASSWORD`. Nëse e lini bosh, krijohet një i rastit dhe shfaqet te `docker compose logs app`. **Vetëm për prova, kurrë në prodhim.**
 
 ## 2. Aplikacioni
 
@@ -132,7 +132,7 @@ gpg --symmetric --cipher-algo AES256 backups/EMRI.dump
 Serveri kërkon Java 21, Maven dhe PostgreSQL me përdoruesin `marketetos` (`CREATEROLE`) dhe databazat `marketetos`, `marketetos_test`. Aplikacioni kërkon Flutter 3.50.4.
 
 ```bash
-cd backend && APP_DEMO=true mvn spring-boot:run
+cd backend && APP_DEMO=true DEMO_PASSWORD=demo1234 mvn spring-boot:run
 ```
 
 ```bash

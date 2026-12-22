@@ -32,6 +32,7 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       APP_DEMO: ${APP_DEMO:-false}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
 
   proxy:
     image: caddy:2-alpine
