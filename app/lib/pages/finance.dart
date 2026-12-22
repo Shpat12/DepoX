@@ -39,7 +39,7 @@ class _FinancePageState extends State<FinancePage> with Queries {
       if (spend)
         Load(e, () => Panel(flush: true, title: 'Shpenzimet', child: Tbl<J>(e.list, [
               Col('Data', (x) => fmtDate(x.sn('spentOn'))), Col('Lloji', (x) => two(x.s('category'), x.sn('note'))), Col('Pagesa', (x) => kMethods[x.s('method')], hide: true), Col('Kush', (x) => x.s('userName'), hide: true), Col('Shuma', (x) => money(x.n('amount')), right: true),
-              Col('', (x) => Btn('Fshi', () => ask(context, 'Fshi shpenzimin', submit: 'Fshi', text: '${x.s('category')}, ${money(x.n('amount'))}. Fshirja mbetet e shënuar në historinë e aktiviteteve.', onOk: (_) async {
+              Col('', (x) => x.b('queued') ? const Pill('Pret internetin', Tone.warn) : Btn('Fshi', () => ask(context, 'Fshi shpenzimin', submit: 'Fshi', text: '${x.s('category')}, ${money(x.n('amount'))}. Fshirja mbetet e shënuar në historinë e aktiviteteve.', onOk: (_) async {
                     await api.call('/expenses/${x.s('id')}', method: 'DELETE');
                     reload();
                   }), small: true, kind: K.danger), right: true),
@@ -66,8 +66,10 @@ class _FinancePageState extends State<FinancePage> with Queries {
     final id = newId(), sum = ctl(), note = ctl(), other = ctl(), reg = TillRef(), store = session.store;
     var cat = '', method = 'cash', date = today();
     modal<void>(context, 'Shpenzim i ri, ${store.s('name')}', (m) => Live(builder: (_, set) => FormBox(onSave: () async {
-          await api.call('/expenses', body: {'id': id, 'storeId': store.s('id'), 'category': cat == '+' ? other.text.trim() : cat, 'amount': parseNum(sum.text), 'method': method, 'registerId': method == 'till' ? reg.id : null, 'spentOn': date, 'note': orNull(note)});
-          toast('Shpenzimi u regjistrua.');
+          final kind = cat == '+' ? other.text.trim() : cat, n = parseNum(sum.text) ?? 0;
+          final r = await session.act('Shpenzim: $kind', '/expenses', {'id': id, 'storeId': store.s('id'), 'category': kind, 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null, 'spentOn': date, 'note': orNull(note)}, key: id, total: n,
+              queued: () => session.patchList('/expenses?', date, store.s('id'), (l) => [{'id': id, 'spentOn': date, 'category': kind, 'note': orNull(note), 'method': method, 'userName': session.me.s('name'), 'amount': n, 'queued': true}, ...l]));
+          toast(said(r, 'Shpenzimi u regjistrua.'));
           if (m.mounted) Navigator.pop(m);
           reload();
         }, children: [

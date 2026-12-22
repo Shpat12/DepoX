@@ -33,12 +33,12 @@ public class SaleController {
         Ctx.store(storeId);
         var out = new LinkedHashMap<String, Object>();
         out.put("products", db.list("""
-                select p.id, p.name, p.category_id, p.unit, p.sale_price, p.vat_rate, p.scale_code, p.quick, coalesce(s.qty, 0) as qty,
+                select p.id, p.name, p.category_id, (select c.name from categories c where c.id = p.category_id) as category, p.unit, p.sale_price, p.vat_rate, p.scale_code, p.quick, coalesce(s.qty, 0) as qty,
                   coalesce((select array_agg(b.barcode) from product_barcodes b where b.product_id = p.id), '{}') as barcodes
                 from products p left join stock s on s.product_id = p.id and s.store_id = :s where p.active order by p.name""", "s", storeId));
         out.put("categories", db.list("select id, name from categories order by name"));
         out.put("registers", db.list("""
-                select r.id, r.name, sh.id as shift_id, sh.opened_at, u.full_name as opened_by from registers r
+                select r.id, r.name, r.fiscal_key, sh.id as shift_id, sh.opened_at, u.full_name as opened_by from registers r
                 left join shifts sh on sh.register_id = r.id and sh.closed_at is null left join users u on u.id = sh.opened_by
                 where r.store_id = :s and r.active order by r.name""", "s", storeId));
         out.put("customers", !Ctx.can(Perm.CREDIT) ? List.of() : db.list("""

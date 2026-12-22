@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Një rresht JSON nga serveri, me lexim të sigurt të fushave.
 extension type J(Map<String, dynamic> m) {
   static J of(Object? v) => J((v as Map).cast<String, dynamic>());
@@ -11,6 +13,7 @@ extension type J(Map<String, dynamic> m) {
   bool b(String k) => m[k] == true;
   bool has(String k) => m[k] != null;
   J j(String k) => J.of(m[k]);
+  String text() => jsonEncode(m);
   List<J> l(String k) => J.list(m[k]);
   List<String> ss(String k) => [for (final x in (m[k] as List? ?? const [])) x.toString()];
 }

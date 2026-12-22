@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/dates.dart';
+import '../core/fiscal.dart';
 import '../core/json.dart';
 import '../core/money.dart';
 import '../core/print.dart';
@@ -48,6 +49,8 @@ class _SalesPageState extends State<SalesPage> with Queries {
         Sel('Deri në orën', toHour, [for (var h = int.parse(fromHour) + 1; h < 24; h++) ('$h', 'Deri në $h:00'), ('24', 'Deri në fund')], (v) => set(() => toHour = v), bare: true),
         if (names.data != null) Sel('Punëtori', user, [('', 'Çdo punëtor'), for (final n in names.list) (n.s('id'), n.s('name'))], (v) => set(() => user = v), bare: true),
       ]),
+      if (offline.of(session.businessId).where((i) => i.kind == 'sale').toList() case final wait when wait.isNotEmpty)
+        Note('${wait.length} shitje, gjithsej ${money(wait.fold(0.0, (a, i) => a! + (i.total ?? 0)))}, presin në këtë pajisje dhe shfaqen këtu pasi të dërgohen.'),
       Load(q, () => Gap([
             Panel(flush: true, child: Tbl<J>(rows, [
               Col('Nr.', (r) => '#${r.i('number')}', w: 82), Col('Koha', (r) => fmtTime(r.sn('soldAt'))), Col('Punëtori', (r) => two(r.s('userName'), session.stores.length > 1 && session.storeId.isEmpty ? r.s('store') : null), hide: true),
@@ -62,7 +65,7 @@ class _SalesPageState extends State<SalesPage> with Queries {
   void open(J r) => modal<void>(context, 'Shitja #${r.i('number')}', wide: true, (_) => Fetch('/sales/${r.s('id')}', (context, d) => Load(d, () => _detail(context, d))));
 
   Widget _detail(BuildContext context, Q d) {
-    final s = d.row!, items = s.l('items'), returns = s.l('returns'), done = s.s('status') == 'completed';
+    final s = d.row!, items = s.l('items'), returns = s.l('returns'), done = s.s('status') == 'completed', vid = newId();
     void changed() {
       d.reload();
       q.reload();
@@ -81,8 +84,12 @@ class _SalesPageState extends State<SalesPage> with Queries {
       Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
         if (done && session.can('sales.void') && !s.has('shiftClosedAt') && returns.isEmpty)
           Btn('Anulo shitjen', () => ask(context, 'Anulo shitjen #${s.i('number')}', text: 'Malli kthehet në stok dhe paratë dalin nga arka.', label: 'Arsyeja', submit: 'Anulo shitjen', onOk: (reason) async {
-                await api.call('/sales/${s.s('id')}/void', body: {'reason': reason});
-                toast('Shitja u anulua.');
+                final tax = _coupon(s, kCancel, [for (final i in items) J({...i.m})], s.l('payments'));
+                final r = await session.act('Anulim i shitjes #${s.i('number')}', '/sales/${s.s('id')}/void', {'reason': reason, 'fiscal': tax}, key: vid, total: s.n('total'), queued: () {
+                  _patchSale(s, {'status': 'voided', 'voidedByName': session.me.s('name'), 'voidedAt': DateTime.now().toUtc().toIso8601String(), 'voidReason': reason}, {'status': 'voided'});
+                  session.patchStock(s.s('storeId'), {for (final i in items) i.s('productId'): i.n('qty')});
+                });
+                toast(said(r, 'Shitja u anulua.'));
                 changed();
               }), kind: K.danger),
         if (done && session.can('sales.refund') && items.any((i) => i.n('returnedQty') < i.n('qty'))) Btn('Kthim malli', () => _return(context, s, changed)),
@@ -91,17 +98,47 @@ class _SalesPageState extends State<SalesPage> with Queries {
     ]);
   }
 
+  /// Kuponi fiskal i anulimit ose i kthimit, kur shitja kishte kupon fiskal.
+  Map<String, dynamic>? _coupon(J s, int type, List<J> items, List<J> payments) {
+    final sold = s.l('coupons').where((c) => c.i('type') == kSale).firstOrNull;
+    if (sold == null) return null;
+    final reg = fiscal.registerIn(session.business, s.s('storeId'));
+    if (reg == null) throw const Fail('Kjo shitje ka kupon fiskal. Kthimin ose anulimin bëjeni në një arkë të regjistruar për kupon fiskal.');
+    return fiscal.issue(reg, type, items: items, payments: payments, operator: session.me.s('name'), registered: session.business.b('vatRegistered'), at: DateTime.now(), reference: sold.i('no'));
+  }
+
+  /// Shitja e ruajtur në pajisje dhe rreshti i saj në lista, pas një veprimi pa internet.
+  void _patchSale(J s, Map<String, dynamic> detail, Map<String, dynamic> row) {
+    local.patchCached(session.uid, (p) => p == '/sales/${s.s('id')}', (d) => {...d as Map, ...detail});
+    local.patchCached(session.uid, (p) => p.startsWith('/sales?'), (d) => {...d as Map, 'rows': [for (final r in d['rows'] as List) (r as Map)['id'] == s.s('id') ? {...r, ...row} : r]});
+  }
+
   void _return(BuildContext context, J s, void Function() changed) {
     final counts = <String, String>{}, reason = ctl(), reg = TillRef(), rid = newId();
     var method = s.l('payments').any((p) => p.s('method') == 'credit') ? 'credit' : 'cash', restock = true;
     double left(J i) => round3(i.n('qty') - i.n('returnedQty'));
     modal<void>(context, 'Kthim nga shitja #${s.i('number')}', (m) => Live(builder: (_, set) {
           final items = [for (final i in s.l('items')) (i, parseNum(counts[i.s('id')]) ?? 0)].where((x) => x.$2 > 0).toList();
-          final total = items.fold(0, (a, x) => a + (x.$1.n('total') * x.$2 / x.$1.n('qty') * 100).round());
+          final total = items.fold(0, (a, x) => a + partOf(x.$1.n('total'), x.$1.n('qty'), x.$1.n('returnedQty'), x.$2));
           return FormBox(submit: 'Kthe ${money(euro(total))}', onSave: () async {
             if (items.isEmpty) throw const Fail('Shkruani sasinë e kthyer.');
-            final r = await api.call('/sales/${s.s('id')}/return', body: {'id': rid, 'registerId': method == 'cash' ? reg.id : null, 'reason': reason.text.trim(), 'method': method, 'restock': restock, 'items': [for (final (i, n) in items) {'saleItemId': i.s('id'), 'qty': n}]}) as Map;
-            toast('Kthimi u regjistrua: ${money((r['total'] as num).toDouble())}');
+            for (final (i, n) in items) {
+              if (n > left(i)) throw Fail('«${i.s('name')}»: mund të kthehen deri në ${qty(left(i))} ${i.s('unit')}.');
+            }
+            final sum = euro(total), why = reason.text.trim();
+            final tax = _coupon(s, kReturn, [
+              for (final (i, n) in items) J({...i.m, 'qty': n, for (final k in ['total', 'vat', 'discount']) k: euro(partOf(i.n(k), i.n('qty'), i.n('returnedQty'), n))}),
+            ], [J({'method': method, 'amount': sum})]);
+            final r = await session.act('Kthim nga shitja #${s.i('number')}', '/sales/${s.s('id')}/return', {'id': rid, 'fiscal': tax, 'registerId': method == 'cash' ? reg.id : null, 'reason': reason.text.trim(), 'method': method, 'restock': restock, 'items': [for (final (i, n) in items) {'saleItemId': i.s('id'), 'qty': n}]}, key: rid, total: sum, queued: () {
+              final by = {for (final (i, n) in items) i.s('id'): n};
+              _patchSale(s, {
+                'items': [for (final i in s.l('items')) {...i.m, 'returnedQty': round3(i.n('returnedQty') + (by[i.s('id')] ?? 0))}],
+                'returns': [...s.l('returns').map((x) => x.m), {'reason': why, 'createdAt': DateTime.now().toUtc().toIso8601String(), 'userName': session.me.s('name'), 'method': method, 'restock': restock, 'total': sum}],
+              }, {'returned': sum + s.l('returns').fold(0.0, (a, x) => a + x.n('total'))});
+              if (restock) session.patchStock(s.s('storeId'), {for (final (i, n) in items) i.s('productId'): n});
+              if (method == 'credit') session.patchDebt(s.s('customerId'), -sum);
+            });
+            toast(said(r, 'Kthimi u regjistrua: ${money(r == null ? sum : (r['total'] as num).toDouble())}.'));
             if (m.mounted) Navigator.pop(m);
             changed();
           }, children: [

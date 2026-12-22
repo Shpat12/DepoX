@@ -13,6 +13,9 @@ import 'local.dart';
 /// Versioni i API-t që njeh ky aplikacion. Serveri tregon të vetin te /api/info.
 const kApi = 1;
 
+/// Aftësitë që i duhen këtij aplikacioni nga serveri (raporti vjetor, dy hapat, veprimet pa internet, fiskalizimi).
+const kLevel = 2;
+
 /// Rrjeti mungon ose serveri nuk u përgjigj: veprimi mund të ruhet dhe të dërgohet më vonë.
 class NetworkError implements Exception {
   const NetworkError();
@@ -52,6 +55,9 @@ class Api {
   final online = ValueNotifier(true);
   String base = '';
   String? token;
+
+  /// Përdoruesi i kyçur: kopjet e faqeve ruhen veçmas për secilin.
+  String user = '';
   late http.Client _client;
   void Function() onUnauthorized = () {};
 
@@ -93,6 +99,7 @@ class Api {
         }
         if (r.statusCode != 200 || d is! Map || d['app'] != 'marketetos') throw const Fail('Në këtë adresë nuk ka server MarketetOS.');
         if ((d['api'] as num) > kApi) throw const Fail('Serveri është më i ri. Instaloni versionin e fundit të aplikacionit.');
+        if (((d['level'] as num?) ?? 1) < kLevel) throw const Fail('Serveri është më i vjetër se aplikacioni. Përditësoni fillimisht serverin.');
         base = '$u';
         local.set('server', base);
         local.set('ca', trust);
@@ -140,11 +147,9 @@ class Api {
     local.set('token', t);
   }
 
-  Map<String, String> get _auth => {if (token != null) 'Authorization': 'Bearer $token'};
-
-  Future<http.Response> _send(http.BaseRequest q, Duration limit) async {
-    q.headers.addAll(_auth);
-    final sent = token;
+  Future<http.Response> _send(http.BaseRequest q, Duration limit, {String? as}) async {
+    final sent = as ?? token;
+    if (sent != null) q.headers['Authorization'] = 'Bearer $sent';
     final http.Response r;
     try {
       r = await http.Response.fromStream(await _client.send(q)).timeout(limit);
@@ -174,14 +179,38 @@ class Api {
     return r;
   }
 
-  Future<dynamic> call(String path, {String? method, Object? body}) async {
+  /// [key] e bën veprimin të pandashëm: i njëjti çelës nuk kryhet dy herë. [at] është koha kur ndodhi, për veprimet pa internet.
+  Future<dynamic> call(String path, {String? method, Object? body, String? key, String? at, String? as}) async {
     final q = http.Request(method ?? (body == null ? 'GET' : 'POST'), Uri.parse('$base/api$path'));
     if (body != null) {
       q.headers['Content-Type'] = 'application/json';
       q.body = jsonEncode(body);
     }
-    final r = await _send(q, const Duration(seconds: 12));
-    return r.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
+    if (key != null) q.headers['Idempotency-Key'] = key;
+    if (at != null) q.headers['Happened-At'] = at;
+    final who = user;
+    final r = await _send(q, const Duration(seconds: 12), as: as);
+    if (r.bodyBytes.isEmpty) return null;
+    final text = utf8.decode(r.bodyBytes), data = jsonDecode(text);
+    if (q.method == 'GET' && who.isNotEmpty && who == user && !_live(path)) local.setCached(who, path, text);
+    return data;
+  }
+
+  static bool _live(String path) => const ['/auth', '/pos/catalog', '/alerts', '/admin', '/sales/recent'].any(path.startsWith);
+
+  /// Leximi i një faqeje: nga serveri, ose pa lidhje nga kopja e ruajtur. [at] tregon kohën e kopjes.
+  Future<({dynamic data, DateTime? at})> read(String path) async {
+    ({Object? data, DateTime at})? saved() => user.isEmpty ? null : local.cached(user, path);
+    // Kur dihet që s'ka lidhje, kopja jepet menjëherë pa e pritur rrjetin.
+    if (!online.value) {
+      if (saved() case final s?) return (data: s.data, at: s.at);
+    }
+    try {
+      return (data: await call(path), at: null);
+    } on NetworkError {
+      if (saved() case final s?) return (data: s.data, at: s.at);
+      rethrow;
+    }
   }
 
   Future<void> upload(String path, String name, Uint8List bytes) async {

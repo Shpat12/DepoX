@@ -86,9 +86,9 @@ public class CustomerController {
     @Access(Perm.CUSTOMERS)
     @PostMapping("/{id}/payments")
     public Map<String, Object> pay(@PathVariable UUID id, @Valid @RequestBody Payment in) {
-        UUID shift = in.method().equals("till") ? shifts.requireOpen(in.registerId()) : null;
         var c = db.one("select name from customers where id = :id for update", "id", id);
         if (db.find("select id from customer_ledger where ref_id = :r and type = 'payment'", "r", in.id()).isEmpty()) {
+            UUID shift = in.method().equals("till") ? shifts.requireOpen(in.registerId()) : null;
             BigDecimal balance = sales.balance(id);
             if (in.amount().compareTo(balance) > 0) throw ApiException.bad("Pagesa është më e madhe se borxhi (" + Money.fmt(balance) + ").");
             db.exec("insert into customer_ledger (customer_id, type, amount, method, ref_id, note, user_id, created_at) values (:c, 'payment', :a, :m, :r, :n, :u, :at)",

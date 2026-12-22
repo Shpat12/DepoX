@@ -1,6 +1,7 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api.dart';
 import '../core/dates.dart';
 import '../core/json.dart';
 import '../core/money.dart';
@@ -35,9 +36,9 @@ class _CustomersPageState extends State<CustomersPage> with Queries {
   }
 
   void edit(J? c) {
-    final name = ctl(c?.s('name')), phone = ctl(c?.s('phone')), note = ctl(c?.s('note')), limit = ctl(numText(c?.nn('creditLimit'))), debt = ctl();
+    final name = ctl(c?.s('name')), phone = ctl(c?.s('phone')), note = ctl(c?.s('note')), limit = ctl(numText(c?.nn('creditLimit'))), debt = ctl(), key = newId();
     modal<void>(context, c?.s('name') ?? 'Klient i ri', (m) => FormBox(onSave: () async {
-          await api.call('/customers${c == null ? '' : '/${c.s('id')}'}', method: c == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), 'phone': orNull(phone), 'note': orNull(note), 'creditLimit': parseNum(limit.text), 'openingDebt': c == null ? parseNum(debt.text) : null});
+          await api.call('/customers${c == null ? '' : '/${c.s('id')}'}', method: c == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), 'phone': orNull(phone), 'note': orNull(note), 'creditLimit': parseNum(limit.text), 'openingDebt': c == null ? parseNum(debt.text) : null}, key: c == null ? key : null);
           toast('U ruajt.');
           if (m.mounted) Navigator.pop(m);
           q.reload();
@@ -74,8 +75,16 @@ class _CustomersPageState extends State<CustomersPage> with Queries {
     final id = newId(), sum = ctl(numText(c.n('balance'))), reg = TillRef(), store = session.store.s('id');
     var method = 'till';
     modal<void>(context, 'Pagesë nga ${c.s('name')}', (m) => Live(builder: (_, set) => FormBox(submit: 'Regjistro pagesën', onSave: () async {
-          await api.call('/customers/${c.s('id')}/payments', body: {'id': id, 'amount': parseNum(sum.text), 'method': method, 'registerId': method == 'till' ? reg.id : null});
-          toast('Pagesa u regjistrua.');
+          final n = parseNum(sum.text) ?? 0;
+          if (n <= 0 || cents(n) > cents(c.n('balance'))) throw Fail('Shuma duhet të jetë deri në ${money(c.n('balance'))}.');
+          final r = await session.act('Pagesë borxhi nga ${c.s('name')}', '/customers/${c.s('id')}/payments', {'id': id, 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null}, key: id, total: n, queued: () {
+            session.patchDebt(c.s('id'), -n);
+            local.patchCached(session.uid, (p) => p == '/customers/${c.s('id')}', (d) => {
+                  ...d as Map, 'balance': euro(cents(c.n('balance')) - cents(n)),
+                  'ledger': [{'createdAt': DateTime.now().toUtc().toIso8601String(), 'type': 'payment', 'note': 'Pret internetin', 'userName': session.me.s('name'), 'amount': -n}, ...d['ledger'] as List],
+                });
+          });
+          toast(said(r, 'Pagesa u regjistrua.'));
           if (m.mounted) Navigator.pop(m);
           done();
         }, children: [

@@ -13,6 +13,7 @@ import '../main.dart';
 import '../scanner.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'pos.dart' show newId;
 
 const _units = ['copë', 'kg', 'l', 'pako', 'm', 'arkë'];
 
@@ -100,6 +101,7 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
     final store = session.store;
     var rows = <Map<String, dynamic>>[];
     String? err;
+    var key = newId();
     modal<void>(context, 'Importo produktet', wide: true, (m) => Live(builder: (_, set) => Gap([
               Text('Ruajeni listën nga Excel si CSV dhe zgjidheni këtu. Produktet me barkod ekzistues përditësohen, të tjerat shtohen. Stoku hyn te «${store.s('name')}».'),
               Wrap(spacing: 9, runSpacing: 9, children: [
@@ -108,6 +110,7 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
                     final d = await pickDoc(['csv', 'txt']);
                     if (d == null) return;
                     final r = readProducts(d.bytes);
+                    key = newId();
                     set(() => (rows, err) = (r, null));
                   } catch (e) {
                     set(() => (rows, err) = ([], e is Fail ? e.message : 'Skedari nuk u lexua.'));
@@ -119,7 +122,7 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
               if (rows.isNotEmpty) ...[
                 Tbl<J>([for (final r in rows.take(6)) J(r)], [Col('Emri', (r) => r.s('name')), Col('Barkodi', (r) => r.sn('barcode') ?? '—'), Col('Kategoria', (r) => r.sn('category') ?? '—', hide: true), Col('Shitja', (r) => money(r.n('salePrice')), right: true), Col('Stoku', (r) => r.has('stock') ? qty(r.n('stock')) : '—', right: true)]),
                 FormBox(submit: 'Importo ${rows.length} produkte', onSave: () async {
-                  final r = J.of(await api.call('/products/import', body: {'storeId': store.s('id'), 'rows': rows}));
+                  final r = J.of(await api.call('/products/import', body: {'storeId': store.s('id'), 'rows': rows}, key: key));
                   toast('${r.i('created')} të reja, ${r.i('updated')} të përditësuara.');
                   if (m.mounted) Navigator.pop(m);
                   reload();
@@ -133,6 +136,7 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
   final store = session.store, priced = session.can('products.price');
   final name = ctl(p?.s('name')), codes = ctl(p?.ss('barcodes').join(', ')), newCat = ctl(), sale = ctl(numText(p?.nn('salePrice'))), cost = ctl(numText(p?.nn('costPrice')));
   final vat = ctl(numText(p?.nn('vatRate') ?? session.business.n('defaultVat'))), min = ctl(numText(p?.nn('minStock') ?? 0)), scale = ctl(p?.s('scaleCode')), stock = ctl();
+  final key = newId();
   var cat = p?.s('categoryId') ?? '', unit = p?.s('unit') ?? 'copë', quick = p?.b('quick') ?? false;
   modal<void>(context, p?.s('name') ?? 'Produkt i ri', (m) => Live(builder: (_, set) {
         final s = parseNum(sale.text), c = parseNum(cost.text);
@@ -143,7 +147,7 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
           await api.call('/products${p == null ? '' : '/${p.s('id')}'}', method: p == null ? 'POST' : 'PUT', body: {
             'name': name.text.trim(), 'barcodes': codes.text.split(RegExp(r'[\s,;]+')).where((x) => x.isNotEmpty).toList(), 'categoryId': cid.isEmpty ? null : cid, 'unit': unit, 'salePrice': s, 'costPrice': parseNum(cost.text), 'vatRate': parseNum(vat.text) ?? 0,
             'minStock': parseNum(min.text) ?? 0, 'scaleCode': orNull(scale), 'quick': quick, 'storeId': store.s('id'), 'initialStock': p == null ? parseNum(stock.text) : null,
-          });
+          }, key: p == null ? key : null);
           toast(p == null ? 'Produkti u shtua.' : 'Produkti u ruajt.');
           if (m.mounted) Navigator.pop(m);
           done();

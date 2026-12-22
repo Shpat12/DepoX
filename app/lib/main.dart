@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/api.dart';
+import 'core/fiscal.dart';
 import 'core/local.dart';
 import 'core/offline.dart';
 import 'core/print.dart';
@@ -29,6 +30,7 @@ Future<void> boot([String? dbPath]) async {
   api = Api(local);
   offline = Offline(local, api);
   printer = PrintService(local);
+  fiscal = Fiscal(local);
   session = Session();
   session.onSignedOut = lock.clear;
   lock.start();
@@ -79,7 +81,7 @@ class _MarketetOSState extends State<MarketetOS> {
               Stage.opening => const Scaffold(body: Center(child: CircularProgressIndicator())),
               Stage.server => const ServerPage(),
               Stage.login => const LoginPage(),
-              Stage.ready => session.me.b('mustChangePassword') ? const Scaffold(body: SafeArea(child: _First())) : const Shell(),
+              Stage.ready => session.me.b('mustChangePassword') ? const Scaffold(body: SafeArea(child: _First())) : Shell(key: ValueKey(session.uid)),
             },
           ),
         ),
@@ -161,11 +163,22 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final u = TextEditingController(), p = TextEditingController();
+  final u = TextEditingController(), p = TextEditingController(), code = TextEditingController();
+  bool second = false;
+  Future<void> enter() async {
+    try {
+      await session.login(u.text.trim(), p.text, code: second ? code.text.trim() : null);
+    } on ApiError catch (e) {
+      if (e.code != 'code_required') rethrow;
+      if (mounted) setState(() => second = true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => _Gate(Gap([
         Text('Kyçuni', style: Theme.of(context).textTheme.headlineSmall),
-        FormBox(cancel: false, submit: 'Kyçu', onSave: () => session.login(u.text.trim(), p.text), children: [Txt('Përdoruesi', u, required: true, auto: true, plain: true), Txt('Fjalëkalimi', p, required: true, secret: true)]),
+        FormBox(cancel: false, submit: 'Kyçu', onSave: enter, children: [Txt('Përdoruesi', u, required: true, auto: true, plain: true), Txt('Fjalëkalimi', p, required: true, secret: true), if (second) Txt('Kodi nga telefoni', code, required: true, auto: true, plain: true, hint: 'Kodi 6-shifror i aplikacionit të kodeve, ose një nga kodet rezervë')]),
+        if (lock.people.isNotEmpty) Btn('Hyr me PIN (${lock.people.map((x) => x.$2).join(', ')})', lock.now, icon: LucideIcons.lock),
         Btn('Kam harruar fjalëkalimin', () => toast('Kërkojini pronarit të marketit t\'ju vendosë fjalëkalim të ri te «Punëtorët».'), kind: K.ghost),
         Row(children: [Expanded(child: Muted('Serveri: ${Uri.parse(api.base).host}')), Btn('Ndërro', session.changeServer, kind: K.ghost, small: true)]),
       ]));

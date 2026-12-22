@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/api.dart' show NetworkError;
 import 'core/dates.dart';
 import 'core/json.dart';
 import 'core/money.dart';
@@ -80,9 +81,20 @@ class Toasts extends StatelessWidget {
 
 /* ── Të dhënat ── */
 class Q extends ChangeNotifier {
+  Q() {
+    api.online.addListener(_back);
+    offline.sent.addListener(_load);
+  }
   dynamic data;
+
+  /// Koha e kopjes së ruajtur, kur të dhënat nuk erdhën nga serveri.
+  DateTime? saved;
+  void _back() {
+    if (api.online.value && (saved != null || error is NetworkError)) _load();
+  }
+
   Object? error;
-  String? _path;
+  String? _path, _got;
   int _seq = 0;
   bool _dead = false;
 
@@ -106,13 +118,17 @@ class Q extends ChangeNotifier {
       return;
     }
     try {
-      final d = await api.call(path);
+      final d = await api.read(path);
       if (n != _seq || _dead) return;
-      data = d;
+      data = d.data;
+      saved = d.at;
+      _got = path;
       error = null;
     } catch (e) {
       if (n != _seq || _dead) return;
       error = e;
+      // Të dhënat e filtrit të mëparshëm nuk duhet të duken si të këtij.
+      if (path != _got) data = null;
     }
     notifyListeners();
   }
@@ -120,6 +136,8 @@ class Q extends ChangeNotifier {
   @override
   void dispose() {
     _dead = true;
+    api.online.removeListener(_back);
+    offline.sent.removeListener(_load);
     super.dispose();
   }
 }
@@ -162,12 +180,20 @@ mixin Busy<W extends StatefulWidget> on State<W> {
 }
 
 class Load extends StatelessWidget {
-  const Load(this.q, this.child, {super.key});
+  const Load(this.q, this.child, {super.key, this.without});
   final Q q;
   final Widget Function() child;
+
+  /// Pamja e shkurtër kur s'ka as lidhje, as kopje të ruajtur.
+  final Widget Function()? without;
   @override
   Widget build(BuildContext context) {
-    if (q.data != null) return child();
+    if (q.data != null) {
+      final at = q.saved;
+      return at == null ? child() : Gap(by: 6, [Muted('Pa internet: të dhënat e ruajtura më ${fmtTime(at.toIso8601String())}'), child()]);
+    }
+    if (q.error is NetworkError && without != null) return without!();
+    if (q.error is NetworkError) return Note('Kjo pjesë nuk është ruajtur në pajisje, prandaj hapet vetëm me internet.', trailing: Btn('Provo përsëri', q.reload, small: true));
     if (q.error != null) return Note('${q.error}', bad: true, trailing: Btn('Provo përsëri', q.reload, small: true));
     return const Padding(padding: EdgeInsets.all(36), child: Center(child: SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 3))));
   }
@@ -740,6 +766,7 @@ class PeriodPicker extends StatelessWidget {
     final presets = <String, Period>{
       'Sot': (from: today(), to: today()), 'Dje': (from: today(-1), to: today(-1)), '7 ditë': (from: today(-6), to: today()),
       'Ky muaj': (from: isoDate(DateTime(n.year, n.month)), to: today()), 'Muaji i kaluar': (from: isoDate(DateTime(n.year, n.month - 1)), to: isoDate(DateTime(n.year, n.month, 0))),
+      'Ky vit': (from: '${n.year}-01-01', to: today()), 'Viti i kaluar': (from: '${n.year - 1}-01-01', to: '${n.year - 1}-12-31'),
     };
     return Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
       Chips(presets.entries.where((e) => e.value == value).map((e) => e.key).firstOrNull, [for (final k in presets.keys) (k, k)], (k) => onChanged(presets[k]!)),

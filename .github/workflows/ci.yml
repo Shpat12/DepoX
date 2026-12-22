@@ -44,11 +44,12 @@ jobs:
         with: { name: server, path: server }
       - run: sudo apt-get update -q && sudo apt-get install -yq ninja-build libgtk-3-dev xvfb
       - run: flutter pub get --enforce-lockfile && flutter analyze && flutter test
-      - run: bash packaging/server.sh ../server/marketetos.jar
+      - run: bash packaging/server.sh ../server/marketetos.jar 8080 && bash packaging/server.sh ../server/marketetos.jar 8081
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/admin_test.dart -d linux --dart-define=SERVER=localhost:8080
+      - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/roles_test.dart -d linux --dart-define=SERVER=localhost:8081
       - if: failure()
-        run: tail -50 server.log
+        run: tail -50 server-*.log
 
   docker:
     runs-on: ubuntu-latest
@@ -66,11 +67,18 @@ jobs:
         run: |
           code=$(docker compose exec -T proxy sha256sum /data/caddy/pki/authorities/local/root.crt | cut -c1-64)
           TLS_SERVER=127.0.0.1 TLS_CODE=$code flutter test test/tls_test.dart
-      - name: Kyçja përmes HTTPS dhe backup-i
+      - name: Kyçja përmes HTTPS, kopja rezervë dhe rikthimi i saj
         run: |
           token=$(curl -skf -H 'Content-Type: application/json' -d '{"username":"pronari","password":"demo1234"}' https://127.0.0.1/api/auth/login | jq -r .token)
           curl -skf -H "Authorization: Bearer $token" https://127.0.0.1/api/dashboard | grep -q revenue
           docker compose exec -T backup sh /backup.sh
+          q() { docker compose exec -T backup psql -tAc 'select count(*), sum(total) from sales'; }
+          before=$(q); docker compose stop app
+          docker compose exec -T backup psql -qc 'update sales set total = 0'
+          docker compose exec -T backup pg_restore -d marketetos --clean --if-exists "/backups/$(ls backups | grep dump | tail -1)"
+          test "$before" = "$(q)" && docker compose start app
+          for i in $(seq 40); do curl -skf https://127.0.0.1/actuator/health && break; sleep 3; done
+          curl -skf -H "Authorization: Bearer $token" https://127.0.0.1/api/dashboard | grep -q revenue
       - if: failure()
         run: docker compose logs
 

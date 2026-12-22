@@ -43,6 +43,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
   Period p = (from: today(-30), to: today());
   String days = '14', loose = '';
   Map<String, String> ed = {};
+  String key = newId();
   late final sup = query(), buys = query(), orders = query(), hints = query();
 
   @override
@@ -130,7 +131,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
   Future<void> receive({J? order}) async {
     final List<J> products;
     try {
-      products = J.list(await api.call('/products?storeId=${store.s('id')}'));
+      products = J.list((await api.read('/products?storeId=${store.s('id')}')).data);
     } catch (e) {
       return fail(e);
     }
@@ -149,11 +150,25 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
             for (final i in items) {
               final q = parseNum(i.q), c = parseNum(i.c);
               if (q == null || q <= 0 || c == null || c < 0) throw Fail('Kontrolloni sasinë dhe çmimin e «${i.p.s('name')}».');
-              rows.add({'productId': i.p.s('id'), 'qty': q, 'unitCost': c, 'expiryDate': i.exp.isEmpty ? null : i.exp, 'salePrice': priced ? parseNum(i.sale) : null});
+              rows.add({'productId': i.p.s('id'), 'qty': q, 'unitCost': c, 'expiryDate': i.exp.isEmpty ? null : i.exp, 'salePrice': priced && parseNum(i.sale) != i.p.nn('salePrice') ? parseNum(i.sale) : null});
             }
-            await api.call('/supply/purchases', body: {'id': id, 'storeId': sid, 'supplierId': supplier, 'orderId': order?.s('id'), 'invoiceNumber': orNull(invoice), 'invoiceDate': date, 'dueDate': due.isEmpty ? null : due, 'note': orNull(note), 'items': rows, 'paidNow': parseNum(paid.text) ?? 0, 'payMethod': method, 'registerId': method == 'till' && now > 0 ? reg.id : null});
-            if (file != null) await api.upload('/supply/purchases/$id/file', file!.name, file!.bytes).catchError((Object e) => toast('Malli u pranua, por fatura nuk u ngarkua: $e', bad: true));
-            toast('Malli u fut në stok.');
+            final pay = parseNum(paid.text) ?? 0, firm = names.where((x) => x.$1 == supplier).firstOrNull?.$2 ?? '';
+            if (pay < 0 || cents(pay) > total) throw const Fail('Pagesa nuk mund të jetë më e madhe se fatura.');
+            final r = await session.act('Pranim malli nga $firm', '/supply/purchases', {'id': id, 'storeId': sid, 'supplierId': supplier, 'orderId': order?.s('id'), 'invoiceNumber': orNull(invoice), 'invoiceDate': date, 'dueDate': due.isEmpty ? null : due, 'note': orNull(note), 'items': rows, 'paidNow': parseNum(paid.text) ?? 0, 'payMethod': method, 'registerId': method == 'till' && now > 0 ? reg.id : null}, key: id, total: euro(total), queued: () {
+              final by = <String, double>{};
+              for (final x in rows) {
+                by['${x['productId']}'] = (by['${x['productId']}'] ?? 0) + (x['qty'] as double);
+              }
+              session.patchStock(sid, by);
+              session.patchField((p) => p == '/supply/suppliers', supplier, 'debt', euro(total - cents(pay)));
+              if (order != null) {
+                local.patchCached(session.uid, (p) => p.startsWith('/supply/orders?') || p == '/supply/orders', (l) => [for (final o in l as List) (o as Map)['id'] == order.s('id') ? {...o, 'status': 'received'} : o]);
+                local.patchCached(session.uid, (p) => p == '/supply/orders/${order.s('id')}', (o) => {...o as Map, 'status': 'received'});
+              }
+            });
+            if (r == null && file != null) toast('Fatura e fotografuar nuk u ruajt. Bashkëngjiteni te pranimi kur të kthehet interneti.', bad: true);
+            if (r != null && file != null) await api.upload('/supply/purchases/$id/file', file!.name, file!.bytes).catchError((Object e) => toast('Malli u pranua, por fatura nuk u ngarkua: $e', bad: true));
+            toast(said(r, 'Malli u fut në stok.'));
             if (m.mounted) Navigator.pop(m);
             reload();
           }, children: [
@@ -227,19 +242,19 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
           })));
 
   void newOrder() {
-    final note = ctl(), items = <_Item>[];
+    final note = ctl(), items = <_Item>[], key = newId();
     var sid = '', prices = <String, double>{};
     modal<void>(context, 'Porosi e re', wide: true, (m) => Live(builder: (_, set) => FormBox(submit: 'Ruaj porosinë', onSave: () async {
           if (items.isEmpty) throw const Fail('Shtoni produkte.');
           if (items.any((i) => (parseNum(i.q) ?? 0) <= 0)) throw const Fail('Kontrolloni sasitë.');
-          await api.call('/supply/orders', body: {'storeId': store.s('id'), 'supplierId': sid, 'note': orNull(note), 'items': [for (final i in items) {'productId': i.p.s('id'), 'qty': parseNum(i.q), 'unitCost': parseNum(i.c) ?? 0}]});
-          toast('Porosia u ruajt.');
+          final r = await session.act('Porosi te ${names.where((x) => x.$1 == sid).firstOrNull?.$2 ?? ''}', '/supply/orders', {'storeId': store.s('id'), 'supplierId': sid, 'note': orNull(note), 'items': [for (final i in items) {'productId': i.p.s('id'), 'qty': parseNum(i.q), 'unitCost': parseNum(i.c) ?? 0}]}, key: key, total: euro(items.fold(0, (a, i) => a + i.total)));
+          toast(said(r, 'Porosia u ruajt.'));
           if (m.mounted) Navigator.pop(m);
           orders.reload();
         }, children: [
           Half(Sel('Distributori', sid, names, (v) {
             set(() => sid = v);
-            api.call('/supply/suppliers/$v').then((r) => prices = {for (final c in J.of(r).l('catalog')) c.s('productId'): c.n('price')}).ignore();
+            api.read('/supply/suppliers/$v').then((r) => prices = {for (final c in J.of(r.data).l('catalog')) c.s('productId'): c.n('price')}).ignore();
           }, required: true)),
           Half(Txt('Shënim', note)),
           Fetch('/products?storeId=${store.s('id')}', (_, q) => ProductSearch(q.list, (x) => set(() {
@@ -266,7 +281,8 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
                       final items = [for (final s in list) if ((parseNum(ed[s.s('productId')]) ?? (ed.containsKey(s.s('productId')) ? 0 : s.n('suggested'))) case final q when q > 0) {'productId': s.s('productId'), 'qty': q, 'unitCost': s.n('unitCost')}];
                       if (to.isEmpty) throw const Fail('Zgjidhni distributorin.');
                       if (items.isEmpty) throw const Fail('Asnjë sasi për porosi.');
-                      await api.call('/supply/orders', body: {'storeId': store.s('id'), 'supplierId': to, 'items': items});
+                      await api.call('/supply/orders', body: {'storeId': store.s('id'), 'supplierId': to, 'items': items}, key: key);
+                      key = newId();
                       toast('Porosia u krijua.');
                       go('orders');
                     }), small: true, kind: K.primary, busy: busy),
@@ -293,10 +309,11 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
   }
 
   void supplierForm(J? s) {
+    final key = newId();
     const fields = [('name', 'Emri', true), ('contact', 'Personi kontaktues', false), ('phone', 'Telefoni', false), ('email', 'Email', false), ('taxNumber', 'Nr. fiskal (NUI)', false), ('address', 'Adresa', true), ('note', 'Shënim', true)];
     final c = {for (final f in fields) f.$1: ctl(s?.s(f.$1))};
     modal<void>(context, s?.s('name') ?? 'Distributor i ri', (m) => FormBox(onSave: () async {
-          await api.call('/supply/suppliers${s == null ? '' : '/${s.s('id')}'}', method: s == null ? 'POST' : 'PUT', body: {for (final e in c.entries) e.key: e.value.text.trim()});
+          await api.call('/supply/suppliers${s == null ? '' : '/${s.s('id')}'}', method: s == null ? 'POST' : 'PUT', body: {for (final e in c.entries) e.key: e.value.text.trim()}, key: s == null ? key : null);
           toast('U ruajt.');
           if (m.mounted) Navigator.pop(m);
           sup.reload();
@@ -316,7 +333,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
               Future<void> paid() async {
                 q.reload();
                 try {
-                  sup.data = await api.call('/supply/suppliers');
+                  sup.data = (await api.read('/supply/suppliers')).data;
                 } catch (e) {
                   fail(e);
                 }
@@ -371,8 +388,16 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     final id = newId(), sum = ctl(numText(p == null ? s.n('debt') : euro(cents(p.n('total')) - cents(p.n('paid'))))), note = ctl(), reg = TillRef();
     var method = 'cash';
     modal<void>(context, p == null ? 'Pagesë për ${s.s('name')}' : 'Paguaj faturën ${_inv(p)}', (m) => Live(builder: (_, set) => FormBox(submit: 'Regjistro pagesën', onSave: () async {
-          await api.call('/supply/payments', body: {'id': id, 'supplierId': s.s('id'), 'purchaseId': p?.s('id'), 'storeId': store.s('id'), 'amount': parseNum(sum.text), 'method': method, 'registerId': method == 'till' ? reg.id : null, 'note': orNull(note)});
-          toast('Pagesa u regjistrua.');
+          final n = parseNum(sum.text) ?? 0, max = p == null ? s.n('debt') : euro(cents(p.n('total')) - cents(p.n('paid')));
+          if (n <= 0 || cents(n) > cents(max)) throw Fail('Shuma duhet të jetë deri në ${money(max)}.');
+          final r = await session.act('Pagesë për ${s.s('name')}', '/supply/payments', {'id': id, 'supplierId': s.s('id'), 'purchaseId': p?.s('id'), 'storeId': store.s('id'), 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null, 'note': orNull(note)}, key: id, total: n, queued: () {
+            session.patchField((u) => u == '/supply/suppliers', s.s('id'), 'debt', -n);
+            local.patchCached(session.uid, (u) => u == '/supply/suppliers/${s.s('id')}', (d) => {
+                  ...d as Map, if (p != null) 'purchases': [for (final x in d['purchases'] as List) (x as Map)['id'] == p.s('id') ? {...x, 'paid': euro(cents(p.n('paid')) + cents(n))} : x],
+                  'payments': [{'paidAt': DateTime.now().toUtc().toIso8601String(), 'method': method, 'note': 'Pret internetin', 'userName': session.me.s('name'), 'amount': n}, ...d['payments'] as List],
+                });
+          });
+          toast(said(r, 'Pagesa u regjistrua.'));
           if (m.mounted) Navigator.pop(m);
           await done();
         }, children: [

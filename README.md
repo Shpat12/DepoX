@@ -1,6 +1,6 @@
 # MarketetOS
 
-Program për markete, minimarkete dhe dyqane: arka (POS), stoku, furnizimi, borxhet, financat dhe punëtorët. Aplikacion i instaluar për Windows, Linux, Android dhe iPhone, me një server të përbashkët. Arka shet edhe pa internet.
+Program për markete, minimarkete dhe dyqane: arka (POS), stoku, furnizimi, borxhet, financat dhe punëtorët. Aplikacion i instaluar për Windows, Linux, Android dhe iPhone, me një server të përbashkët. Puna e ditës vazhdon edhe pa internet.
 
 | Pjesa | Teknologjia |
 |---|---|
@@ -48,9 +48,41 @@ Herën e parë aplikacioni kërkon **adresën e serverit**, të njëjtën që ë
 docker compose exec proxy sha256sum /data/caddy/pki/authorities/local/root.crt
 ```
 
+### Përditësimi
+
+Serveri i ri punon edhe me aplikacionin e vjetër, por aplikacioni i ri kërkon serverin e ri: **përditësoni së pari serverin**. Kodin e ri e vendosni mbi të vjetrin, duke ruajtur `.env` dhe `backups`, pastaj:
+
+```bash
+docker compose up -d --build
+```
+
+Të dhënat mbeten; databaza përditësohet vetë. Dosja duhet të ketë të njëjtin emër si më parë, ose te `.env` të jetë i njëjti `COMPOSE_PROJECT_NAME`, përndryshe Docker nis një databazë të re bosh.
+
 Kur serveri ndërron adresë, prekni «Pa internet» lart ose «Dil», pastaj **Ndërro adresën**. Shitjet e padërguara mbeten në pajisje dhe dërgohen pas kyçjes.
 
-Kyçja e parë dhe zgjedhja e arkës duan lidhje me serverin. Pastaj shitja vazhdon edhe pa të, dhe dërgohet vetë kur kthehet lidhja.
+### Pa internet
+
+Vetëm **kyçja e parë** në një pajisje do lidhje. Menjëherë pas saj aplikacioni i shkarkon vetë produktet, arkat dhe faqet; lëreni të hapur rreth një minutë. Pastaj, pa internet:
+
+- punojnë arka (hapja, shitja, hyrje/dalje parash, mbyllja), kthimi dhe anulimi, pranimi i mallit, korrigjimi i stokut, inventari, shpenzimet dhe pagesat;
+- lexohen faqet siç ishin herën e fundit, me orën e ruajtjes sipër tyre;
+- çdo veprim ruhet në pajisje dhe dërgohet vetë, një herë të vetme, kur kthehet lidhja. Ajo që pret shihet te Cilësimet.
+
+Duan lidhje: produktet e reja dhe çmimet, punëtorët, cilësimet, transferet, raportet për periudha që nuk janë hapur më parë.
+
+### Disa punëtorë në një arkë
+
+Secili kyçet një herë me fjalëkalim dhe vendos PIN-in e vet te Cilësimet. Pastaj me «Kyç ekranin» zgjidhet emri dhe shkruhet PIN-i, edhe pa internet.
+
+### Kuponi fiskal (Kosovë)
+
+Te **Cilësimet → Kuponi fiskal** ka tri gjendje: i fikur, provë dhe i vërtetë. Lidhja është shkruar sipas dokumentimit publik të ATK-së ([shembulli i tyre](https://github.com/fiskalizimi/pos-csharp)), por **nuk është provuar me shërbimin e ATK-së dhe programi nuk është i certifikuar**. Para përdorimit të vërtetë duhen:
+
+1. certifikimi i programit te ATK-ja, prej nga vjen «Application ID»;
+2. numri fiskal i biznesit nga EDI, dhe numri i degës e i arkës;
+3. prova në gjendjen «Provë», me kontrollin e një kontabilisti.
+
+Çelësi me të cilin nënshkruhen kuponët krijohet në pajisjen e arkës dhe nuk del prej saj. Kur ndërrohet kompjuteri i arkës, regjistrohet përsëri.
 
 **Printeri:** te Cilësimet zgjidhni printerin e pajisjes (USB, Bluetooth) ose një printer termik në rrjet me IP (ESC/POS, porta 9100), i cili hap edhe sirtarin e parave.
 
@@ -69,7 +101,7 @@ docker compose stop app
 ```
 
 ```bash
-docker compose exec -T db pg_restore -U marketetos -d marketetos --clean --if-exists < backups/EMRI.dump
+docker compose exec backup pg_restore -d marketetos --clean --if-exists /backups/EMRI.dump
 ```
 
 ```bash
@@ -89,6 +121,7 @@ gpg --symmetric --cipher-algo AES256 backups/EMRI.dump
 - **Lidhja:** vetëm HTTPS. Aplikacioni refuzon çdo adresë pa të, përveç vetë kompjuterit të serverit.
 - **Kyçja:** 8 gabime për llogari nga e njëjta adresë, ose 40 nga një adresë për çdo llogari, e ndalin për 10 minuta. Bllokimi shënohet te «Historia». Fjalëkalimet që gjenden lehtë refuzohen.
 - **Ndarja e marketeve:** e bën vetë databaza (Row Level Security), jo vetëm programi. Serveri lidhet me përdorues pa të drejta administratori.
+- **Dy hapa:** te Cilësimet ndizet kodi nga telefoni (Google Authenticator e të ngjashme). Rekomandohet për Super Admin-in dhe pronarët.
 - **Pajisja:** te Cilësimet ndizet kyçja e ekranit me PIN. Telefon i humbur: ndryshoni fjalëkalimin e llogarisë, sesioni i tij mbyllet menjëherë.
 - **Bibliotekat:** CI kontrollon në çdo ndryshim për dobësi të njohura.
 
@@ -116,7 +149,7 @@ cd backend && mvn test
 cd app && flutter analyze && flutter test
 ```
 
-Prova e plotë hap aplikacionin e vërtetë mbi një server demo të freskët dhe kalon nëpër të gjitha modulet:
+Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të freskët: `full_test` (pronari, të gjitha modulet), `roles_test` (arkëtari, depoisti, pronari me internet që shkëputet) dhe `admin_test` (Super Admin-i):
 
 ```bash
 cd app && flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080

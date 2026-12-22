@@ -16,12 +16,14 @@ import 'package:marketetos/core/print.dart';
 class Fake {
   late HttpServer s;
   final calls = <(String, Map<String, dynamic>)>[];
+  final heads = <(String?, String?, String?)>[];
   (int, Object) Function(String path, Map<String, dynamic> body) reply = (_, _) => (200, {'number': 7});
   Future<void> start() async {
     s = await HttpServer.bind('127.0.0.1', 0);
     s.listen((r) async {
       final body = jsonDecode(await utf8.decodeStream(r).then((t) => t.isEmpty ? '{}' : t)) as Map<String, dynamic>;
       calls.add((r.uri.path, body));
+      heads.add((r.headers.value('Idempotency-Key'), r.headers.value('Happened-At'), r.headers.value('Authorization')));
       final (code, data) = reply(r.uri.path, body);
       r.response
         ..statusCode = code
@@ -97,6 +99,13 @@ void main() {
       q = Offline(db, api);
     });
     tearDown(() => srv.s.close(force: true));
+    void unplug() {
+      api
+        ..base = 'http://127.0.0.1:1'
+        ..online.value = false;
+    }
+
+    void plug() => api.base = 'http://127.0.0.1:${srv.s.port}';
     Future<int?> sell(String id) {
       db.set('cart', '["$id"]');
       return q.sell({'id': id, 'soldAt': '2026-01-01T10:00:00Z'}, businessId: 'b', userName: 'A', total: 1, clearCart: () => db.set('cart', null), restoreCart: () => db.set('cart', '["$id"]'));
@@ -124,8 +133,7 @@ void main() {
       srv.s = await HttpServer.bind('127.0.0.1', port);
       srv.s.listen((r) async {
         srv.calls.add((r.uri.path, jsonDecode(await utf8.decodeStream(r)) as Map<String, dynamic>));
-        r.response.statusCode = r.uri.path.endsWith('open') ? 409 : 200;
-        r.response.write('{"number":1,"code":"conflict","message":"e hapur"}');
+        r.response.write('{"number":1,"id":"s"}');
         await r.response.close();
       });
       await Future.wait([q.sync('b'), q.sync('b')]);
@@ -147,6 +155,98 @@ void main() {
       srv.reply = (_, _) => (200, {'number': 1});
       await q.sync('b', retryFailed: true);
       expect(q.of('b'), isEmpty);
+    });
+
+    Future<Map<String, dynamic>?> act(String kind, String path, {String user = 'u', String? key}) =>
+        q.send(kind, 'Veprim', path, {'x': 1, 'note': 'n'}, businessId: 'b', userId: user, userName: 'Arta', key: key);
+
+    test('veprimet e tjera: çelësi i njëjtë, koha e vërtetë dhe hyrja e atij që i bëri', () async {
+      api
+        ..token = 'A'
+        ..user = 'u';
+      expect(await act('act', '/expenses', key: 'k1'), {'number': 7});
+      expect(srv.heads.single, ('k1', null, 'Bearer A'));
+      api.online.value = false;
+      var shown = false;
+      expect(await q.send('act', 'Shpenzim', '/expenses', {}, businessId: 'b', userId: 'u', userName: 'Arta', key: 'k2', queued: () => shown = true), isNull);
+      expect(shown, true);
+      final at = q.of('b').single.createdAt;
+      // Punonjësi tjetër kyçet: veprimi i Artës dërgohet me hyrjen e saj, ose pret derisa ajo të kyçet.
+      api
+        ..token = 'B'
+        ..user = 'v';
+      await q.sync('b');
+      expect([q.of('b').length, q.waiting('b')], [1, false]);
+      q.tokenOf = (id) => id == 'u' ? 'A' : null;
+      await q.sync('b');
+      expect(srv.heads.last, ('k2', at, 'Bearer A'));
+      expect(q.of('b'), isEmpty);
+      // Hyrja e saj ka skaduar: harrohet, dhe arka e tjetrit nuk bllokohet.
+      api.online.value = false;
+      await act('act', '/expenses');
+      srv.reply = (_, _) => (401, {'code': 'unauthorized', 'message': 'x'});
+      q.expired = (id) => q.tokenOf = (_) => null;
+      await q.sync('b');
+      expect([q.of('b').length, q.waiting('b')], [1, false]);
+    });
+
+    test('hapja, shitja dhe mbyllja pa internet i bashkohen turnit që u hap ndërkohë', () async {
+      unplug();
+      q.addShift(businessId: 'b', userId: 'u', userName: 'A', payload: {'id': 'turni-im', 'registerId': 'r', 'openedAt': '2026-01-01T09:00:00Z'});
+      final cat = {'registers': [{'id': 'r', 'shiftId': null}, {'id': 'r2', 'shiftId': 'z'}]};
+      expect((q.overlay(cat, 'b')['registers'] as List).map((r) => (r as Map)['shiftId']), ['turni-im', 'z']);
+      await q.sell({'id': 'sh', 'shiftId': 'turni-im', 'soldAt': '2026-01-01T10:00:00Z'}, businessId: 'b', userName: 'A', total: 1, clearCart: () {}, restoreCart: () {});
+      await act('close', '/shifts/turni-im/close');
+      expect((q.overlay(cat, 'b')['registers'] as List).map((r) => (r as Map)['shiftId']), [null, 'z']);
+      plug();
+      srv.reply = (p, _) => (200, p.endsWith('open') ? {'id': 'turni-tjeter'} : {'number': 1});
+      await q.sync('b');
+      expect(srv.calls.map((c) => c.$1), ['/api/shifts/open', '/api/sales', '/api/shifts/turni-tjeter/close']);
+      expect(srv.calls.first.$2['join'], true);
+      expect(srv.calls[1].$2['shiftId'], 'turni-tjeter');
+      expect(q.of('b'), isEmpty);
+    });
+
+    test('veprimi i refuzuar hiqet me dorë, shitja jo', () async {
+      api.user = 'u';
+      unplug();
+      await act('act', '/expenses');
+      await sell('1');
+      plug();
+      srv.reply = (_, _) => (400, {'code': 'bad_request', 'message': 'Jo'});
+      await q.sync('b');
+      for (final i in q.of('b')) {
+        q.drop(i);
+      }
+      expect(q.of('b').single.kind, 'sale');
+    });
+
+    test('faqet e lexuara shihen pa internet, veçmas për secilin përdorues', () async {
+      api.user = 'u';
+      srv.reply = (_, _) => (200, [{'id': 'p', 'qty': 5}]);
+      expect((await api.read('/products')).at, isNull);
+      await srv.s.close(force: true);
+      final r = await api.read('/products');
+      expect(r.data, [{'id': 'p', 'qty': 5}]);
+      expect(r.at, isNotNull);
+      db.patchCached('u', (p) => p == '/products', (l) => [{...(l as List).first as Map, 'qty': 3}]);
+      expect((await api.read('/products')).data, [{'id': 'p', 'qty': 3}]);
+      api.user = 'v';
+      await expectLater(api.read('/products'), throwsA(isA<NetworkError>()));
+    });
+
+    test('databaza e versionit të parë merr tabelat e reja pa humbur radhën', () async {
+      final d = await Directory.systemTemp.createTemp('mos'), f = '${d.path}/v1.db';
+      var l = await Local.open(f);
+      l.db.execute('drop table cache; alter table queue drop column user_id; alter table queue drop column title');
+      l.db.execute("insert into queue (id, business_id, user_name, kind, path, payload, created_at) values ('1', 'b', 'A', 'sale', '/sales', '{}', '2026-01-01T10:00:00Z')");
+      l.db.userVersion = 1;
+      l.db.close();
+      l = await Local.open(f);
+      expect(Offline(l, Api(l)).of('b').single.id, '1');
+      l.setCached('u', '/x', '1');
+      l.db.close();
+      await d.delete(recursive: true);
     });
 
     test('sesioni i skaduar e ndal dërgimin pa e shënuar si gabim', () async {

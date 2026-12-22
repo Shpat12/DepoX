@@ -682,6 +682,7 @@ class ApiTest {
             db.exec("update businesses set tax_number = '601234567' where id = :b", "b", UUID.fromString(m.businessId));
             m.owner.put("/fiscal/settings", settings).ok();
             m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "mode", "test", "publicKey", "x")).fails(400);
+            m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99")).ok(); // para fiskalizimit, nuk numërohet si mungesë
             m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "mode", "test", "publicKey", pem)).ok();
 
             var sale = m.sale("1", "1.99", "cash", "1.99");
@@ -711,17 +712,37 @@ class ApiTest {
             assertEquals(1, m.owner.get(list).ok().get("totals").get("sent").asInt());
             assertEquals("77", m.owner.get("/sales/" + sale.get("id")).ok().get("coupons").get(0).get("transactionNo").asString());
 
-            var back = new HashMap<String, Object>(coupon(m, key.getPrivate(), 3, "1.99"));
+            var back = new HashMap<String, Object>(coupon(m, key.getPrivate(), 70101, "1.99"));
             back.put("reference", 1);
             m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "x", "fiscal", back)).ok();
             answer.set(new String[]{"400", "{\"error\":\"invalid reference\"}"});
             sender.send();
             assertTrue(m.owner.get(list + "&status=failed").ok().get("rows").toString().contains("invalid reference"));
-            assertEquals(3, m.owner.get("/fiscal/registers").ok().get(0).get("lastNo").asInt());
+            assertEquals(7, m.owner.get("/fiscal/registers").ok().get(0).get("lastSeq").asInt());
+
+            // Regjistrimi te ATK-ja: konfirmimi i biznesit dhe certifikata.
+            String register = "/fiscal/registers/" + m.register;
+            m.owner.post(register + "/verify", Map.of("pos", 2)).fails(409); // ATK-ja nuk e njeh
+            atk.createContext("/ca/verify/601234567", x -> reply(x, got, "{\"business_name\":\"Prova\",\"verification_code\":\"K1\"}"));
+            atk.createContext("/ca/signcsr", x -> reply(x, got, "{\"signed_certificate\":\"CERT\"}"));
+            got.clear();
+            assertEquals("K1", m.owner.post(register + "/verify", Map.of("pos", 2)).ok().get("verificationCode").asString());
+            assertEquals("F-1", got.take().get("fiscalization_no").asString());
+            var device = Map.of("pos", 2, "mode", "test", "publicKey", pem, "csr", "CSR", "businessName", "Prova", "verificationCode", "K1");
+            assertEquals("CERT", m.owner.put(register, device).ok().get("certificate").asString());
+            assertEquals(601234567, got.take().get("business_id").asInt());
+            m.owner.put(register, Map.of("pos", 2, "mode", "live", "publicKey", pem)).fails(400); // e vërteta kërkon ATK-në
             assertEquals(0, new Market().owner.get(list).ok().get("rows").size());
         } finally {
             atk.stop(0);
         }
+    }
+
+    private void reply(com.sun.net.httpserver.HttpExchange x, java.util.Queue<JsonNode> got, String body) throws java.io.IOException {
+        got.add(json.readTree(x.getRequestBody().readAllBytes()));
+        x.sendResponseHeaders(200, body.getBytes().length);
+        x.getResponseBody().write(body.getBytes());
+        x.close();
     }
 
     private Map<String, Object> coupon(Market m, java.security.PrivateKey key, int no, String total) throws Exception {

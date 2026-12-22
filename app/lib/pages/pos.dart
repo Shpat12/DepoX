@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../core/api.dart';
 import '../core/barcode.dart';
 import '../core/dates.dart';
+import '../core/fiscal.dart';
 import '../core/json.dart';
 import '../core/money.dart';
 import '../core/session.dart';
@@ -47,19 +48,20 @@ class _PosPageState extends State<PosPage> {
   Map<String, J> codes = {}, scales = {};
   List<J> products = [];
   Object? error;
-  List<Line> lines = [for (final x in J.list(local.json('cart'))) Line.of(x)];
-  List<J> held = J.list(local.json('held'));
+  List<Line> lines = [for (final x in J.list(local.json(session.own('cart')))) Line.of(x)];
+  List<J> held = J.list(local.json(session.own('held')));
   String chip = 'quick';
   bool sheet = false, hadQueue = false;
   final search = TextEditingController(), focus = FocusNode();
   late final Timer timer;
   final store = session.store;
   String get storeId => store.s('id');
-  J? get last => local.json('lastReceipt') == null ? null : J.of(local.json('lastReceipt'));
+  J? get last => local.json(session.own('lastReceipt')) == null ? null : J.of(local.json(session.own('lastReceipt')));
 
   @override
   void initState() {
     super.initState();
+    api.online.addListener(_online);
     final saved = local.catalog(storeId);
     if (saved != null) _use(J.of(saved).m);
     load();
@@ -74,11 +76,16 @@ class _PosPageState extends State<PosPage> {
   @override
   void dispose() {
     timer.cancel();
+    api.online.removeListener(_online);
     offline.removeListener(_queue);
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
     search.dispose();
     focus.dispose();
     super.dispose();
+  }
+
+  void _online() {
+    if (api.online.value && cat == null) load();
   }
 
   // Pasi radha dërgohet, turni dhe stoku merren përsëri nga serveri.
@@ -103,13 +110,10 @@ class _PosPageState extends State<PosPage> {
   Future<void> load() async {
     try {
       final c = (await api.call('/pos/catalog?storeId=$storeId') as Map).cast<String, dynamic>();
-      // Derisa hapja e arkës pret të dërgohet, turni mbahet nga kopja lokale.
-      for (final q in offline.of(session.businessId)) {
-        if (q.kind != 'shift' || q.error != null) continue;
-        c['registers'] = [for (final r in J(c).l('registers')) r.s('id') == q.payload['registerId'] && !r.has('shiftId') ? {...r.m, 'shiftId': q.id, 'openedAt': q.createdAt, 'openedBy': q.userName} : r.m];
-      }
+      if (!mounted) return;
       error = null;
-      _patch(c);
+      // Derisa hapja ose mbyllja e arkës pret të dërgohet, turni mbahet nga kopja lokale.
+      _patch(offline.overlay(c, session.businessId));
       _reprice();
     } catch (e) {
       if (!mounted) return;
@@ -127,12 +131,12 @@ class _PosPageState extends State<PosPage> {
   }
 
   void setLines(List<Line> l) {
-    local.setJson('cart', [for (final x in l) x.json()]);
+    local.setJson(session.own('cart'), [for (final x in l) x.json()]);
     if (mounted) setState(() => lines = l);
   }
 
   void setHeld(List<Map<String, dynamic>> h) {
-    local.setJson('held', h);
+    local.setJson(session.own('held'), h);
     setState(() => held = J.list(h));
   }
 
@@ -226,26 +230,32 @@ class _PosPageState extends State<PosPage> {
 
   /* ── Pagesa ── */
   Future<void> finish(List<Map<String, dynamic>> payments, {double? tendered, J? customer}) async {
-    final r = reg!, sold = lines, at = DateTime.now().toUtc().toIso8601String(), sum = euro(total);
+    final r = reg!, sold = lines, moment = DateTime.now(), at = moment.toUtc().toIso8601String(), sum = euro(total);
+    final group = {for (final p in products) p.s('id'): p.sn('category')};
+    final items = [for (final l in sold) {'name': l.name, 'qty': l.qty, 'unit': l.unit, 'unitPrice': l.price, 'discount': euro(l.disc), 'total': euro(l.net), 'vatRate': l.vat, 'category': group[l.id]}];
+    // Kuponi fiskal nënshkruhet këtu, në arkë, edhe pa internet; serveri ia dërgon ATK-së.
+    final coupon = total > 0 && fiscalState(r) == FiscalState.ready
+        ? fiscal.issue(r.s('id'), kSale, items: J.list(items), payments: J.list(payments), operator: session.me.s('name'), registered: session.business.b('vatRegistered'), at: moment)
+        : null;
     int? number;
     try {
       number = await offline.sell(
         {
           'id': newId(), 'registerId': r.s('id'), 'shiftId': r.s('shiftId'), 'customerId': customer?.s('id'), 'soldBy': session.me.s('id'), 'soldAt': at,
-          'items': [for (final l in sold) {'productId': l.id, 'qty': l.qty, 'unitPrice': l.price, 'discount': euro(l.disc)}], 'payments': payments, 'tendered': tendered,
+          'items': [for (final l in sold) {'productId': l.id, 'qty': l.qty, 'unitPrice': l.price, 'discount': euro(l.disc)}], 'payments': payments, 'tendered': tendered, 'fiscal': coupon,
         },
-        businessId: session.businessId, userName: session.me.s('name'), total: sum,
-        clearCart: () => local.set('cart', null), restoreCart: () => local.setJson('cart', [for (final x in sold) x.json()]),
+        businessId: session.businessId, userId: session.uid, userName: session.me.s('name'), total: sum,
+        clearCart: () => local.set(session.own('cart'), null), restoreCart: () => local.setJson(session.own('cart'), [for (final x in sold) x.json()]),
       );
     } on ApiError catch (e) {
       if (e.code == 'price_changed') unawaited(load());
       rethrow;
     }
     final receipt = <String, dynamic>{
-      'number': number, 'soldAt': at, 'cashier': session.me.s('name'), 'customer': customer?.s('name'), 'discount': euro(sold.fold(0, (a, l) => a + l.disc)), 'total': sum, 'tendered': tendered, 'payments': payments,
-      'items': [for (final l in sold) {'name': l.name, 'qty': l.qty, 'unit': l.unit, 'unitPrice': l.price, 'discount': euro(l.disc), 'total': euro(l.net), 'vatRate': l.vat}],
+      'number': number, 'soldAt': at, 'cashier': session.me.s('name'), 'customer': customer?.s('name'), 'discount': euro(sold.fold(0, (a, l) => a + l.disc)), 'total': sum, 'tendered': tendered, 'payments': payments, 'items': items,
+      if (coupon != null) 'fiscal': {for (final k in ['no', 'verificationNo', 'qr', 'mode']) k: coupon[k]},
     };
-    local.setJson('lastReceipt', receipt);
+    local.setJson(session.own('lastReceipt'), receipt);
     final used = <String, double>{};
     for (final l in sold) {
       used[l.id] = (used[l.id] ?? 0) + l.qty;
@@ -295,22 +305,35 @@ class _PosPageState extends State<PosPage> {
   void remove(Line l) => setLines([for (final x in lines) if (!identical(x, l)) x]);
 
   Future<void> close() async {
-    final closed = await closeShift(context, reg!.s('shiftId'), before: () async {
+    final r = reg!;
+    final closed = await closeShift(context, r.s('shiftId'), before: () async {
       await offline.sync(session.businessId, retryFailed: true);
-      if (offline.of(session.businessId).isNotEmpty) throw const Fail('Ka shitje të padërguara. Lidhuni me internet para mbylljes së arkës.');
+      // Shitja e refuzuar duhet të zgjidhet para numërimit, përndryshe do të dukej si diferencë në arkë.
+      if (offline.of(session.businessId).any((i) => i.till && i.error != null)) throw const Fail('Ka shitje që serveri nuk i pranoi. Shihni «Veprime të padërguara» te Cilësimet.');
     });
-    if (closed) await load();
+    if (!closed || !mounted) return;
+    if (J.of(cat).l('registers').any((x) => x.s('id') == r.s('id') && x.has('shiftId')) && offline.waiting(session.businessId)) {
+      _patch(offline.overlay(cat!, session.businessId));
+      session.tillChanged(r, storeId, store.s('name'), open: false);
+    }
+    await load();
   }
+
+  FiscalState fiscalState(J r) => fiscal.state(session.business, r.s('id'), serverKey: r.sn('fiscalKey'));
 
   Future<void> openShift(double amount) async {
     final id = reg!.s('id');
     final body = {'id': newId(), 'registerId': id, 'openingFloat': amount, 'openedAt': DateTime.now().toUtc().toIso8601String()};
     try {
+      // Mbyllja e mëparshme mund të jetë ende në radhë: hapja shkon pas saj.
+      if (offline.waiting(session.businessId)) await offline.sync(session.businessId);
+      if (offline.waiting(session.businessId)) throw const NetworkError();
       await api.call('/shifts/open', body: body);
       await load();
     } on NetworkError {
-      offline.addShift(businessId: session.businessId, userName: session.me.s('name'), payload: body);
-      _patch({...cat!, 'registers': [for (final r in J(cat!).l('registers')) r.s('id') == id ? {...r.m, 'shiftId': body['id'], 'openedAt': body['openedAt'], 'openedBy': session.me.s('name')} : r.m]});
+      offline.addShift(businessId: session.businessId, userId: session.uid, userName: session.me.s('name'), payload: body);
+      _patch(offline.overlay({...cat!, 'registers': [for (final r in J(cat!).l('registers')) r.s('id') == id ? {...r.m, 'shiftId': null} : r.m]}, session.businessId));
+      session.tillChanged(reg!, storeId, store.s('name'), open: true);
       toast('Arka u hap pa internet.');
     } on ApiError catch (e) {
       if (e.status == 409) await load();
@@ -326,7 +349,7 @@ class _PosPageState extends State<PosPage> {
     if (session.stores.length > 1 && session.storeId.isEmpty) {
       return _box([const Head2('Në cilën pikë po punoni?'), for (final s in session.stores) Btn(s.s('name'), () => session.setStore(s.s('id')))]);
     }
-    if (cat == null) return error == null ? const Center(child: CircularProgressIndicator()) : Padding(padding: const EdgeInsets.all(16), child: Align(alignment: Alignment.topCenter, child: Note('$error Katalogu nuk është ruajtur ende në këtë pajisje.', bad: true, trailing: Btn('Provo përsëri', load, small: true))));
+    if (cat == null) return error == null ? const Center(child: CircularProgressIndicator()) : Padding(padding: const EdgeInsets.all(16), child: Align(alignment: Alignment.topCenter, child: Note(error is NetworkError ? 'Produktet e kësaj pike nuk janë shkarkuar ende. Shkarkohen vetë sapo të ketë internet, pastaj arka hapet edhe pa të.' : '$error', bad: true, trailing: Btn('Provo përsëri', load, small: true))));
     final r = reg, rs = J(cat!).l('registers');
     if (r == null) {
       return _box([
@@ -426,7 +449,7 @@ class _PosPageState extends State<PosPage> {
       ]));
 
   Widget _cart(J r, bool phone) {
-    final p = context.p, any = lines.isNotEmpty;
+    final p = context.p, any = lines.isNotEmpty, tax = fiscalState(r);
     return Container(
       decoration: BoxDecoration(color: p.surface, border: Border(left: BorderSide(color: p.line))),
       child: Material(
@@ -450,6 +473,7 @@ class _PosPageState extends State<PosPage> {
               if (phone) IcoBtn(LucideIcons.x, 'Mbyll shportën', () => setState(() => sheet = false)),
             ]),
           ),
+          if (tax == FiscalState.missing) const Note('Kjo pajisje nuk është regjistruar për kupon fiskal: shitjet dalin pa të. Regjistrojeni te Cilësimet.', bad: true),
           Expanded(
             child: !any
                 ? Center(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(children: [
@@ -537,11 +561,11 @@ class _PosPageState extends State<PosPage> {
   }
 
   void moveCash() {
-    final sum = TextEditingController(), note = TextEditingController();
+    final sum = TextEditingController(), note = TextEditingController(), id = newId();
     var type = 'out';
     modal<void>(context, 'Hyrje ose dalje parash', (m) => FormBox(onSave: () async {
-          await api.call('/shifts/${reg!.s('shiftId')}/cash', body: {'type': type, 'amount': parseNum(sum.text), 'note': note.text.trim()});
-          toast('U regjistrua.');
+          final r = await session.act(type == 'in' ? 'Hyrje parash' : 'Dalje parash', '/shifts/${reg!.s('shiftId')}/cash', {'type': type, 'amount': parseNum(sum.text), 'note': note.text.trim()}, kind: 'cash', key: id, total: parseNum(sum.text));
+          toast(said(r, 'U regjistrua.'));
           if (m.mounted) Navigator.pop(m);
         }, children: [
           Half(Sel('Lloji', type, const [('out', 'Dalje (tërheqje)'), ('in', 'Hyrje (depozitë)')], (v) => type = v)),

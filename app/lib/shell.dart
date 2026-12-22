@@ -64,8 +64,8 @@ Future<void> _leave(BuildContext context) async {
 }
 
 /// Serveri nuk përgjigjet: ose mungon interneti, ose serveri ka marrë adresë tjetër.
-Future<void> _move(BuildContext context) => ask(context, 'Serveri nuk përgjigjet', submit: 'Ndërro adresën', onOk: (_) async => session.moveServer(),
-    text: 'Adresa tani: ${Uri.parse(api.base).host}\n\nNëse mungon vetëm interneti, mbylleni këtë dritare dhe vazhdoni të shisni: shitjet dërgohen vetë kur të kthehet.\n\nNëse serveri ka adresë të re, ndërrojeni këtu. Do të duhet të kyçeni përsëri. Shitjet e padërguara mbeten në pajisje.');
+Future<void> _move(BuildContext context) => modal<void>(context, 'Serveri nuk përgjigjet', (_) => FormBox(submit: 'Ndërro adresën', onSave: () async => session.moveServer(), extra: Btn('Dil nga llogaria', session.leaveHere), children: [Text(
+    'Adresa tani: ${Uri.parse(api.base).host}\n\nNëse mungon vetëm interneti, mbylleni këtë dritare dhe vazhdoni të shisni: shitjet dërgohen vetë kur të kthehet.\n\nNëse serveri ka adresë të re, ndërrojeni këtu. Do të duhet të kyçeni përsëri. Shitjet e padërguara mbeten në pajisje.\n\nMund të dilni edhe tani, por kyçja me fjalëkalim kërkon internet.')]));
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -77,7 +77,8 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
-    page.value = 'home';
+    // Pas ndërrimit me PIN, arkëtari vazhdon drejt e te arka.
+    page.value = session.switched && session.can('pos.sell') ? 'pos' : 'home';
     page.addListener(_check);
     timer = Timer.periodic(const Duration(minutes: 3), (_) => _check());
     _check();
@@ -110,7 +111,7 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     if (session.superAdmin) {
       return Scaffold(body: SafeArea(child: Column(children: [
-        Container(color: const Color(0xff0d4f40), padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [const Logo(size: 22), const Spacer(), Text(session.me.s('name'), style: const TextStyle(color: Colors.white)), IconButton(tooltip: 'Dil', color: Colors.white, icon: const Icon(LucideIcons.logOut, size: 20), onPressed: () => _leave(context))])),
+        Container(color: const Color(0xff0d4f40), padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [const Logo(size: 22), const Spacer(), Text(session.me.s('name'), style: const TextStyle(color: Colors.white)), IconButton(tooltip: 'Siguria', color: Colors.white, icon: const Icon(LucideIcons.shieldCheck, size: 20), onPressed: () => modal<void>(context, 'Siguria', (_) => const Gap([TwoStepPanel(), PasswordPanel()]))), IconButton(tooltip: 'Dil', color: Colors.white, icon: const Icon(LucideIcons.logOut, size: 20), onPressed: () => _leave(context))])),
         const Expanded(child: AdminPage()),
       ])));
     }
@@ -132,12 +133,15 @@ class _ShellState extends State<Shell> {
           else
             Expanded(child: Text(stores.firstOrNull?.s('name') ?? '', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
           if (!api.online.value) Tooltip(message: 'Ndërro adresën e serverit', child: InkWell(borderRadius: BorderRadius.circular(20), onTap: () => _move(context), child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Pill('Pa internet', Tone.warn)))),
-          if (pending.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => offline.sync(session.businessId, retryFailed: true), child: Pill('${pending.length} pa dërguar', failed ? Tone.bad : Tone.warn))),
+          if (pending.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => offline.sync(session.businessId, retryFailed: true).then((_) {
+                if (offline.of(session.businessId).any((i) => i.error != null)) page.value = 'settings';
+              }), child: Pill('${pending.length} pa dërguar', failed ? Tone.bad : Tone.warn))),
           if (!phone) Padding(padding: const EdgeInsets.only(left: 12), child: Muted(session.me.s('name'), small: false)),
           if (lock.on) IcoBtn(LucideIcons.lock, 'Kyç ekranin', lock.now),
           IcoBtn(LucideIcons.logOut, 'Dil', () => _leave(context)),
         ]),
       ),
+      if (session.oldServer) const Note('Serveri është më i vjetër se aplikacioni. Përditësojeni serverin, përndryshe disa pjesë nuk punojnë.', bad: true),
       if (session.me.b('subscriptionExpired')) const Note('Abonimi ka skaduar. Të dhënat i shihni, por nuk mund të regjistroni shitje. Kontaktoni administratorin.', bad: true),
       Expanded(child: stores.isEmpty ? const Empty('Nuk keni qasje në asnjë pikë shitjeje. Kontaktoni pronarin.') : KeyedSubtree(key: ValueKey('${at.id}:${session.storeId}'), child: at.page())),
     ]);

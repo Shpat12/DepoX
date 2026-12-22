@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -18,23 +19,26 @@ const kMethods = {'cash': 'Cash', 'card': 'Kartelë', 'credit': 'Borxh', 'till':
 
 /// Një rresht kuponi; i njëjti dokument shkon te PDF dhe te printeri termik.
 class PLine {
-  const PLine(this.left, [this.right = '', this.big = false]) : center = false, rule = false, bold = big;
-  const PLine.center(this.left, {this.big = false}) : right = '', center = true, rule = false, bold = big;
-  const PLine.rule() : left = '', right = '', big = false, center = false, rule = true, bold = false;
+  const PLine(this.left, [this.right = '', this.big = false]) : qr = false, center = false, rule = false, bold = big;
+  const PLine.center(this.left, {this.big = false}) : qr = false, right = '', center = true, rule = false, bold = big;
+  const PLine.qr(this.left) : qr = true, right = '', big = false, center = true, rule = false, bold = false;
+  const PLine.rule() : qr = false, left = '', right = '', big = false, center = false, rule = true, bold = false;
   final String left, right;
-  final bool big, center, rule, bold;
+  final bool big, center, rule, bold, qr;
 }
 
 List<PLine> receiptLines(J r, J b, J? store) {
-  final vat = <double, double>{};
+  // Si në server: mblidhen rreshtat e së njëjtës normë, pastaj rrumbullakohet një herë.
+  final vat = <double, int>{};
   if (b.b('vatRegistered')) {
     for (final i in r.l('items')) {
       final v = i.n('vatRate');
-      vat[v] = (vat[v] ?? 0) + i.n('total') * v / (100 + v);
+      vat[v] = (vat[v] ?? 0) + cents(i.n('total'));
     }
   }
   final cash = r.l('payments').where((p) => p.s('method') == 'cash').fold(0.0, (a, p) => a + p.n('amount'));
   final change = r.has('tendered') ? r.n('tendered') - cash : 0.0;
+  final fiscal = r.has('fiscal') ? r.j('fiscal') : r.l('coupons').where((c) => c.i('type') == 1).firstOrNull;
   String? pick(String k) => store?.sn(k) ?? b.sn(k);
   return [
     PLine.center(b.s('name'), big: true),
@@ -55,12 +59,19 @@ List<PLine> receiptLines(J r, J b, J? store) {
     const PLine.rule(),
     PLine('TOTALI', money(r.n('total')), true),
     for (final e in vat.entries)
-      if (e.key > 0) PLine('Prej tyre TVSH ${qty(e.key)}%', money(e.value)),
+      if (e.key > 0) PLine('Prej tyre TVSH ${qty(e.key)}%', money(euro(vatIn(e.value, e.key)))),
     for (final p in r.l('payments')) PLine(kMethods[p.s('method')] ?? '', money(p.n('amount'))),
     if (change > 0.004) ...[PLine('Dhënë', money(r.n('tendered'))), PLine('Kusuri', money(change))],
     const PLine.rule(),
+    if (fiscal != null) ...[
+      PLine.center(fiscal.s('mode') == 'live' ? 'KUPON FISKAL' : 'PROVË E KUPONIT FISKAL'),
+      PLine('Nr. i kuponit', '${fiscal.i('no')}'),
+      PLine('Nr. i verifikimit', fiscal.s('verificationNo')),
+      PLine.qr(fiscal.s('qr')),
+      const PLine.rule(),
+    ],
     if (b.sn('receiptFooter') case final f?) PLine.center(f),
-    const PLine.center('Ky dokument nuk është kupon fiskal'),
+    if (fiscal?.s('mode') != 'live') const PLine.center('Ky dokument nuk është kupon fiskal'),
   ];
 }
 
@@ -80,6 +91,18 @@ Uint8List escPos(List<PLine> lines, {int cols = 48, bool drawer = false}) {
   for (final l in lines) {
     if (l.rule) {
       o.add([...cp858('-' * cols), 10]);
+      continue;
+    }
+    if (l.qr) {
+      final data = ascii.encode(l.left), n = data.length + 3;
+      o.add([
+        0x1B, 0x61, 1, // në mes
+        0x1D, 0x28, 0x6B, 4, 0, 0x31, 0x41, 50, 0, // modeli 2
+        0x1D, 0x28, 0x6B, 3, 0, 0x31, 0x43, cols < 40 ? 4 : 5, // madhësia e pikës
+        0x1D, 0x28, 0x6B, 3, 0, 0x31, 0x45, 48, // korrigjimi L
+        0x1D, 0x28, 0x6B, n & 255, n >> 8, 0x31, 0x50, 48, ...data, //
+        0x1D, 0x28, 0x6B, 3, 0, 0x31, 0x51, 48, 10,
+      ]);
       continue;
     }
     final width = l.big ? cols ~/ 2 : cols;
@@ -120,7 +143,9 @@ class PrintService {
       pageFormat: PdfPageFormat(w, double.infinity, marginLeft: 4 * PdfPageFormat.mm, marginRight: 4 * PdfPageFormat.mm, marginTop: 3 * PdfPageFormat.mm, marginBottom: 6 * PdfPageFormat.mm),
       build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, mainAxisSize: pw.MainAxisSize.min, children: [
         for (final l in lines)
-          if (l.rule)
+          if (l.qr)
+            pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 6), child: pw.Center(child: pw.BarcodeWidget(barcode: Barcode.qrCode(), data: l.left, width: (narrow ? 38 : 46) * PdfPageFormat.mm, height: (narrow ? 38 : 46) * PdfPageFormat.mm, drawText: false)))
+          else if (l.rule)
             pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 4), child: pw.Divider(height: 1, thickness: .6, borderStyle: pw.BorderStyle.dashed))
           else
             pw.Padding(

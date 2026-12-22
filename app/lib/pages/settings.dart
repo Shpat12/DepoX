@@ -1,3 +1,4 @@
+import 'package:barcode/barcode.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -12,6 +13,7 @@ import '../core/session.dart';
 import '../lock.dart';
 import '../main.dart';
 import '../ui.dart';
+import 'fiscal.dart';
 
 final themeMode = ValueNotifier(ThemeMode.system);
 
@@ -19,7 +21,7 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
   @override
   Widget build(BuildContext context) => PageBody(title: 'Cilësimet', children: [
-        Cols(min: 380, [const _Device(), const _Lock(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places()], const PasswordPanel()]),
+        Cols(min: 380, [const _Device(), const _Lock(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places(), FiscalPanel()], const TwoStepPanel(), const PasswordPanel()]),
       ]);
 }
 
@@ -45,7 +47,12 @@ class _DeviceState extends State<_Device> with Busy {
             toast('Arka zgjidhet përsëri kur ta hapni faqen «Arka».');
           }),
           Head2('Veprime të padërguara: ${q.length}'),
-          for (final i in q) two('${i.kind == 'shift' ? 'Hapje arke' : money(i.total)}, ${fmtTime(i.createdAt)}, ${i.userName}', i.error),
+          for (final i in q)
+            Row(children: [
+              Expanded(child: two([i.kind == 'sale' ? 'Shitje' : i.title, if (i.total != null) money(i.total), fmtTime(i.createdAt), i.userName].join(', '), i.error)),
+              if (i.error != null && i.kind != 'sale')
+                Btn('Hiq', () => ask(context, 'Hiq veprimin e refuzuar', submit: 'Hiq', text: '${i.title}, ${fmtTime(i.createdAt)}.\n\nServeri nuk e pranoi: ${i.error}\n\nPas heqjes ky veprim nuk regjistrohet askund.', onOk: (_) async => offline.drop(i)), small: true, kind: K.danger),
+            ]),
           if (q.isNotEmpty) Btn('Dërgo tani', () => run(() async {
                 await offline.sync(session.businessId, retryFailed: true);
                 final left = offline.of(session.businessId).length;
@@ -66,9 +73,9 @@ class _LockState extends State<_Lock> {
   final pin = ctl();
   String minutes = '${lock.minutes}';
   @override
-  Widget build(BuildContext context) => Panel(title: 'Kyçja e ekranit', child: Gap([
-        Text(lock.on ? 'E ndezur: ekrani kyçet pas ${lock.minutes} minutash pa punë dhe hapet me PIN-in tuaj, edhe pa internet.' : 'Kur largoheni nga pajisja, ekrani kyçet vetë dhe hapet me PIN. Kështu askush nuk e përdor llogarinë tuaj.'),
-        FormBox(cancel: false, submit: lock.on ? 'Ndrysho PIN-in' : 'Ndiz kyçjen', extra: lock.on ? Btn('Fike', () => setState(lock.clear)) : null, onSave: () async {
+  Widget build(BuildContext context) => Panel(title: 'PIN-i im në këtë pajisje', child: Gap([
+        Text(lock.on ? 'E ndezur: ekrani kyçet pas ${lock.minutes} minutash pa punë dhe hapet me PIN-in tuaj, edhe pa internet. Kur edhe arkëtarët e tjerë e vendosin PIN-in e tyre në këtë pajisje, ndërroheni nga ekrani i kyçur pa shkruar fjalëkalimin.' : 'Kur largoheni nga pajisja, ekrani kyçet vetë dhe hapet me PIN. Kështu askush nuk e përdor llogarinë tuaj, dhe arkëtarët ndërrohen shpejt në të njëjtën arkë.'),
+        FormBox(cancel: false, submit: lock.on ? 'Ndrysho PIN-in' : 'Ndiz kyçjen', extra: lock.on ? Btn('Fike', () => setState(() => lock.clear())) : null, onSave: () async {
           lock.set(pin.text, int.parse(minutes));
           pin.clear();
           setState(() {});
@@ -209,4 +216,77 @@ class _PasswordPanelState extends State<PasswordPanel> {
         toast('Fjalëkalimi u ndryshua.');
         if (widget.first) await session.refresh();
       }, children: [Txt('Fjalëkalimi aktual', current, required: true, secret: true), Txt('Fjalëkalimi i ri', next, required: true, secret: true, min: 8), Txt('Përsërite', again, required: true, secret: true, min: 8)]));
+}
+
+/// Kyçja me dy hapa: pas fjalëkalimit kërkohet edhe një kod nga telefoni.
+class TwoStepPanel extends StatefulWidget {
+  const TwoStepPanel({super.key});
+  @override
+  State<TwoStepPanel> createState() => _TwoStepPanelState();
+}
+
+class _TwoStepPanelState extends State<TwoStepPanel> {
+  final pass = ctl(), code = ctl();
+  J? start;
+  List<String> spare = [];
+  void clean() {
+    pass.clear();
+    code.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = session.me.b('twoStep'), s = start;
+    return Panel(title: 'Kyçja me dy hapa', child: Gap([
+      if (spare.isNotEmpty) ...[
+        const Text('U ndez. Shkruajini këto kode në letër: secili vlen një herë, nëse humbni telefonin. Nuk shfaqen më.'),
+        SelectableText(spare.join('\n'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.5)),
+        Btn('I ruajta kodet', () => setState(() => spare = []), kind: K.primary),
+      ] else if (on) ...[
+        const Text('E ndezur: në çdo kyçje me fjalëkalim kërkohet edhe kodi nga telefoni.'),
+        FormBox(cancel: false, submit: 'Fike', onSave: () async {
+          await api.call('/auth/two-step/off', body: {'password': pass.text, 'code': code.text.trim()});
+          await session.refresh();
+          clean();
+          setState(() {});
+          toast('Kyçja me dy hapa u fik.');
+        }, children: [Half(Txt('Fjalëkalimi im', pass, required: true, secret: true)), Half(Txt('Kodi', code, required: true, plain: true))]),
+      ] else if (s == null) ...[
+        const Text('Edhe nëse dikush e mëson fjalëkalimin tuaj, nuk hyn dot pa telefonin tuaj. Ju duhet një aplikacion kodesh, p.sh. Google Authenticator ose Microsoft Authenticator.'),
+        FormBox(cancel: false, submit: 'Vazhdo', onSave: () async {
+          final r = J.of(await api.call('/auth/two-step/start', body: {'password': pass.text}));
+          clean();
+          setState(() => start = r);
+        }, children: [Txt('Fjalëkalimi im', pass, required: true, secret: true)]),
+      ] else ...[
+        const Text('1. Hapni aplikacionin e kodeve në telefon dhe skanoni këtë kod.'),
+        Center(child: Container(color: Colors.white, padding: const EdgeInsets.all(12), child: SizedBox.square(dimension: 190, child: CustomPaint(painter: QrPainter(s.s('uri')))))),
+        SelectableText('Ose shkruajeni me dorë: ${s.s('secret')}'),
+        FormBox(cancel: false, submit: 'Ndize', extra: Btn('Anulo', () => setState(() => start = null)), onSave: () async {
+          final r = J.of(await api.call('/auth/two-step/confirm', body: {'code': code.text.trim()}));
+          await session.refresh();
+          clean();
+          setState(() {
+            start = null;
+            spare = r.ss('codes');
+          });
+        }, children: [Txt('2. Kodi 6-shifror që shfaqet', code, required: true, auto: true, plain: true, keyboard: TextInputType.number)]),
+      ],
+    ]));
+  }
+}
+
+class QrPainter extends CustomPainter {
+  const QrPainter(this.text);
+  final String text;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint()..color = Colors.black;
+    for (final b in Barcode.qrCode().make(text, width: size.width, height: size.height)) {
+      if (b is BarcodeBar && b.black) canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width + .3, b.height + .3), ink);
+    }
+  }
+
+  @override
+  bool shouldRepaint(QrPainter old) => old.text != text;
 }

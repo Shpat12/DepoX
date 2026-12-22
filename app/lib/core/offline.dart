@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import 'api.dart';
 import 'local.dart';
@@ -11,7 +12,9 @@ class QueueItem {
       : seq = r['seq'] as int,
         id = r['id'] as String,
         businessId = r['business_id'] as String,
+        userId = r['user_id'] as String,
         userName = r['user_name'] as String,
+        title = r['title'] as String,
         kind = r['kind'] as String,
         path = r['path'] as String,
         payload = jsonDecode(r['payload'] as String) as Map<String, dynamic>,
@@ -19,13 +22,16 @@ class QueueItem {
         createdAt = r['created_at'] as String,
         error = r['error'] as String?;
   final int seq;
-  final String id, businessId, userName, kind, path, createdAt;
+  final String id, businessId, userId, userName, title, kind, path, createdAt;
   final Map<String, dynamic> payload;
   final double? total;
   final String? error;
+
+  /// Puna e arkës dërgohet nga kushdo që kyçet; veprimet e tjera vetëm nga ai që i bëri.
+  bool get till => const {'sale', 'shift', 'close', 'cash'}.contains(kind);
 }
 
-/// Puna pa internet: veprimet e arkës futen në radhë (SQLite) dhe dërgohen kur kthehet lidhja.
+/// Puna pa internet: veprimet futen në radhë (SQLite) dhe dërgohen kur kthehet lidhja.
 /// Çdo veprim ka id të krijuar në pajisje, prandaj ridërgimi nuk e regjistron dy herë.
 class Offline extends ChangeNotifier {
   Offline(this.local, this.api) {
@@ -33,9 +39,19 @@ class Offline extends ChangeNotifier {
   }
   final Local local;
   final Api api;
+
+  /// Hyrja e ruajtur e një përdoruesi tjetër në këtë pajisje; null kur ai ka dalë.
+  String? Function(String userId) tokenOf = (_) => null;
+
+  /// Hyrja e ruajtur e një përdoruesi tjetër nuk vlen më.
+  void Function(String userId) expired = (_) {};
+
+  /// Rritet kur radha u dërgua: faqet e hapura i marrin përsëri të dhënat.
+  final sent = ValueNotifier(0);
   List<QueueItem> _items = [];
   List<QueueItem> of(String businessId) => [for (final i in _items) if (i.businessId == businessId) i];
-  bool waiting(String businessId) => of(businessId).any((i) => i.error == null);
+  bool _can(QueueItem i) => i.till || i.userId.isEmpty || i.userId == api.user || tokenOf(i.userId) != null;
+  bool waiting(String businessId) => of(businessId).any((i) => i.error == null && _can(i));
 
   void _refresh() {
     // Shitja që po dërgohet tani nuk quhet «e padërguar».
@@ -43,14 +59,61 @@ class Offline extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _insert({required String id, required String businessId, required String userName, required String kind, required String path, required Map<String, dynamic> payload, double? total, required String createdAt, bool sending = false}) =>
-      local.db.execute('insert into queue (id, business_id, user_name, kind, path, payload, total, created_at, sending) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [id, businessId, userName, kind, path, jsonEncode(payload), total, createdAt, sending ? 1 : 0]);
+  void _insert({required String id, required String businessId, String userId = '', required String userName, required String kind, String title = '', required String path, required Map<String, dynamic> payload, double? total, required String createdAt, bool sending = false}) =>
+      local.db.execute('insert into queue (id, business_id, user_id, user_name, kind, title, path, payload, total, created_at, sending) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [id, businessId, userId, userName, kind, title, path, jsonEncode(payload), total, createdAt, sending ? 1 : 0]);
 
-  void addShift({required String businessId, required String userName, required Map<String, dynamic> payload}) {
-    _insert(id: payload['id'] as String, businessId: businessId, userName: userName, kind: 'shift', path: '/shifts/open', payload: payload, createdAt: payload['openedAt'] as String);
+  void addShift({required String businessId, String userId = '', required String userName, required Map<String, dynamic> payload}) {
+    _insert(id: payload['id'] as String, businessId: businessId, userId: userId, userName: userName, kind: 'shift', title: 'Hapje arke', path: '/shifts/open', payload: {...payload, 'join': true}, createdAt: payload['openedAt'] as String);
     _refresh();
   }
+
+  /// Një veprim që mund të bëhet edhe pa internet. Kthen përgjigjen e serverit, ose null kur mbeti në radhë.
+  /// [queued] ndryshon kopjet lokale, që veprimi të shihet menjëherë në pajisje.
+  Future<Map<String, dynamic>?> send(String kind, String title, String path, Map<String, dynamic> body, {required String businessId, required String userId, required String userName, String? key, double? total, void Function()? queued}) async {
+    if (waiting(businessId)) await sync(businessId);
+    path = _live(path);
+    final id = key ?? const Uuid().v4();
+    if (api.online.value && !waiting(businessId)) {
+      try {
+        return (await api.call(path, body: body, key: id) as Map?)?.cast<String, dynamic>() ?? {};
+      } on NetworkError {
+        // Ndoshta mbërriti, ndoshta jo: hyn në radhë me të njëjtin çelës, prandaj nuk kryhet dy herë.
+      }
+    }
+    local.tx(() {
+      _insert(id: id, businessId: businessId, userId: userId, userName: userName, kind: kind, title: title, path: path, payload: body, total: total, createdAt: DateTime.now().toUtc().toIso8601String());
+      queued?.call();
+    });
+    _refresh();
+    return null;
+  }
+
+  /// Heq një veprim që serveri e refuzoi. Shitjet nuk hiqen: paratë dhe malli kanë lëvizur vërtet.
+  void drop(QueueItem i) {
+    if (i.error == null || i.kind == 'sale') return;
+    _delete(i.id);
+    _refresh();
+  }
+
+  /// Vendos gjendjen e arkave sipas asaj që pret ende në radhë.
+  Map<String, dynamic> overlay(Map<String, dynamic> catalog, String businessId) {
+    final waiting = [for (final q in of(businessId)) if (q.error == null && (q.kind == 'shift' || q.kind == 'close')) q];
+    if (waiting.isEmpty) return catalog;
+    return {
+      ...catalog,
+      'registers': [
+        for (final r in catalog['registers'] as List)
+          waiting.fold<Map<String, dynamic>>((r as Map).cast(), (r, q) => q.kind == 'close'
+              ? (q.path.contains('${r['shiftId']}') && r['shiftId'] != null ? {...r, 'shiftId': null} : r)
+              : (r['id'] == q.payload['registerId'] && r['shiftId'] == null ? {...r, 'shiftId': q.id, 'openedAt': q.createdAt, 'openedBy': q.userName} : r)),
+      ],
+    };
+  }
+
+  /// Turnet e hapura pa internet që iu bashkuan një turni tjetër: puna që nis pas dërgimit merr id-në e re.
+  final _joined = <String, String>{};
+  String _live(String text) => _joined.entries.fold(text, (t, e) => t.replaceAll(e.key, e.value));
 
   Future<void>? _running;
 
@@ -63,23 +126,38 @@ class Offline extends ChangeNotifier {
 
   Future<void> _sync(String businessId, bool retryFailed) async {
     _refresh();
-    for (final it in of(businessId)) {
-      if (it.error != null && !retryFailed) continue;
+    var done = false;
+    for (final seq in [for (final i in of(businessId)) i.seq]) {
+      // Lexohet përsëri: një turn i bashkuar ndryshon veprimet që vijnë pas tij.
+      final row = local.db.select('select * from queue where seq = ?', [seq]).firstOrNull;
+      if (row == null) continue;
+      final it = QueueItem(row);
+      if ((it.error != null && !retryFailed) || !_can(it)) continue;
+      final other = it.userId.isNotEmpty && it.userId != api.user, as = other ? tokenOf(it.userId) : null;
+      final body = other && as == null && it.kind != 'sale' && it.kind != 'shift' ? {...it.payload, 'note': '${it.payload['note'] ?? ''} (${it.userName})'.trim()} : it.payload;
       try {
-        await api.call(it.path, body: it.payload);
-        _delete(it.id);
+        final r = await api.call(it.path, body: body, key: it.kind == 'sale' || it.kind == 'shift' ? null : it.id, at: it.createdAt, as: as);
+        local.tx(() {
+          _delete(it.id);
+          // Arka ishte hapur ndërkohë nga një pajisje tjetër: puna i bashkohet atij turni.
+          if (it.kind == 'shift' && r is Map && r['id'] is String && r['id'] != it.id) {
+            _joined[it.id] = r['id'] as String;
+            local.db.execute('update queue set payload = replace(payload, ?, ?), path = replace(path, ?, ?)', [it.id, r['id'], it.id, r['id']]);
+          }
+        });
+        done = true;
       } on NetworkError {
         break;
       } on ApiError catch (e) {
-        if (const {401, 402, 429}.contains(e.status) || e.status >= 500 || e.code == 'must_change_password') break;
-        // Arka ishte hapur ndërkohë nga një pajisje tjetër: shitjet do t'i bashkohen atij turni.
-        if (it.kind == 'shift' && e.status == 409) {
-          _delete(it.id);
-        } else {
-          local.db.execute('update queue set error = ? where seq = ?', [e.message, it.seq]);
+        if (e.status == 401 && as != null) {
+          expired(it.userId);
+          continue;
         }
+        if (const {401, 402, 429}.contains(e.status) || e.status >= 500 || e.code == 'must_change_password') break;
+        local.db.execute('update queue set error = ? where seq = ?', [e.message, it.seq]);
       }
     }
+    if (done) sent.value++;
   }
 
   void _delete(String id) => local.db.execute('delete from queue where id = ?', [id]);
@@ -87,12 +165,13 @@ class Offline extends ChangeNotifier {
   /// Shitja shkruhet në pajisje para se të dërgohet dhe shporta zbrazet në të njëjtin transaksion:
   /// nëse aplikacioni ose rryma ndërpritet në mes, shitja as nuk humbet, as nuk përsëritet.
   /// Kthen numrin e shitjes, ose null kur mbeti në radhë.
-  Future<int?> sell(Map<String, dynamic> sale, {required String businessId, required String userName, required double total, required void Function() clearCart, required void Function() restoreCart}) async {
+  Future<int?> sell(Map<String, dynamic> sale, {required String businessId, String userId = '', required String userName, required double total, required void Function() clearCart, required void Function() restoreCart}) async {
     if (waiting(businessId)) await sync(businessId);
     final direct = api.online.value && !waiting(businessId);
+    if (sale['shiftId'] != null) sale = {...sale, 'shiftId': _live('${sale['shiftId']}')};
     final id = sale['id'] as String;
     local.tx(() {
-      _insert(id: id, businessId: businessId, userName: userName, kind: 'sale', path: '/sales', payload: {...sale, 'offline': true}, total: total, createdAt: sale['soldAt'] as String, sending: direct);
+      _insert(id: id, businessId: businessId, userId: userId, userName: userName, kind: 'sale', path: '/sales', payload: {...sale, 'offline': true}, total: total, createdAt: sale['soldAt'] as String, sending: direct);
       clearCart();
     });
     if (direct) {

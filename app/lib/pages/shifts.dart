@@ -9,23 +9,34 @@ import '../core/print.dart';
 import '../core/session.dart';
 import '../main.dart';
 import '../ui.dart';
+import 'pos.dart' show newId;
 
 const _moves = {'in': 'Depozitë', 'out': 'Tërheqje', 'expense': 'Shpenzim', 'refund': 'Kthim malli', 'customer_payment': 'Pagesë borxhi', 'supplier_payment': 'Pagesë distributori'};
 
 /// Kthen true kur arka u mbyll.
 Future<bool> closeShift(BuildContext context, String id, {Future<void> Function()? before}) async {
-  final sum = ctl(), note = ctl();
+  final sum = ctl(), note = ctl(), key = newId();
   final done = await modal<J>(context, 'Mbyll arkën', (m) => FormBox(submit: 'Mbyll arkën', onSave: () async {
         final n = parseNum(sum.text);
         if (n == null || n < 0) throw const Fail('Shkruani shumën e numëruar.');
         await before?.call();
-        final r = J.of(await api.call('/shifts/$id/close', body: {'countedCash': n, 'note': orNull(note)}));
-        if (m.mounted) Navigator.pop(m, r);
+        final r = await session.act('Mbyllje arke, numëruar', '/shifts/$id/close', {'countedCash': n, 'note': orNull(note)}, kind: 'close', key: key, total: n);
+        if (m.mounted) Navigator.pop(m, J(r ?? {'later': true, 'countedCash': n}));
       }, children: [
         Txt('Sa para ka realisht në sirtar?', sum, number: true, big: true, required: true, auto: true, placeholder: '0,00', hint: 'Numëroni të gjitha paratë, edhe kusurin e mëngjesit. Diferenca llogaritet pas mbylljes.'),
         Txt('Shënim (opsional)', note),
       ]));
   if (done == null) return false;
+  if (done.b('later')) {
+    if (context.mounted) {
+      await modal<void>(context, 'Arka u mbyll', (m) => Gap([
+            PL([('Numëruar', money(done.n('countedCash')), 2)]),
+            const Text('Nuk ka internet. Mbyllja u ruajt në këtë pajisje dhe dërgohet vetë pas shitjeve. Raporti dhe diferenca shihen pastaj te «Mbyllja e arkës».'),
+            Align(alignment: Alignment.centerRight, child: Btn('Mbaro', () => Navigator.pop(m), kind: K.primary)),
+          ]));
+    }
+    return true;
+  }
   if (context.mounted) {
     await modal<void>(context, 'Arka u mbyll', (m) => Gap([
           _Report(done),

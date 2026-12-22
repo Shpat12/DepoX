@@ -25,23 +25,23 @@
 
 ## Çfarë u shtua mbi idenë fillestare
 
-Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi CSV · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim) · kyçja e ekranit me PIN · njoftimi për stokun nga çdo faqe.
+Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi CSV · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim) · kyçja e ekranit me PIN · njoftimi për stokun nga çdo faqe · puna pa internet edhe jashtë arkës · PIN për secilin punëtor · kyçja me dy hapa · raporti i vitit me krahasim · skedari Excel për kontabilistin.
 
 ## Kufizimet e tanishme
 
-- **Kuponi nuk është fiskal.** Shkruhet edhe në kupon. Shihni hapin 1 më poshtë.
-- Pa internet punojnë hapja e arkës dhe shitja. Kthimet, anulimet, mbyllja e arkës, stoku dhe raportet duan internet.
+- **Kuponi fiskal nuk është provuar me shërbimin e ATK-së** dhe programi nuk është i certifikuar. Derisa të ndizet gjendja e vërtetë, në kupon shkruhet se nuk është fiskal.
+- Çelësi i nënshkrimit ruhet në databazën lokale të pajisjes: mbrohet nga llogaria dhe enkriptimi i diskut të kompjuterit.
+- Produktet e reja, çmimet, transferet, punëtorët dhe cilësimet duan internet.
 - Çmimi i një produkti është i njëjtë në të gjitha pikat e një pronari.
 - Terminali i kartelave nuk është i lidhur: arkëtari e konfirmon pagesën me dorë.
 - Ndërfaqja është vetëm në shqip dhe monedha është euro.
 
 ## Hapat e ardhshëm, sipas rëndësisë
 
-1. **Fiskalizimi**, sipas shtetit ku do të shitet produkti. Duhet vendosur para klientit të parë: ndikon te kuponi, numërimi dhe anulimet, dhe rregullat duhen konfirmuar me autoritetin tatimor ose një kontabilist.
+1. **Certifikimi te ATK-ja (Kosovë).** Kodi është gati sipas dokumentimit publik; duhen Application ID, prova me shërbimin e tyre dhe konfirmimi i formatit të nënshkrimit (tani DER).
 2. **Prova me pajisje të vërteta**: printer termik, sirtar, skaner dhe peshore në kompjuterin e një marketi.
 3. **Llogaritë e dyqaneve**: Apple Developer dhe Google Play, çelësi i Android-it, certifikata e Windows-it.
 4. Kopje rezervë jashtë serverit dhe monitorim; lidhja me terminalin e bankës; njoftimet push për stok, skadencë dhe diferenca.
-5. PIN i shpejtë për ndërrimin e arkëtarëve, verifikim me dy hapa për pronarin.
-6. Oferta («2 për 1», çmim me orar), çmime të ndryshme sipas pikës, karta e besnikërisë.
-7. Leximi automatik i faturës së furnizimit nga fotoja, eksport për kontabilistin, gjuhë të tjera.
-8. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
+5. Oferta («2 për 1», çmim me orar), çmime të ndryshme sipas pikës, karta e besnikërisë.
+6. Leximi automatik i faturës së furnizimit nga fotoja, gjuhë të tjera.
+7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.

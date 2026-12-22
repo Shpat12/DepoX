@@ -17,38 +17,7 @@ import 'package:marketetos/ui.dart' hide fail;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
-const server = String.fromEnvironment('SERVER', defaultValue: 'localhost:8080'), shots = String.fromEnvironment('SHOTS');
-
-/// Kablloja e rrjetit: një ndërmjetës që mund të shkëputet gjatë provës.
-class Wire {
-  late ServerSocket _s;
-  int port = 0;
-  final _open = <Socket>[];
-  Future<void> plug() async {
-    _s = await ServerSocket.bind('127.0.0.1', port);
-    port = _s.port;
-    final to = server.split(':');
-    _s.listen((a) async {
-      _open.add(a);
-      try {
-        final b = await Socket.connect(to[0], int.parse(to[1]));
-        _open.add(b);
-        a.listen(b.add, onDone: b.destroy, onError: (_) => b.destroy());
-        b.listen(a.add, onDone: a.destroy, onError: (_) => a.destroy());
-      } catch (_) {
-        a.destroy();
-      }
-    }, onError: (_) {});
-  }
-
-  Future<void> cut() async {
-    await _s.close();
-    for (final s in _open) {
-      s.destroy();
-    }
-    _open.clear();
-  }
-}
+import 'drive.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -697,7 +666,3 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 15)));
 }
 
-
-extension on Finder {
-  Finder or(Finder o) => find.byElementPredicate((e) => evaluate().contains(e) || o.evaluate().contains(e));
-}

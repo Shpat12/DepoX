@@ -9,6 +9,7 @@ import '../core/money.dart';
 import '../core/session.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'pos.dart' show newId;
 
 const _types = {'sale': 'Shitje', 'return': 'Kthim', 'void': 'Anulim', 'purchase': 'Pranim malli', 'adjust': 'Korrigjim', 'waste': 'Dëmtim/skadim', 'inventory': 'Inventar', 'transfer_in': 'Transfer (hyrje)', 'transfer_out': 'Transfer (dalje)', 'initial': 'Stok fillestar'};
 bool _low(J x) => x.n('minStock') > 0 && x.n('qty') <= x.n('minStock');
@@ -23,6 +24,9 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
   String tab = 'now', text = '', f = '', days = '30';
   Period p = (from: today(-6), to: today());
   J? only;
+
+  /// Inventari dhe transferi nuk kryhen dy herë edhe nëse përgjigjja humbet.
+  String key = newId();
   late final q = query(), moves = query(), exp = query();
   final store = session.store, edit = session.can('stock.adjust'), costs = session.can('products.cost');
   String get sid => store.s('id');
@@ -54,13 +58,15 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
   void adjust(J x, double now, {double? waste, String? id}) {
     final n = ctl(numText(waste)), note = ctl(waste == null ? '' : 'Skaduar');
     var type = waste == null ? 'in' : 'waste';
+    final key = newId(), pid = id ?? x.s('id');
     modal<void>(context, x.sn('name') ?? x.s('product'), (m) => Live(builder: (_, set) {
           final v = parseNum(n.text) ?? 0;
           return FormBox(onSave: () async {
             final v = parseNum(n.text) ?? 0;
             if (v <= 0) throw const Fail('Shkruani sasinë.');
-            await api.call('/stock/adjust', body: {'storeId': sid, 'productId': id ?? x.s('id'), 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': type == 'in' ? v : -v, 'note': note.text.trim()});
-            toast('Stoku u korrigjua.');
+            final by = type == 'in' ? v : -v;
+            final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': note.text.trim()}, key: key, queued: () => session.patchStock(sid, {pid: by}));
+            toast(said(r, 'Stoku u korrigjua.'));
             if (m.mounted) Navigator.pop(m);
             q.reload();
             if (tab == 'exp') exp.reload();
@@ -122,9 +128,10 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
         Btn('Përfundo inventarin', rows.isEmpty ? null : () => run(() async {
               final items = [for (final x in rows) {'productId': x.s('id'), 'counted': parseNum(counts[x.s('id')])}];
               if (items.any((i) => i['counted'] == null || (i['counted'] as double) < 0)) throw const Fail('Disa produkte janë pa sasi të numëruar.');
-              final r = J.of(await api.call('/stock/inventory', body: {'storeId': sid, 'items': items}));
+              final r = await session.act('Inventar, ${items.length} produkte', '/stock/inventory', {'storeId': sid, 'items': items}, key: key, queued: () => session.patchStock(sid, {for (final i in items) '${i['productId']}': i['counted'] as double}, set: true));
+              key = newId();
               setCounts({});
-              toast('Inventari u ruajt, ${r.i('changed')} produkte me diferencë.');
+              toast(r == null ? said(r, 'Inventari u ruajt.') : 'Inventari u ruajt, ${r['changed']} produkte me diferencë.');
               q.reload();
               setState(() => tab = 'now');
             }), kind: K.primary, busy: busy),
@@ -144,8 +151,13 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
       Align(alignment: Alignment.centerRight, child: Btn('Kryej transferin', rows.isEmpty ? null : () => run(() async {
             final items = [for (final e in move.entries) {'productId': e.key, 'qty': parseNum(e.value)}];
             if (items.any((i) => i['qty'] == null || (i['qty'] as double) <= 0)) throw const Fail('Kontrolloni sasitë.');
-            await api.call('/stock/transfer', body: {'fromStoreId': sid, 'toStoreId': to, 'items': items});
-            toast('Transferi u krye.');
+            final r = await session.act('Transfer, ${items.length} produkte', '/stock/transfer', {'fromStoreId': sid, 'toStoreId': to, 'items': items}, key: key, queued: () {
+              final by = {for (final i in items) '${i['productId']}': i['qty'] as double};
+              session.patchStock(sid, by.map((k, v) => MapEntry(k, -v)));
+              session.patchStock(to, by);
+            });
+            key = newId();
+            toast(said(r, 'Transferi u krye.'));
             q.reload();
             setState(() {
               move = {};

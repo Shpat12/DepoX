@@ -10,6 +10,15 @@ int lineGross(double price, double qty) => ((cents(price) * milli(qty)) / 1000).
 /// Totali i një rreshti blerjeje, ku çmimi mund të ketë 4 shifra pas presjes.
 int costLine(double qty, double cost) => (qty * cost * 100 + 1e-7).round();
 
+/// TVSH-ja brenda një shume me TVSH, në cent, e rrumbullakuar njësoj si në server.
+int vatIn(int gross, double rate) => (gross * rate / (100 + rate) + 1e-7).round();
+
+/// Pjesa e një shume që i takon sasisë së kthyer, kur [before] ishte kthyer më herët. Kthimet e pjesshme japin bashkë saktësisht të gjithën.
+int partOf(double total, double of, double before, double now) {
+  int upTo(double q) => (cents(total) * milli(q) / milli(of) + 1e-9).round();
+  return upTo(round3(before + now)) - upTo(before);
+}
+
 String _group(String digits) {
   final b = StringBuffer();
   for (var i = 0; i < digits.length; i++) {

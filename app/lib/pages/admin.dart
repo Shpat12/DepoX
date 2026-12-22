@@ -6,6 +6,7 @@ import '../core/json.dart';
 import '../core/money.dart';
 import '../core/session.dart';
 import '../ui.dart';
+import 'pos.dart' show newId;
 
 bool _expired(J b) => b.has('paidUntil') && b.s('paidUntil').compareTo(today()) < 0;
 Widget _state(J b) => b.s('status') == 'suspended' ? const Pill('Çaktivizuar', Tone.bad) : _expired(b) ? const Pill('Skaduar', Tone.warn) : const Pill('Aktiv', Tone.good);
@@ -36,9 +37,9 @@ class _AdminPageState extends State<AdminPage> with Queries {
   }
 
   void create() {
-    final name = ctl(), owner = ctl(), phone = ctl(), address = ctl(), login = ctl(), pass = ctl(), trial = ctl('1');
+    final name = ctl(), owner = ctl(), phone = ctl(), address = ctl(), login = ctl(), pass = ctl(), trial = ctl('1'), key = newId();
     modal<void>(context, 'Market i ri', (m) => FormBox(submit: 'Krijo marketin', onSave: () async {
-          await api.call('/admin/businesses', body: {'name': name.text.trim(), 'phone': orNull(phone), 'address': orNull(address), 'ownerName': owner.text.trim(), 'username': login.text.trim(), 'password': pass.text, 'trialMonths': parseNum(trial.text)?.round() ?? 0});
+          await api.call('/admin/businesses', body: {'name': name.text.trim(), 'phone': orNull(phone), 'address': orNull(address), 'ownerName': owner.text.trim(), 'username': login.text.trim(), 'password': pass.text, 'trialMonths': parseNum(trial.text)?.round() ?? 0}, key: key);
           toast('Marketi u krijua.');
           if (m.mounted) Navigator.pop(m);
           q.reload();
@@ -50,12 +51,13 @@ class _AdminPageState extends State<AdminPage> with Queries {
 
   void detail(J b) {
     final url = '/admin/businesses/${b.s('id')}', off = b.s('status') == 'active', months = ctl('1'), sum = ctl(), note = ctl();
-    var until = b.sn('paidUntil');
+    var until = b.sn('paidUntil'), key = newId();
     modal<void>(context, b.s('name'), wide: true, (m) => Fetch('$url/payments', (context, p) => Gap([
               Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [_state(b), Muted('Pronari ${b.s('ownerName')}, përdoruesi ${b.s('ownerUsername')}. Abonimi deri më ${fmtDate(until)}.', small: false)]),
               const Head2('Regjistro pagesë abonimi'),
               FormBox(cancel: false, submit: 'Regjistro dhe zgjat', onSave: () async {
-                final r = J.of(await api.call('$url/payments', body: {'months': parseNum(months.text)?.round(), 'amount': parseNum(sum.text), 'note': orNull(note)}));
+                final r = J.of(await api.call('$url/payments', body: {'months': parseNum(months.text)?.round(), 'amount': parseNum(sum.text), 'note': orNull(note)}, key: key));
+                key = newId();
                 until = r.sn('paidUntil');
                 toast('Abonimi vlen deri më ${fmtDate(until)}.');
                 months.text = '1';
