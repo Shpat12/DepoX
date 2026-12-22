@@ -20,10 +20,12 @@
 8. **Fitimi llogaritet pa TVSH.** Çmimet e blerjes dhe shitjes shënohen me TVSH.
 9. **Askush nuk jep privilegje që s'i ka vetë**, dhe nuk e ndryshon llogarinë e vet.
 10. Historia e aktiviteteve, lëvizjet e stokut dhe borxhet janë **vetëm-shtim**: aplikacioni nuk ka të drejtë t'i ndryshojë.
+11. **Programi lidhet me databazën pa të drejta administratori**, dhe databaza nuk shihet nga interneti.
+12. **Gabimet në kyçje bllokojnë adresën që sulmon**, jo pronarin: përndryshe kushdo do ta nxirrte jashtë me qëllim.
 
 ## Çfarë u shtua mbi idenë fillestare
 
-Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi CSV · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim).
+Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi CSV · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim) · kyçja e ekranit me PIN · njoftimi për stokun nga çdo faqe.
 
 ## Kufizimet e tanishme
 
