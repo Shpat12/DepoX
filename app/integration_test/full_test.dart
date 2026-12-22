@@ -321,6 +321,12 @@ void main() {
       final f = find.byWidgetPredicate((w) => w is Sel && w.label == label);
       await see(f);
       await tap(f.hitTestable());
+      await tick(400);
+      // Listat e gjata, p.sh. orët, rrotullohen.
+      for (var i = 0; i < 10 && find.text(item).hitTestable().evaluate().isEmpty; i++) {
+        await t.drag(find.byType(Scrollable).last, const Offset(0, -200));
+        await tick(250);
+      }
       await tap(find.text(item).hitTestable());
     }
 
