@@ -28,3 +28,12 @@ create table backup_log (
   message    text not null default ''
 );
 create index on backup_log (kind, at desc);
+
+-- Marketi i kërkesës lexohet një herë për pyetje, jo për çdo rresht: mbrojtja është e njëjta, raportet vjetore disa herë më të shpejta.
+do $$
+declare p record;
+begin
+  for p in select tablename, case when tablename = 'businesses' then 'id' else 'business_id' end as col from pg_policies where schemaname = current_schema() and policyname = 'tenant' loop
+    execute format('alter policy tenant on %I using (%I = (select current_business())) with check (%I = (select current_business()))', p.tablename, p.col, p.col);
+  end loop;
+end $$;

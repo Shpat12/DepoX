@@ -53,6 +53,9 @@ class Api {
   }
   final Local local;
   final online = ValueNotifier(true);
+
+  /// Sa ndryshon ora e pajisjes nga ajo e serverit.
+  final skew = ValueNotifier(Duration.zero);
   String base = '';
   String? token;
 
@@ -163,6 +166,11 @@ class Api {
       throw const NetworkError();
     }
     online.value = true;
+    try {
+      if (r.headers['date'] case final s?) skew.value = DateTime.now().difference(HttpDate.parse(s));
+    } on Exception {
+      // Pa orë nga serveri: krahasohet herën tjetër.
+    }
     if (r.statusCode >= 400) {
       Object? d;
       try {
@@ -189,7 +197,8 @@ class Api {
     if (key != null) q.headers['Idempotency-Key'] = key;
     if (at != null) q.headers['Happened-At'] = at;
     final who = user;
-    final r = await _send(q, const Duration(seconds: 12), as: as);
+    // Një raport i gjatë nuk është mungesë interneti.
+    final r = await _send(q, Duration(seconds: path.startsWith('/reports') ? 60 : 12), as: as);
     if (r.bodyBytes.isEmpty) return null;
     final text = utf8.decode(r.bodyBytes), data = jsonDecode(text);
     if (q.method == 'GET' && who.isNotEmpty && who == user && !_live(path)) local.setCached(who, path, text);

@@ -32,7 +32,7 @@ public class ProductController {
                             @DecimalMin("0") @Digits(integer = 8, fraction = 4) BigDecimal costPrice, @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal vatRate,
                             @DecimalMin("0") @Digits(integer = 9, fraction = 3) BigDecimal minStock,
                             @Pattern(regexp = "|\\d{1,5}", message = "deri në 5 shifra") String scaleCode, boolean quick,
-                            UUID storeId, @DecimalMin("0") @Digits(integer = 9, fraction = 3) BigDecimal initialStock) {}
+                            UUID storeId, @DecimalMin("0") @Digits(integer = 9, fraction = 3) BigDecimal initialStock, java.time.Instant updatedAt) {}
     public record Price(@NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal salePrice) {}
     public record Named(@NotBlank @Size(max = 80) String name) {}
     public record ImportRow(String name, String barcode, String category, String unit, BigDecimal salePrice, BigDecimal costPrice, BigDecimal vatRate, BigDecimal minStock, BigDecimal stock) {}
@@ -42,7 +42,7 @@ public class ProductController {
     @GetMapping("/products")
     public List<Db.Row> list(@RequestParam(required = false) UUID storeId) {
         var rows = db.list("""
-                select p.id, p.name, p.category_id, c.name as category, p.unit, p.sale_price, p.cost_price, p.vat_rate, p.min_stock, p.scale_code, p.quick,
+                select p.id, p.name, p.category_id, c.name as category, p.unit, p.sale_price, p.cost_price, p.vat_rate, p.min_stock, p.scale_code, p.quick, p.updated_at,
                   coalesce((select array_agg(b.barcode order by b.barcode) from product_barcodes b where b.product_id = p.id), '{}') as barcodes,
                   coalesce((select sum(s.qty) from stock s where s.product_id = p.id and s.store_id = any(:stores)), 0) as qty
                 from products p left join categories c on c.id = p.category_id where p.active order by p.name""", "stores", Ctx.stores(storeId));
@@ -88,6 +88,8 @@ public class ProductController {
     @PutMapping("/products/{id}")
     public Map<String, Object> update(@PathVariable UUID id, @Valid @RequestBody ProductIn in) {
         var old = db.one("select * from products where id = :id and active for no key update", "id", id);
+        // Dikush tjetër e ndryshoi ndërkohë: ruajtja do t'ia kthente çmimin e vjetër pa e ditur askush.
+        if (in.updatedAt() != null && !in.updatedAt().equals(old.time("updatedAt"))) throw new ApiException(409, "changed", "Ky produkt u ndryshua ndërkohë nga dikush tjetër. Mbylleni dhe hapeni përsëri.");
         BigDecimal cost = Ctx.can(Perm.COSTS) && in.costPrice() != null ? in.costPrice() : old.num("costPrice");
         priceChange(id, old, in.salePrice());
         db.exec("""
@@ -174,7 +176,7 @@ public class ProductController {
                     updated++;
                 } else {
                     id = insert(new ProductIn(r.name(), code.isEmpty() ? List.of() : List.of(code), catId, r.unit() == null || r.unit().isBlank() ? "copë" : r.unit().trim(),
-                            Money.round(r.salePrice()), r.costPrice(), r.vatRate() == null ? vat : r.vatRate(), r.minStock(), null, false, null, null));
+                            Money.round(r.salePrice()), r.costPrice(), r.vatRate() == null ? vat : r.vatRate(), r.minStock(), null, false, null, null, null));
                     created++;
                 }
                 if (canStock && r.stock() != null) stock.set(in.storeId(), id, "initial", r.stock(), r.costPrice(), null, "Import");

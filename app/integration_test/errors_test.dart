@@ -150,6 +150,7 @@ void main() {
     await d.type('TVSH %', '18');
     await d.type('Çmimi i shitjes', '3');
     await d.press('Ruaj');
+    await warned('Barkodi 3830001000097 duket');
     await d.said('i takon produktit «Oriz 1kg»');
     expect(await count('/products'), n);
     await d.type('Barkodi', '');
@@ -337,13 +338,15 @@ void main() {
     d.step('kopja e tërë marketit me kodin e pronarit');
 
     /* ── Menaxheri dhe Financieri ── */
-    final roles = {for (final r in await rows('/staff/roles')) r.s('name'): r.s('id')};
+    final roles = {for (final r in await rows('/staff/roles')) r.s('name'): r.s('id')}, mark = DateTime.now().millisecondsSinceEpoch;
+    for (final role in ['Menaxher', 'Financier']) {
+      await api.call('/staff', body: {'fullName': 'Prova $role', 'username': '${role.toLowerCase()}$mark', 'password': 'nisja-1-2-3', 'active': true, 'allStores': true, 'storeIds': <String>[], 'roleIds': [roles[role]], 'granted': <String>[], 'denied': <String>[]});
+    }
     for (final (role, sees, hidden) in [
-      ('Menaxher', {'home': 'Shitjet sot', 'pos': 'Hyrje / dalje parash', 'sales': 'Historia e shitjeve', 'shifts': 'Turnet e arkës', 'products': 'Oriz 1kg', 'stock': 'Minimumi', 'supply': 'Porositë', 'customers': 'Agim Berisha', 'finance': 'Pasqyra e fitimit', 'reports': 'Orët më të ngarkuara', 'audit': 'Historia e aktiviteteve', 'settings': 'Kjo pajisje'}, ['Punëtorët']),
+      ('Menaxher', {'home': 'Shitjet sot', 'pos': 'Hyrje / dalje parash', 'sales': 'Historia e shitjeve', 'shifts': 'Turnet e arkës', 'products': 'Makarona 500g', 'stock': 'Minimumi', 'supply': 'Porositë', 'customers': 'Agim Berisha', 'finance': 'Pasqyra e fitimit', 'reports': 'Orët më të ngarkuara', 'audit': 'Historia e aktiviteteve', 'settings': 'Kjo pajisje'}, ['Punëtorët']),
       ('Financier', {'home': 'Shitjet sot', 'sales': 'Historia e shitjeve', 'shifts': 'Turnet e arkës', 'supply': 'Borxhi gjithsej', 'customers': 'Agim Berisha', 'finance': 'Pasqyra e fitimit', 'reports': 'Orët më të ngarkuara', 'settings': 'Kjo pajisje'}, ['Punëtorët', 'Arka', 'Produktet', 'Historia', 'Stoku']),
     ]) {
-      final user = '${role.toLowerCase()}${DateTime.now().millisecondsSinceEpoch}';
-      await api.call('/staff', body: {'fullName': 'Prova $role', 'username': user, 'password': 'nisja-1-2-3', 'active': true, 'allStores': true, 'storeIds': <String>[], 'roleIds': [roles[role]], 'granted': <String>[], 'denied': <String>[]});
+      final user = '${role.toLowerCase()}$mark';
       await d.tap(find.byTooltip('Dil'));
       await d.login(user, 'nisja-1-2-3');
       await d.wait(text('Zgjidhni fjalëkalimin tuaj'));

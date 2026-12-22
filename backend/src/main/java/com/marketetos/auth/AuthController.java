@@ -162,6 +162,7 @@ public class AuthController {
         out.put("subscriptionExpired", u.subscriptionExpired());
         out.put("twoStep", db.one("select totp_secret is not null as x from users where id = :id", "id", u.id()).bool("x"));
         if (u.businessId() != null) {
+            out.put("utcOffset", java.time.ZoneId.of(u.timezone()).getRules().getOffset(Instant.now()).getTotalSeconds());
             out.put("business", db.one("""
                     select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id
                     from businesses where id = :id""", "id", u.businessId()));

@@ -111,9 +111,9 @@ public class ReportController {
 
     private List<Db.Row> days(UUID storeId, Range r, String group) {
         String step = switch (group) { case "week" -> "week"; case "month" -> "month"; case "year" -> "year"; default -> "day"; };
-        return hide(db.list(LINES + ", d as (select distinct date_trunc('" + step + "', x)::date as day from generate_series(:from::date, :to::date, interval '1 day') x)"
-                + " select d.day, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue, coalesce(sum(l.net - l.cost), 0) as profit"
-                + " from d left join lines l on date_trunc('" + step + "', l.at at time zone :tz)::date = d.day group by d.day order by d.day", params(storeId, r)));
+        return hide(db.list(LINES + ", d as (select distinct date_trunc('" + step + "', x)::date as day from generate_series(:from::date, :to::date, interval '1 day') x),"
+                + " a as (select date_trunc('" + step + "', at at time zone :tz)::date as day, count(distinct sale_id) as sales, sum(total) as revenue, sum(net - cost) as profit from lines group by 1)"
+                + " select d.day, coalesce(a.sales, 0) as sales, coalesce(a.revenue, 0) as revenue, coalesce(a.profit, 0) as profit from d left join a on a.day = d.day order by d.day", params(storeId, r)));
     }
 
     private List<Db.Row> top(UUID storeId, Range r, int limit) {
@@ -135,7 +135,8 @@ public class ReportController {
         out.put("top", top(storeId, r, 50));
         out.put("categories", hide(db.list(LINES + "select coalesce(c.name, 'Pa kategori') as name, sum(l.total) as revenue, sum(l.net - l.cost) as profit from lines l join products p on p.id = l.product_id left join categories c on c.id = p.category_id group by 1 order by revenue desc", p)));
         out.put("cashiers", db.list(LINES + "select u.id, u.full_name as name, count(distinct l.sale_id) as sales, sum(l.total) as revenue from lines l join users u on u.id = l.user_id group by u.id, u.full_name order by revenue desc", p));
-        out.put("hours", db.list(LINES + "select h as hour, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue from generate_series(0, 23) h left join lines l on l.sale_id is not null and extract(hour from l.at at time zone :tz) = h group by h order by h", p));
+        out.put("hours", db.list(LINES + ", a as (select extract(hour from at at time zone :tz)::int as h, count(distinct sale_id) as sales, sum(total) as revenue from lines where sale_id is not null group by 1)"
+                + " select h as hour, coalesce(a.sales, 0) as sales, coalesce(a.revenue, 0) as revenue from generate_series(0, 23) h left join a using (h) order by h", p));
         out.put("payments", db.list("select p.method, sum(p.amount) as amount from sale_payments p join sales s on s.id = p.sale_id where s.status = 'completed' and s.store_id = any(:stores) and " + Range.on("s.sold_at") + " group by p.method order by amount desc", p));
         return out;
     }

@@ -626,7 +626,12 @@ class _CellState extends State<Cell> {
   @override
   void didUpdateWidget(Cell old) {
     super.didUpdateWidget(old);
-    if (widget.value != c.text) c.text = widget.value;
+    // Pas vizatimit: fusha i njofton formularit çdo ndryshim, dhe ai nuk lejohet të rivizatohet në mes.
+    if (widget.value != c.text) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.value != c.text) c.text = widget.value;
+      });
+    }
   }
 
   @override

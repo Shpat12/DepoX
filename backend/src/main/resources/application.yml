@@ -7,6 +7,8 @@ spring:
     password: ${DB_PASSWORD:marketetos}
     hikari:
       maximum-pool-size: ${DB_POOL:15}
+      # Raportet vjetore renditin qindra mijëra rreshta: në memorie, jo në disk.
+      connection-init-sql: "set work_mem = '32MB'; set jit = off"
   jackson:
     deserialization:
       fail-on-null-for-primitives: false

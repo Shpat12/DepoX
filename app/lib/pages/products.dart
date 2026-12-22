@@ -159,14 +159,14 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
             if (all.any((x) => x.s('id') != p?.s('id') && x.s('name').toLowerCase() == title)) 'Ekziston tashmë një produkt me emrin «${name.text.trim()}».',
             if (s != p?.nn('salePrice') || p == null || parseNum(cost.text) != p.nn('costPrice')) ...priceWarnings(s, parseNum(cost.text), p?.n('salePrice')),
             if (![0, 8, 18].contains(rate)) 'TVSH-ja ${qty(rate)}% nuk është normë e Kosovës (0, 8 ose 18): kuponi fiskal nuk do të lëshohet.',
-            for (final x in list) if (RegExp(r'^\d{13}$').hasMatch(x) && !validEan13(x)) 'Barkodi $x duket i shkruar gabim: shifra e fundit nuk përputhet.',
+            for (final x in list) if (RegExp(r'^\d{13}$').hasMatch(x) && !validEan13(x) && !(p?.ss('barcodes').contains(x) ?? false)) 'Barkodi $x duket i shkruar gabim: shifra e fundit nuk përputhet.',
           ])) {
             return;
           }
           final cid = cat == '+' ? J.of(await api.call('/categories', body: {'name': newCat.text.trim()})).s('id') : cat;
           await api.call('/products${p == null ? '' : '/${p.s('id')}'}', method: p == null ? 'POST' : 'PUT', body: {
             'name': name.text.trim(), 'barcodes': list, 'categoryId': cid.isEmpty ? null : cid, 'unit': unit, 'salePrice': s, 'costPrice': parseNum(cost.text), 'vatRate': parseNum(vat.text) ?? 0,
-            'minStock': parseNum(min.text) ?? 0, 'scaleCode': orNull(scale), 'quick': quick, 'storeId': store.s('id'), 'initialStock': p == null ? parseNum(stock.text) : null,
+            'minStock': parseNum(min.text) ?? 0, 'scaleCode': orNull(scale), 'quick': quick, 'storeId': store.s('id'), 'initialStock': p == null ? parseNum(stock.text) : null, 'updatedAt': p?.sn('updatedAt'),
           }, key: p == null ? key : null);
           toast(p == null ? 'Produkti u shtua.' : 'Produkti u ruajt.');
           if (m.mounted) Navigator.pop(m);

@@ -214,7 +214,7 @@ def main():
     print('2. SQL injection dhe vlera të prishura')
     jobs = []
     for ep in eps:
-        if ep['path'] in ('/auth/login', '/auth/password', '/auth/logout') or ep['path'].startswith('/auth/two-step') or 'reset-owner' in ep['path'] or ep['path'].endswith('/status'):
+        if ep['path'] in ('/auth/login', '/auth/password', '/auth/logout') or ep['path'].startswith('/auth/two-step') or 'reset-owner' in ep['path'] or ep['path'].endswith('/status') or ep['path'] in ('/devices/keys', '/devices/{id}/encryption'):  # fjalëkalimi: provohet më poshtë
             continue
         token = admin if ep['kind'] == 'SUPER_ADMIN' else owner
         for bad in SQL + ODD[:6]:
@@ -310,6 +310,12 @@ def main():
                 break
             tried += 1
         check('fjalëkalimi', tried <= 40, f'{tried} tentime pa u bllokuar{" me adresa të rreme" if spoof else ""}')
+
+    # Edhe brenda një sesioni të vjedhur fjalëkalimi nuk gjendet dot me tentime.
+    tried = 0
+    while tried < 30 and call('POST', '/devices/keys', dict(password=f'gjej-{tried}'), t3)[0] != 429:
+        tried += 1
+    check('fjalëkalimi', tried <= 8, f'{tried} tentime te çelësat e pajisjeve')
 
     # ── 6. Skedarët dhe kërkesat e tepërta ──
     print('6. skedarë dhe mbingarkesë')

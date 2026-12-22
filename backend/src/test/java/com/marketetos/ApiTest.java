@@ -614,7 +614,7 @@ class ApiTest {
         // Numërimi u bë para një ore me 10 copë; ndërkohë janë shitur 2. Stoku i vërtetë është 9 - 2.
         m.owner.post("/sales", m.sale("2", "1.99", "cash", "3.98")).ok();
         m.owner.queued(UUID.randomUUID().toString(), at, "/stock/inventory", Map.of("storeId", m.store, "items", List.of(Map.of("productId", m.product, "counted", 9)))).ok();
-        String moved = m.owner.get("/stock/movements?storeId=" + m.store).ok().toString();
+        String moved = m.owner.get("/stock/movements?storeId=" + m.store + "&from=" + java.time.LocalDate.parse(today()).minusDays(1)).ok().toString();
         eq("17", m.stock()); // stoku fillestar u fut pas kohës së numërimit, prandaj llogaritet si lëvizje e mëvonshme
         assertTrue(moved.contains(at.substring(0, 16)), moved);
         assertTrue(m.owner.get("/audit").ok().toString().contains("pa internet"));
@@ -776,6 +776,24 @@ class ApiTest {
         assertEquals("block", m.owner.get("/auth/me").ok().get("business").get("stockPolicy").asString());
         business.put("stockPolicy", "tjetër");
         m.owner.put("/settings/business", business).fails(400);
+    }
+
+    @Test
+    void twoPeopleAtOnce() {
+        Market m = new Market();
+        Client worker = m.staff("dep", List.of("products.manage", "products.price"));
+        String seen = worker.get("/products").ok().get(0).get("updatedAt").asString();
+        m.owner.put("/products/" + m.product + "/price", Map.of("salePrice", 2.5)).ok();
+        var edit = new HashMap<String, Object>(Map.of("name", "Qumësht i ri", "unit", "copë", "salePrice", 1.99, "vatRate", 18, "updatedAt", seen));
+        assertEquals("changed", worker.put("/products/" + m.product, edit).fails(409).body().get("code").asString());
+        eq("2.5", m.owner.get("/products").ok().get(0).get("salePrice").decimalValue());
+        edit.put("updatedAt", worker.get("/products").ok().get(0).get("updatedAt").asString());
+        worker.put("/products/" + m.product, edit).ok();
+        // E drejta e hequr vlen menjëherë, edhe për atë që është i kyçur.
+        m.owner.put("/staff/" + m.staffId("dep"), Map.of("fullName", "dep", "username", "dep" + m.tag, "active", true, "allStores", true, "storeIds", List.of(), "roleIds", List.of(), "granted", List.of("products.manage"), "denied", List.of())).ok();
+        worker.put("/products/" + m.product + "/price", Map.of("salePrice", 1)).fails(403);
+        m.owner.put("/staff/" + m.staffId("dep"), Map.of("fullName", "dep", "username", "dep" + m.tag, "active", false, "allStores", true, "storeIds", List.of(), "roleIds", List.of(), "granted", List.of(), "denied", List.of())).ok();
+        worker.get("/products").fails(401);
     }
 
     @Test

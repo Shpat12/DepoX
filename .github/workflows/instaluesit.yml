@@ -76,11 +76,13 @@ jobs:
           if ($p.HasExited) { throw "Programi u mbyll me kodin $($p.ExitCode)" }; Stop-Process $p
       - name: Prova e plotë
         run: |
+          powershell -c "Set-TimeZone 'Central European Standard Time'"
           powershell -c "Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service"
           export PATH="$(cygpath "$PGBIN"):$PATH"
-          bash packaging/server.sh ../server/marketetos.jar 8080 && bash packaging/server.sh ../server/marketetos.jar 8081
+          bash packaging/server.sh ../server/marketetos.jar 8080 && bash packaging/server.sh ../server/marketetos.jar 8081 && bash packaging/server.sh ../server/marketetos.jar 8082
           flutter test integration_test/full_test.dart -d windows --dart-define=SERVER=localhost:8080
           flutter test integration_test/roles_test.dart -d windows --dart-define=SERVER=localhost:8081
+          flutter test integration_test/errors_test.dart -d windows --dart-define=SERVER=localhost:8082
 
   android:
     needs: server
@@ -92,7 +94,7 @@ jobs:
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-retries 20
-    env: { PGUSER: postgres, PGPASSWORD: ci }
+    env: { PGUSER: postgres, PGPASSWORD: ci, TZ: Europe/Belgrade }
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v4

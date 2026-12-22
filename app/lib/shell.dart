@@ -118,6 +118,14 @@ class _ShellState extends State<Shell> {
     return ListenableBuilder(listenable: Listenable.merge([page, offline, spare, api.online, session, lock, _alerts]), builder: (context, _) => _shell(context));
   }
 
+  /// Me orë të gabuar shitjet pa internet dhe raportet «Sot» bien në ditë tjetër.
+  String? _clock() {
+    final off = api.skew.value.inMinutes, zone = session.me.nn('utcOffset');
+    if (off.abs() >= 5) return 'Ora e kësaj pajisjeje është ${off.abs() >= 120 ? '${off.abs() ~/ 60} orë' : '${off.abs()} minuta'} ${off > 0 ? 'përpara' : 'prapa'}. Rregullojeni te cilësimet e saj, përndryshe shitjet shënohen në kohë të gabuar.';
+    if (zone != null && zone != DateTime.now().timeZoneOffset.inSeconds) return 'Zona kohore e kësaj pajisjeje nuk është ajo e marketit. Rregullojeni te cilësimet e saj, përndryshe «Sot» tregon ditë tjetër.';
+    return null;
+  }
+
   Widget _shell(BuildContext context) {
     final p = context.p, phone = context.phone;
     final nav = _nav.where((n) => session.canAny(n.perms)).toList();
@@ -145,6 +153,7 @@ class _ShellState extends State<Shell> {
       if (session.oldServer) const Note('Serveri është më i vjetër se aplikacioni. Përditësojeni serverin, përndryshe disa pjesë nuk punojnë.', bad: true),
       if (waited != null && waited.inHours >= 1)
         Note('${pending.length} veprime presin prej ${waited.inHours >= 24 ? '${waited.inDays} ditësh' : '${waited.inHours} orësh'} dhe gjenden vetëm në këtë pajisje. Lidheni me internetin që të dërgohen.', bad: waited.inHours >= 24),
+      if (_clock() case final x?) Note(x, bad: true),
       if (local.locked.isNotEmpty && at.id != 'settings') Note('Të dhënat e mëparshme të kësaj pajisjeje janë të kyçura. I hap pronari te Cilësimet.', bad: true, trailing: Btn('Cilësimet', () => page.value = 'settings', small: true)),
       if (spare.problem case final x? when at.id != 'settings') Note(x, bad: true),
       if (session.me.b('subscriptionExpired')) const Note('Abonimi ka skaduar. Të dhënat i shihni, por nuk mund të regjistroni shitje. Kontaktoni administratorin.', bad: true),

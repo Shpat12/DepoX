@@ -13,7 +13,7 @@
 1. **Ndarja e marketeve** bëhet nga vetë databaza (Row Level Security dhe çelësa të huaj me `business_id`), jo vetëm nga kodi. Një gabim në kod nuk i tregon një marketi të dhënat e tjetrit.
 2. **Pa regjistrim të dyfishtë.** Çdo shitje merr id në pajisje; ridërgimi e gjen dhe nuk e shton përsëri.
 3. **Shitja pa internet nuk refuzohet** për çmim të vjetër, turn të mbyllur apo stok zero: ajo ka ndodhur. Pranohet dhe shënohet në histori.
-4. **Stoku mund të shkojë nën zero.** Minusi tregon se mungon një pranim ose duhet inventar.
+4. **Stoku mund të shkojë nën zero.** Minusi tregon se mungon një pranim ose duhet inventar. Arka e paralajmëron arkëtarin; pronari mund ta ndalë ose ta lejojë pa pyetur.
 5. **Numërim i verbër.** Arkëtari nuk e sheh shumën e pritur para se t'i numërojë paratë.
 6. **Anulim** vetëm derisa arka është e hapur; më vonë bëhet **kthim**, sepse paratë dalin nga arka e sotme.
 7. **Kosto ruhet në çastin e shitjes** (mesatare e ponderuar), prandaj fitimi i kaluar nuk ndryshon kur ndryshon çmimi i blerjes.
@@ -30,7 +30,8 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 ## Kufizimet e tanishme
 
 - **Kuponi fiskal nuk është provuar me shërbimin e ATK-së** dhe programi nuk është i certifikuar. Derisa të ndizet gjendja e vërtetë, në kupon shkruhet se nuk është fiskal.
-- Çelësi i nënshkrimit ruhet në databazën lokale të pajisjes: mbrohet nga llogaria dhe enkriptimi i diskut të kompjuterit.
+- Në Linux dhe telefon çelësi i databazës lokale ruhet në një skedar të përdoruesit; vetëm në Windows e mbyll sistemi.
+- Kopja e një marketi nuk ka fotot e faturave dhe fjalëkalimet.
 - Produktet e reja, çmimet, transferet, punëtorët dhe cilësimet duan internet.
 - Çmimi i një produkti është i njëjtë në të gjitha pikat e një pronari.
 - Terminali i kartelave nuk është i lidhur: arkëtari e konfirmon pagesën me dorë.
@@ -41,7 +42,7 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 1. **Certifikimi te ATK-ja (Kosovë).** Kodi është gati sipas dokumentimit publik; duhen Application ID, prova me shërbimin e tyre dhe konfirmimi i formatit të nënshkrimit (tani DER).
 2. **Prova me pajisje të vërteta**: printer termik, sirtar, skaner dhe peshore në kompjuterin e një marketi.
 3. **Llogaritë e dyqaneve**: Apple Developer dhe Google Play, çelësi i Android-it, certifikata e Windows-it.
-4. Kopje rezervë jashtë serverit dhe monitorim; lidhja me terminalin e bankës; njoftimet push për stok, skadencë dhe diferenca.
+4. Zgjedhja e depos me qira për kopjet, njoftimi me email kur një kopje dështon, kontrolli i sigurisë nga një ekspert i pavarur; lidhja me terminalin e bankës; njoftimet push për stok, skadencë dhe diferenca.
 5. Oferta («2 për 1», çmim me orar), çmime të ndryshme sipas pikës, karta e besnikërisë.
 6. Leximi automatik i faturës së furnizimit nga fotoja, gjuhë të tjera.
 7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.

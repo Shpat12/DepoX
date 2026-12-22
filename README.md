@@ -7,7 +7,7 @@ Program për markete, minimarkete dhe dyqane: arka (POS), stoku, furnizimi, borx
 | Aplikacioni | Flutter, me databazë lokale SQLite (`app/`) |
 | Serveri | Java 21, Spring Boot, REST (`backend/`) |
 | Databaza | PostgreSQL me Row Level Security |
-| Vendosja | Docker Compose, Caddy (HTTPS), kopje rezervë çdo natë |
+| Vendosja | Docker Compose, Caddy (HTTPS), kopje rezervë çdo 5 minuta |
 
 ## 1. Serveri
 
@@ -94,27 +94,68 @@ Te **Cilësimet → Kuponi fiskal** ka tri gjendje: i fikur, provë dhe i vërte
 
 ## Kopjet rezervë
 
-Ruhen te `./backups` (14 të fundit). Kopjojini rregullisht edhe jashtë serverit. Rikthimi, me serverin të ndalur:
+Shërbimi `backup` punon vetë:
+
+| Çka | Sa shpesh | Sa mbahen |
+|---|---|---|
+| Databaza e plotë; çdo kopje rikthehet në provë para se të quhet e mirë | çdo natë | 7 ditore, 4 javore, 12 mujore |
+| Ndryshimet, që të kthehemi në një çast të caktuar | çdo 5 minuta | 1 deri 2 javë |
+| Fotot e faturave | secila një herë | të gjitha |
+
+Ruhen te `./backups`. Gjendjen e tyre e sheh Super Admin-i në aplikacion.
+
+### 1. Çelësat, që kopjet të jenë të enkriptuara
+
+Bëhet **një herë**, menjëherë pas instalimit:
+
+```bash
+docker compose exec backup kopje celesat
+```
+
+Shfaqen dy çelësa. Ruajini në letër, në dy vende larg serverit. **Mjafton njëri; pa asnjërin, kur prishet serveri, kopjet nuk hapen më nga askush.** Kopjet kanë të dhënat e të gjitha marketeve, prandaj çelësat i mban vetëm ai që e drejton serverin.
+
+### 2. Kopja jashtë serverit
+
+Pa të, zjarri ose vjedhja e merr edhe serverin edhe kopjet. Te `.env` zgjidhni njërën:
+
+- `BACKUP_DISK=E:/kopje`: disk tjetër ose dosje rrjeti.
+- `BACKUP_REMOTE=jashte:emri-i-depos/marketetos` me `BACKUP_REMOTE_ENDPOINT`, `BACKUP_REMOTE_KEY` dhe `BACKUP_REMOTE_SECRET`: depo S3 me qira. Jepini çelësit **vetëm të drejtë leximi dhe shkrimi, jo fshirjeje**, që as një virus në server të mos i fshijë; fshirjen e të vjetrave bëjeni me rregull të vetë depos (p.sh. `ditore/` pas 30 ditësh).
+
+Pastaj `docker compose up -d`. Jashtë dërgohen vetëm kopje të enkriptuara.
+
+### 3. Rikthimi
+
+Lista e kopjeve:
+
+```bash
+docker compose exec backup kopje lista
+```
+
+Për t'u kthyer në një çast, p.sh. para një fshirjeje të gabuar, krijoni fillimisht kopjen e atij çasti:
+
+```bash
+docker compose exec backup kopje ne-kohe "2026-12-22 14:35"
+```
+
+Rikthimi i një kopjeje, me emrin nga lista:
 
 ```bash
 docker compose stop app
 ```
 
 ```bash
-docker compose exec backup pg_restore -d marketetos --clean --if-exists /backups/EMRI.dump
+docker compose exec backup kopje rikthe EMRI
 ```
 
 ```bash
 docker compose start app
 ```
 
-Për server të ri, nisni fillimisht serverin një herë (krijon rolin `app_tenant`), pastaj riktheni.
+Gjendja e mëparshme ruhet vetë para rikthimit (`para-rikthimit-…`). Në një **server të ri**: nisni serverin një herë, kopjoni dosjen e kopjeve te `./backups` dhe riktheni njësoj; kërkohet njëri nga çelësat në letër.
 
-Kopja përmban të dhënat e të gjitha marketeve. Kur e nxirrni jashtë serverit, ruajeni të enkriptuar, p.sh.:
+### Kopja e një marketi
 
-```bash
-gpg --symmetric --cipher-algo AES256 backups/EMRI.dump
-```
+Pronari, te Cilësimet → Siguria e të dhënave, krijon kodin e vet dhe ruan tërë marketin e tij në një skedar të enkriptuar. Super Admin-i e kthen me «Rikthe nga kopja», në një server ku ai market nuk ekziston. Punëtorët kthehen pa fjalëkalime dhe pa fotot e faturave.
 
 ## Siguria
 
@@ -122,10 +163,13 @@ gpg --symmetric --cipher-algo AES256 backups/EMRI.dump
 - **Kyçja:** 8 gabime për llogari nga e njëjta adresë, ose 40 nga një adresë për çdo llogari, e ndalin për 10 minuta. Bllokimi shënohet te «Historia». Fjalëkalimet që gjenden lehtë refuzohen.
 - **Ndarja e marketeve:** e bën vetë databaza (Row Level Security), jo vetëm programi. Serveri lidhet me përdorues pa të drejta administratori.
 - **Dy hapa:** te Cilësimet ndizet kodi nga telefoni (Google Authenticator e të ngjashme). Rekomandohet për Super Admin-in dhe pronarët.
-- **Pajisja:** te Cilësimet ndizet kyçja e ekranit me PIN. Telefon i humbur: ndryshoni fjalëkalimin e llogarisë, sesioni i tij mbyllet menjëherë.
+- **Të dhënat në pajisje:** databaza lokale është e enkriptuar. Në Windows çelësin e mbyll vetë sistemi, prandaj **Windows-i duhet të ketë fjalëkalim**; në Linux ruhet në një skedar të përdoruesit, prandaj ndizni edhe enkriptimin e diskut. Një kopje e çelësit ruhet te serveri: nëse humb, pronari e hap përsëri te Cilësimet. Pronari mund ta fikë enkriptimin, me fjalëkalim; kjo shënohet te «Historia».
+- **Shitjet pa internet:** gjenden vetëm në atë pajisje derisa të dërgohen. Te Cilësimet ndizet kopja e tyre në USB ose në një dosje të përbashkët të një arke tjetër. Pas 1 ore del paralajmërim.
+- **Telefon ose kompjuter i humbur:** ndryshoni fjalëkalimin e llogarisë, sesioni i tij mbyllet menjëherë.
+- **Prova e sulmit:** `security/sulmi.py` lexon çdo endpoint nga kodi dhe provon SQL injection, qasjen te marketi tjetër, të drejtat e secilit rol, sesionet, gjetjen e fjalëkalimit, skedarët dhe mbingarkesën. Ekzekutohet në çdo ndryshim, vetëm mbi një server prove. Nuk e zëvendëson kontrollin nga një ekspert i pavarur.
 - **Bibliotekat:** CI kontrollon në çdo ndryshim për dobësi të njohura.
 
-Çfarë mbetet te ju: përditësoni sistemin e serverit, lini të hapura vetëm portat 80 dhe 443, dhe ndizni enkriptimin e diskut (BitLocker, LUKS) në kompjuterët e marketit.
+Çfarë mbetet te ju: përditësoni sistemin e serverit, lini të hapura vetëm portat 80 dhe 443, dhe ndizni enkriptimin e diskut (BitLocker, LUKS). Kush e administron serverin mund t'i lexojë të dhënat e marketeve; shkruajeni këtë në kontratë.
 
 ## Zhvillimi
 
@@ -149,7 +193,7 @@ cd backend && mvn test
 cd app && flutter analyze && flutter test
 ```
 
-Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të freskët: `full_test` (pronari, të gjitha modulet), `roles_test` (arkëtari, depoisti, pronari me internet që shkëputet) dhe `admin_test` (Super Admin-i):
+Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të freskët: `full_test` (pronari, të gjitha modulet), `roles_test` (arkëtari, depoisti, pronari me internet që shkëputet), `errors_test` (gabimet njerëzore, siguria e të dhënave, menaxheri, financieri) dhe `admin_test` (Super Admin-i):
 
 ```bash
 cd app && flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080
