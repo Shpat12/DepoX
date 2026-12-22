@@ -202,11 +202,11 @@ loop() {
   while true; do
     today=$(date +%Y%m%d)
     if [ "$(cat "$D/.nata" 2>/dev/null)" != "$today" ] && { [ "$(date +%H)" -ge 2 ] || [ ! -e "$D/.nata" ]; }; then
-      exec 9>"$D/.radha"; flock 9
+      exec 9>/tmp/kopje.radha; flock 9
       if all; then echo "$today" >"$D/.nata"; else say "Kopja dështoi, provohet përsëri pas pak"; exec 9>&-; sleep 600; fi
     fi
     # Rikthimi me dorë dhe puna e vazhdueshme nuk bëhen njëkohësisht.
-    exec 9>"$D/.radha"; flock 9
+    exec 9>/tmp/kopje.radha; flock 9
     if wal; then
       if [ $((i % 5)) = 0 ]; then offsite || true; fi
       # Një herë në 15 minuta shënohet se ndryshimet po ruhen.
@@ -217,7 +217,7 @@ loop() {
   done
 }
 
-case "${1:-}" in celesat | tani | rikthe | ne-kohe) exec 9>"$D/.radha"; flock 9 ;; esac
+case "${1:-}" in celesat | tani | rikthe | ne-kohe) exec 9>/tmp/kopje.radha; flock 9 ;; esac
 case "${1:-}" in
   celesat) keys ;;
   tani) all ;;

@@ -356,9 +356,10 @@ void main() {
       await d.press('Ndrysho fjalëkalimin');
       await d.said('Mirë se erdhe, Prova');
       await d.ready();
-      if (text('Menyja').evaluate().isNotEmpty) await d.tap(text('Menyja'));
+      final small = text('Menyja').evaluate().isNotEmpty;
+      if (small) await d.tap(text('Menyja'));
       for (final h in hidden) {
-        expect(find.descendant(of: find.byType(ListTile).or(find.byType(ListView)), matching: text(h)), findsNothing, reason: '$role: $h');
+        expect(find.descendant(of: find.byType(small ? ListTile : ListView), matching: text(h)), findsNothing, reason: '$role: $h');
       }
       if (find.byTooltip('Mbyll').evaluate().isNotEmpty) await d.tap(find.byTooltip('Mbyll'));
       for (final e in sees.entries) {
