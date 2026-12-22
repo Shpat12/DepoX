@@ -65,6 +65,9 @@ void main() {
       await type(e.key, e.value);
     }
     await press('Krijo marketin');
+    while (find.text('Krijo marketin').evaluate().isNotEmpty) {
+      await t.pump(const Duration(milliseconds: 60));
+    }
     await wait(find.text('Market $user'));
     await shot('11-admin');
     await t.tap(find.text('Market $user'));
