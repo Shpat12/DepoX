@@ -379,7 +379,7 @@ class _PosPageState extends State<PosPage> {
         Row(children: [
           Expanded(
               child: TextField(
-                  key: const ValueKey('f:Skano ose kërko produkt'), controller: search, focusNode: focus, autofocus: !isPhoneOs, autocorrect: false, enableSuggestions: false, textInputAction: TextInputAction.none,
+                  key: const ValueKey('f:Skano ose kërko produkt'), controller: search, focusNode: focus, autofocus: !isPhoneOs, autocorrect: false, enableSuggestions: false, textInputAction: keepFocus,
                   onChanged: (_) => setState(() {}), onSubmitted: (_) => submit(), style: const TextStyle(fontSize: 16),
                   decoration: InputDecoration(hintText: 'Skano ose kërko (3*kod për tri copë)', prefixIcon: const Icon(LucideIcons.search, size: 18), suffixIcon: search.text.isEmpty ? null : IconButton(tooltip: 'Pastro', icon: const Icon(LucideIcons.x, size: 17), onPressed: () => setState(search.clear))))),
           if (isPhoneOs) ...[const SizedBox(width: 8), IcoBtn(LucideIcons.camera, 'Skano me kamerë', camera, boxed: true)],

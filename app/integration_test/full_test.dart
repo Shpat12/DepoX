@@ -485,7 +485,12 @@ void main() {
     expect(split.s('methods'), 'card,cash,credit');
     expect(split.n('discount') > 0, isTrue);
     if (find.byTooltip('Mbyll shportën').evaluate().isNotEmpty) await tap(find.byTooltip('Mbyll shportën'));
-    await scan('4006381333931');
+    // Kodi i shkruar me dorë, me tastierën e telefonit.
+    await type('Skano ose kërko produkt', '4006381333931');
+    await t.testTextInput.receiveAction(keepFocus);
+    await tick(300);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tick(500);
     await basket();
     await press('Kartelë');
     await press('Pagesa u krye');

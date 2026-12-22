@@ -13,6 +13,9 @@ import 'theme.dart';
 
 bool get isPhoneOs => Platform.isAndroid || Platform.isIOS;
 
+/// Enter pa e lëshuar fushën, që skaneri të vazhdojë me kodin tjetër. iPhone nuk e njeh «none».
+TextInputAction get keepFocus => isPhoneOs ? TextInputAction.unspecified : TextInputAction.none;
+
 /* ── Njoftimet ── */
 class _Toast {
   _Toast(this.text, this.bad, this.action, this.run);
@@ -544,7 +547,7 @@ class _TxtState extends State<Txt> {
         key: ValueKey('f:${w.label}'), controller: w.c, focusNode: focus, autofocus: w.auto, enabled: w.enabled, obscureText: w.secret && !show, maxLength: w.max,
         autocorrect: !(w.plain || w.secret || w.number), enableSuggestions: !(w.plain || w.secret), textCapitalization: w.plain || w.secret ? TextCapitalization.none : TextCapitalization.sentences,
         keyboardType: w.number ? const TextInputType.numberWithOptions(decimal: true) : w.keyboard,
-        textInputAction: w.enter ? TextInputAction.done : TextInputAction.none, onChanged: w.onChanged,
+        textInputAction: w.enter ? TextInputAction.done : keepFocus, onChanged: w.onChanged,
         style: TextStyle(fontSize: w.big ? 26 : 16, fontWeight: w.big ? FontWeight.w700 : null, fontFeatures: w.number ? _num : null),
         decoration: InputDecoration(hintText: w.placeholder, counterText: '', suffixIcon: w.secret ? IconButton(tooltip: show ? 'Fshih' : 'Shfaq', icon: Icon(show ? LucideIcons.eyeOff : LucideIcons.eye, size: 18), onPressed: () => setState(() => show = !show)) : null),
         onFieldSubmitted: (_) {
