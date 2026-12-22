@@ -9,6 +9,7 @@ import '../core/json.dart';
 import '../core/money.dart';
 import '../core/print.dart';
 import '../core/session.dart';
+import '../lock.dart';
 import '../main.dart';
 import '../ui.dart';
 
@@ -18,7 +19,7 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
   @override
   Widget build(BuildContext context) => PageBody(title: 'Cilësimet', children: [
-        Cols(min: 380, [const _Device(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places()], const PasswordPanel()]),
+        Cols(min: 380, [const _Device(), const _Lock(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places()], const PasswordPanel()]),
       ]);
 }
 
@@ -53,6 +54,30 @@ class _DeviceState extends State<_Device> with Busy {
           FutureBuilder(future: info, builder: (_, s) => Muted('Serveri ${Uri.parse(api.base).host}, versioni ${s.data?.version ?? ''}')),
         ]));
       });
+}
+
+class _Lock extends StatefulWidget {
+  const _Lock();
+  @override
+  State<_Lock> createState() => _LockState();
+}
+
+class _LockState extends State<_Lock> {
+  final pin = ctl();
+  String minutes = '${lock.minutes}';
+  @override
+  Widget build(BuildContext context) => Panel(title: 'Kyçja e ekranit', child: Gap([
+        Text(lock.on ? 'E ndezur: ekrani kyçet pas ${lock.minutes} minutash pa punë dhe hapet me PIN-in tuaj, edhe pa internet.' : 'Kur largoheni nga pajisja, ekrani kyçet vetë dhe hapet me PIN. Kështu askush nuk e përdor llogarinë tuaj.'),
+        FormBox(cancel: false, submit: lock.on ? 'Ndrysho PIN-in' : 'Ndiz kyçjen', extra: lock.on ? Btn('Fike', () => setState(lock.clear)) : null, onSave: () async {
+          lock.set(pin.text, int.parse(minutes));
+          pin.clear();
+          setState(() {});
+          toast('Kyçja e ekranit u ndez.');
+        }, children: [
+          Half(Txt('PIN-i i ri', pin, required: true, secret: true, max: 8, keyboard: TextInputType.number, hint: '4 deri në 8 shifra')),
+          Half(Sel('Kyçet pas', minutes, [for (final m in [1, 2, 5, 10, 30]) ('$m', '$m min')], (v) => setState(() => minutes = v))),
+        ]),
+      ]));
 }
 
 class _Printers extends StatefulWidget {

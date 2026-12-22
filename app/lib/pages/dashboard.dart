@@ -35,6 +35,7 @@ class _DashboardPageState extends State<DashboardPage> with Queries {
       if (o('today') case final t?) Stat('Shitjet sot', money(t.n('revenue')), sub: '${t.i('sales')} shitje${t.has('profit') ? ', fitimi ${money(t.n('profit'))}' : ''}'),
       if (o('yesterday') case final t?) Stat('Dje', money(t.n('revenue')), sub: '${t.i('sales')} shitje'),
       if (o('month') case final t?) Stat('Ky muaj', money(t.n('revenue')), sub: t.has('profit') ? 'Fitimi bruto ${money(t.n('profit'))}' : '${t.i('sales')} shitje'),
+      if (o('allTime') case final t?) Stat('Shitjet gjithsej', money(t.n('revenue')), sub: '${t.i('sales')} shitje'),
       if (o('mine') case final t?) Stat('Shitjet e mia sot', money(t.n('revenue')), sub: '${t.i('sales')} shitje'),
       if (tills != null) Stat('Në arka tani', money(tills.fold(0.0, (a, t) => a! + t.n('cash'))), sub: tills.isEmpty ? 'Asnjë arkë e hapur' : '${tills.length} arkë e hapur'),
       if (debt != null) Stat('Borxhi ndaj distributorëve', money(debt.n('total')), sub: debt.n('overdue') > 0 ? '${money(debt.n('overdue'))} me vonesë' : 'Asgjë me vonesë', bad: debt.n('overdue') > 0),
@@ -43,7 +44,7 @@ class _DashboardPageState extends State<DashboardPage> with Queries {
     return Gap(by: 16, [
       if (stats.isNotEmpty) Stats(stats),
       Cols([
-        if (l('days') case final x?) Panel(title: 'Shitjet, 14 ditët e fundit', child: Bars([for (final i in x) (label: fmtDate(i.s('day')), short: '${i.s('day').substring(8)}.${i.s('day').substring(5, 7)}', value: i.n('revenue'), note: '${i.i('sales')} shitje')])),
+        if (l('days') case final x?) Panel(title: 'Shitjet, 14 ditët e fundit', actions: [_link('Raportet', 'reports'), _link('Financat', 'finance')], child: Bars([for (final i in x) (label: fmtDate(i.s('day')), short: '${i.s('day').substring(8)}.${i.s('day').substring(5, 7)}', value: i.n('revenue'), note: '${i.i('sales')} shitje')])),
         if (l('top') case final x?) Panel(title: 'Më të shiturat, 7 ditë', child: HBars([for (final t in x) (name: t.s('name'), value: t.n('revenue'), sub: '${qty(t.n('qty'))} ${t.s('unit')}')])),
         if (l('stores') case final x?) Panel(title: 'Pikat e shitjes sot', child: HBars([for (final s in x) (name: s.s('name'), value: s.n('revenue'), sub: '${s.i('sales')} shitje')])),
         if (l('lowStock') case final x?)

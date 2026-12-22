@@ -8,6 +8,8 @@ import 'core/local.dart';
 import 'core/offline.dart';
 import 'core/print.dart';
 import 'core/session.dart';
+import 'files.dart';
+import 'lock.dart';
 import 'pages/settings.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -28,6 +30,9 @@ Future<void> boot([String? dbPath]) async {
   offline = Offline(local, api);
   printer = PrintService(local);
   session = Session();
+  session.onSignedOut = lock.clear;
+  lock.start();
+  clearDocs().ignore();
   themeMode.value = switch (local.get('theme')) { 'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system };
 }
 
@@ -67,7 +72,7 @@ class _MarketetOSState extends State<MarketetOS> {
           title: 'MarketetOS', debugShowCheckedModeBanner: false, navigatorKey: nav,
           theme: appTheme(Brightness.light), darkTheme: appTheme(Brightness.dark), themeMode: mode,
           locale: const Locale('sq'), supportedLocales: const [Locale('sq')], localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          builder: (_, child) => Toasts(child: child!),
+          builder: (_, child) => Toasts(child: LockGate(child: child!)),
           home: ListenableBuilder(
             listenable: session,
             builder: (_, _) => switch (session.stage) {

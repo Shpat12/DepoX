@@ -12,6 +12,7 @@ import '../core/dates.dart';
 import '../core/json.dart';
 import '../core/money.dart';
 import '../core/session.dart';
+import '../lock.dart';
 import '../main.dart';
 import '../scanner.dart';
 import '../theme.dart';
@@ -197,7 +198,7 @@ class _PosPageState extends State<PosPage> {
   /// Skaneri fizik shkruan si tastierë. Kur asnjë fushë nuk është e zgjedhur, shkronjat dhe Enter-in i merr arka vetë,
   /// që kodi të mos shtypë butonin e fundit të prekur.
   KeyEventResult _key(KeyEvent e) {
-    if (e is KeyUpEvent || !mounted || cat == null || reg?.sn('shiftId') == null || ModalRoute.of(context)?.isCurrent != true) return KeyEventResult.ignored;
+    if (e is KeyUpEvent || lock.locked || !mounted || cat == null || reg?.sn('shiftId') == null || ModalRoute.of(context)?.isCurrent != true) return KeyEventResult.ignored;
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.f2) {
       focus.requestFocus();

@@ -22,7 +22,7 @@ class SalesPage extends StatefulWidget {
 
 class _SalesPageState extends State<SalesPage> with Queries {
   Period p = (from: today(), to: today());
-  String text = '', status = '', method = '', user = '';
+  String text = '', status = '', method = '', user = '', fromHour = '0', toHour = '24';
   int at = 0;
   late final q = query(), names = query();
   void set(void Function() f) => setState(() {
@@ -32,7 +32,7 @@ class _SalesPageState extends State<SalesPage> with Queries {
 
   @override
   Widget build(BuildContext context) {
-    q.use('/sales${qs({'storeId': session.storeId, 'from': p.from, 'to': p.to, 'q': text.trim(), 'status': status, 'method': method, 'userId': user, 'page': at})}');
+    q.use('/sales${qs({'storeId': session.storeId, 'from': p.from, 'to': p.to, 'q': text.trim(), 'status': status, 'method': method, 'userId': user, 'fromHour': fromHour == '0' ? '' : fromHour, 'toHour': toHour == '24' ? '' : toHour, 'page': at})}');
     names.use(session.can('sales.view') ? '/staff/names' : null);
     final t = q.row?.j('totals'), rows = q.row?.l('rows') ?? const [];
     return PageBody(title: 'Historia e shitjeve', sub: t == null ? null : '${t.i('count')} shitje, ${money(t.n('total'))}', onRefresh: q.reload, children: [
@@ -41,6 +41,11 @@ class _SalesPageState extends State<SalesPage> with Queries {
         SearchBox('Nr. i shitjes ose produkti', (v) => set(() => text = v)),
         Sel('Statusi', status, const [('', 'Çdo status'), ('completed', 'Të kryera'), ('voided', 'Të anuluara'), ('returned', 'Me kthime')], (v) => set(() => status = v), bare: true),
         Sel('Pagesa', method, const [('', 'Çdo pagesë'), ('cash', 'Cash'), ('card', 'Kartelë'), ('credit', 'Borxh')], (v) => set(() => method = v), bare: true),
+        Sel('Nga ora', fromHour, [('0', 'Nga çdo orë'), for (var h = 1; h < 24; h++) ('$h', 'Nga ora $h:00')], (v) => set(() {
+              fromHour = v;
+              if (int.parse(toHour) <= int.parse(v)) toHour = '24';
+            }), bare: true),
+        Sel('Deri në orën', toHour, [for (var h = int.parse(fromHour) + 1; h < 24; h++) ('$h', 'Deri në $h:00'), ('24', 'Deri në fund')], (v) => set(() => toHour = v), bare: true),
         if (names.data != null) Sel('Punëtori', user, [('', 'Çdo punëtor'), for (final n in names.list) (n.s('id'), n.s('name'))], (v) => set(() => user = v), bare: true),
       ]),
       Load(q, () => Gap([

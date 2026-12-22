@@ -21,6 +21,9 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     Timer.periodic(const Duration(seconds: 15), (_) => tick());
   }
 
+  /// PIN-i i ekranit i takon përdoruesit që doli.
+  void Function() onSignedOut = () {};
+
   Stage stage = Stage.opening;
   J? _me;
   J get me => _me!;
@@ -89,18 +92,20 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> logout() async {
     await api.call('/auth/logout', method: 'POST');
-    // Të dhënat e marketit nuk mbeten në pajisje për përdoruesin tjetër; shitjet e padërguara po.
+    // Shporta nuk i mbetet përdoruesit tjetër; shitjet e padërguara ruhen derisa të dërgohen.
     for (final k in ['cart', 'held', 'lastReceipt']) {
       local.set(k, null);
     }
-    local.clearCatalogs();
     _signedOut();
   }
 
   void _signedOut() {
     api.setToken(null);
     local.set('me', null);
+    // Katalogu ka edhe borxhet e klientëve: fshihet edhe kur llogaria mbyllet nga largësia, p.sh. telefon i humbur.
+    local.clearCatalogs();
     _me = null;
+    onSignedOut();
     if (stage != Stage.server) _to(Stage.login);
   }
 

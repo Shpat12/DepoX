@@ -29,8 +29,16 @@ Future<Doc?> pickInvoice(BuildContext context) async {
   return x == null ? null : (name: 'fatura.jpg', bytes: await x.readAsBytes());
 }
 
+Future<Directory> _docs() async => Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}marketetos');
+
+/// Faturat e hapura më parë nuk mbeten në pajisje.
+Future<void> clearDocs() async {
+  final d = await _docs();
+  if (await d.exists()) await d.delete(recursive: true);
+}
+
 Future<void> openDoc(Doc d) async {
-  final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}marketetos');
+  final dir = await _docs();
   await dir.create(recursive: true);
   // Emri vjen nga serveri: hiqen shenjat që mund të dalin nga dosja.
   final name = d.name.replaceAll(RegExp(r'[^\w. \-ëçËÇ]'), '_').replaceFirst(RegExp(r'^\.+'), '');

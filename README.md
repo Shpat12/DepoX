@@ -17,7 +17,7 @@ Duhet një kompjuter ose server me Docker.
 cp .env.example .env
 ```
 
-Te `.env` vendosni `DB_PASSWORD` dhe `DOMAIN`:
+Te `.env` vendosni `DB_PASSWORD` (fjalëkalim i gjatë i rastit, p.sh. `openssl rand -hex 24`) dhe `DOMAIN`:
 
 - **Server me qira:** domeni që tregon te serveri, p.sh. `market.shembull.com`. HTTPS aktivizohet vetë; portat 80 dhe 443 duhet të jenë të hapura.
 - **Server lokal:** IP-ja e kompjuterit në rrjet, p.sh. `192.168.1.10`. Jepini kompjuterit IP të pandryshueshme te ruteri.
@@ -76,6 +76,22 @@ docker compose start app
 
 Për server të ri, nisni fillimisht serverin një herë (krijon rolin `app_tenant`), pastaj riktheni.
 
+Kopja përmban të dhënat e të gjitha marketeve. Kur e nxirrni jashtë serverit, ruajeni të enkriptuar, p.sh.:
+
+```bash
+gpg --symmetric --cipher-algo AES256 backups/EMRI.dump
+```
+
+## Siguria
+
+- **Lidhja:** vetëm HTTPS. Aplikacioni refuzon çdo adresë pa të, përveç vetë kompjuterit të serverit.
+- **Kyçja:** 8 gabime për llogari nga e njëjta adresë, ose 40 nga një adresë për çdo llogari, e ndalin për 10 minuta. Bllokimi shënohet te «Historia». Fjalëkalimet që gjenden lehtë refuzohen.
+- **Ndarja e marketeve:** e bën vetë databaza (Row Level Security), jo vetëm programi. Serveri lidhet me përdorues pa të drejta administratori.
+- **Pajisja:** te Cilësimet ndizet kyçja e ekranit me PIN. Telefon i humbur: ndryshoni fjalëkalimin e llogarisë, sesioni i tij mbyllet menjëherë.
+- **Bibliotekat:** CI kontrollon në çdo ndryshim për dobësi të njohura.
+
+Çfarë mbetet te ju: përditësoni sistemin e serverit, lini të hapura vetëm portat 80 dhe 443, dhe ndizni enkriptimin e diskut (BitLocker, LUKS) në kompjuterët e marketit.
+
 ## Zhvillimi
 
 Serveri kërkon Java 21, Maven dhe PostgreSQL me përdoruesin `marketetos` (`CREATEROLE`) dhe databazat `marketetos`, `marketetos_test`. Aplikacioni kërkon Flutter 3.50.4.
@@ -98,7 +114,7 @@ cd backend && mvn test
 cd app && flutter analyze && flutter test
 ```
 
-Prova e plotë hap aplikacionin e vërtetë mbi një server demo të freskët (shitje, pa internet, borxh, mbyllje arke, kthim, pranim malli, printer):
+Prova e plotë hap aplikacionin e vërtetë mbi një server demo të freskët dhe kalon nëpër të gjitha modulet:
 
 ```bash
 cd app && flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080

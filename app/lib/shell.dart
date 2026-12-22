@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/json.dart';
 import 'core/session.dart';
+import 'lock.dart';
 import 'main.dart';
 import 'pages/admin.dart';
 import 'pages/audit.dart';
@@ -37,6 +41,9 @@ final List<_Nav> _nav = [
   (id: 'settings', label: 'Cilësimet', icon: LucideIcons.settings, perms: [], page: SettingsPage.new),
 ];
 
+final _alerts = ValueNotifier(0);
+Widget _badge(String id, Widget icon) => id != 'stock' || _alerts.value == 0 || !session.can('stock.view') ? icon : Badge(label: Text('${_alerts.value}'), child: icon);
+
 /// Faqja e hapur; e ndryshojnë menyja dhe lidhjet brenda faqeve.
 final page = ValueNotifier('home');
 
@@ -58,6 +65,32 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     page.value = 'home';
+    page.addListener(_check);
+    timer = Timer.periodic(const Duration(minutes: 3), (_) => _check());
+    _check();
+  }
+
+  @override
+  void dispose() {
+    page.removeListener(_check);
+    timer.cancel();
+    super.dispose();
+  }
+
+  late final Timer timer;
+  DateTime? _asked;
+
+  /// Numri te «Stoku»: produktet afër përfundimit ose skadencës, i dukshëm nga çdo faqe.
+  Future<void> _check() async {
+    final now = DateTime.now();
+    if (session.superAdmin || !session.can('stock.view') || !api.online.value || (_asked != null && now.difference(_asked!).inSeconds < 20)) return;
+    _asked = now;
+    try {
+      final r = J.of(await api.call('/alerts${qs({'storeId': session.storeId})}'));
+      if (mounted) _alerts.value = r.i('low') + r.i('expiring');
+    } catch (_) {
+      // Provohet përsëri herën tjetër.
+    }
   }
 
   @override
@@ -68,7 +101,7 @@ class _ShellState extends State<Shell> {
         const Expanded(child: AdminPage()),
       ])));
     }
-    return ListenableBuilder(listenable: Listenable.merge([page, offline, api.online, session]), builder: (context, _) => _shell(context));
+    return ListenableBuilder(listenable: Listenable.merge([page, offline, api.online, session, lock, _alerts]), builder: (context, _) => _shell(context));
   }
 
   Widget _shell(BuildContext context) {
@@ -88,6 +121,7 @@ class _ShellState extends State<Shell> {
           if (!api.online.value) const Pill('Pa internet', Tone.warn),
           if (pending.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => offline.sync(session.businessId, retryFailed: true), child: Pill('${pending.length} pa dërguar', failed ? Tone.bad : Tone.warn))),
           if (!phone) Padding(padding: const EdgeInsets.only(left: 12), child: Muted(session.me.s('name'), small: false)),
+          if (lock.on) IcoBtn(LucideIcons.lock, 'Kyç ekranin', lock.now),
           IcoBtn(LucideIcons.logOut, 'Dil', () => _leave(context)),
         ]),
       ),
@@ -121,7 +155,7 @@ class _ShellState extends State<Shell> {
                     color: n == at ? Pal.tag : Colors.transparent, borderRadius: BorderRadius.circular(9), clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () => page.value = n.id,
-                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10), child: Row(children: [Icon(n.icon, size: 19, color: n == at ? Pal.tagInk : Colors.white), const SizedBox(width: 11), Expanded(child: Text(n.label, style: TextStyle(color: n == at ? Pal.tagInk : Colors.white, fontWeight: n == at ? FontWeight.w700 : FontWeight.w400)))])),
+                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10), child: Row(children: [_badge(n.id, Icon(n.icon, size: 19, color: n == at ? Pal.tagInk : Colors.white)), const SizedBox(width: 11), Expanded(child: Text(n.label, style: TextStyle(color: n == at ? Pal.tagInk : Colors.white, fontWeight: n == at ? FontWeight.w700 : FontWeight.w400)))])),
                     ),
                   ),
                 ),
@@ -132,20 +166,20 @@ class _ShellState extends State<Shell> {
 
   Widget _tabs(List<_Nav> nav, _Nav at) {
     final p = context.p, first = nav.take(4).toList();
-    Widget tab(String label, IconData icon, bool on, void Function() tap) => Expanded(
+    Widget tab(String label, IconData icon, bool on, void Function() tap, {String badge = ''}) => Expanded(
         child: Semantics(
             selected: on, button: true,
-            child: InkWell(onTap: tap, child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 21, color: on ? p.brand : p.muted), const SizedBox(height: 3), Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? p.brand : p.muted))])))));
+            child: InkWell(onTap: tap, child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(mainAxisSize: MainAxisSize.min, children: [_badge(badge, Icon(icon, size: 21, color: on ? p.brand : p.muted)), const SizedBox(height: 3), Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? p.brand : p.muted))])))));
     return Material(
       color: p.surface, shape: Border(top: BorderSide(color: p.line)),
       child: SafeArea(top: false, child: Row(children: [
-        for (final n in first) tab(n.label.split(' ').first, n.icon, n == at, () => page.value = n.id),
-        tab('Menyja', LucideIcons.menu, !first.contains(at), () => showModalBottomSheet<void>(
+        for (final n in first) tab(n.label.split(' ').first, n.icon, n == at, () => page.value = n.id, badge: n.id),
+        tab('Menyja', LucideIcons.menu, badge: first.any((n) => n.id == 'stock') ? '' : 'stock', !first.contains(at), () => showModalBottomSheet<void>(
             context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: p.surface,
             builder: (c) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
               Padding(padding: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Text(session.me.s('name'), style: const TextStyle(fontWeight: FontWeight.w700))), IcoBtn(LucideIcons.x, 'Mbyll', () => Navigator.pop(c))])),
               for (final n in nav)
-                ListTile(leading: Icon(n.icon, size: 20), title: Text(n.label), selected: n == at, selectedColor: p.brand, onTap: () {
+                ListTile(leading: _badge(n.id, Icon(n.icon, size: 20)), title: Text(n.label), selected: n == at, selectedColor: p.brand, onTap: () {
                   Navigator.pop(c);
                   page.value = n.id;
                 }),
