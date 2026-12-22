@@ -23,6 +23,9 @@ const _states = {'ordered': (Tone.warn, 'Në pritje'), 'received': (Tone.good, '
 Widget _pay(J r) => r.n('paid') >= r.n('total') ? const Pill('Paguar', Tone.good) : Pill('Mbeten ${money(r.n('total') - r.n('paid'))}', r.has('dueDate') && r.s('dueDate').compareTo(today()) < 0 ? Tone.bad : Tone.warn);
 String _inv(J p) => p.sn('invoiceNumber') ?? '#${p.i('number')}';
 
+/// Çmimi i njohur i blerjes. I panjohur (ose i fshehur për këtë punëtor) mbetet bosh: një 0 e harruar do ta prishte koston mesatare.
+String _known(double? v) => v == null || v == 0 ? '' : numText(v);
+
 /// Një rresht i faturës ose i porosisë.
 class _Item {
   _Item(this.p, {this.q = '1', required this.c, this.sale = ''});
@@ -140,7 +143,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     final id = newId(), invoice = ctl(), note = ctl(), paid = ctl(), reg = TillRef(), priced = session.can('products.price'), sid = store.s('id');
     var supplier = order?.s('supplierId') ?? '', date = today(), due = '', method = 'cash';
     Doc? file;
-    _Item item(J x, {String q = '1', double? c}) => _Item(x, q: q, c: numText(c ?? x.n('costPrice')), sale: numText(x.n('salePrice')));
+    _Item item(J x, {String q = '1', double? c}) => _Item(x, q: q, c: _known(c ?? x.nn('costPrice')), sale: numText(x.n('salePrice')));
     final items = [if (order != null) for (final i in order.l('items')) for (final x in list) if (x.s('id') == i.s('productId')) item(x, q: numText(i.n('qty')), c: i.n('unitCost'))];
     await modal<void>(context, 'Prano mall në ${store.s('name')}', wide: true, (m) => Live(builder: (_, set) {
           final total = items.fold(0, (a, i) => a + i.total), now = parseNum(paid.text) ?? 0;
@@ -149,7 +152,8 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
             final rows = [];
             for (final i in items) {
               final q = parseNum(i.q), c = parseNum(i.c);
-              if (q == null || q <= 0 || c == null || c < 0) throw Fail('Kontrolloni sasinë dhe çmimin e «${i.p.s('name')}».');
+              if (q == null || q <= 0) throw Fail('Kontrolloni sasinë e «${i.p.s('name')}».');
+              if (c == null || c < 0) throw Fail('Shkruani çmimin e blerjes për «${i.p.s('name')}», siç është në faturë.');
               rows.add({'productId': i.p.s('id'), 'qty': q, 'unitCost': c, 'expiryDate': i.exp.isEmpty ? null : i.exp, 'salePrice': priced && parseNum(i.sale) != i.p.nn('salePrice') ? parseNum(i.sale) : null});
             }
             final pay = parseNum(paid.text) ?? 0, firm = names.where((x) => x.$1 == supplier).firstOrNull?.$2 ?? '';
@@ -258,7 +262,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
           }, required: true)),
           Half(Txt('Shënim', note)),
           Fetch('/products?storeId=${store.s('id')}', (_, q) => ProductSearch(q.list, (x) => set(() {
-                if (!items.any((i) => i.p.s('id') == x.s('id'))) items.add(_Item(x, c: numText(prices[x.s('id')] ?? x.n('costPrice'))));
+                if (!items.any((i) => i.p.s('id') == x.s('id'))) items.add(_Item(x, c: _known(prices[x.s('id')] ?? x.nn('costPrice'))));
               }))),
           Tbl<_Item>([...items], [
             Col('Produkti', (i) => two(i.p.s('name'), m.phone ? 'Stoku ${qty(i.p.n('qty'))}' : null)), Col('Stoku', (i) => qty(i.p.n('qty')), right: true, hide: true), Col('Sasia', (i) => Cell('Sasia: ${i.p.s('name')}', i.q, (v) => i.q = v), right: true, w: m.phone ? 92 : 110), Col('Çmimi', (i) => Cell('Çmimi: ${i.p.s('name')}', i.c, (v) => i.c = v), right: true, w: m.phone ? 92 : 110),

@@ -162,6 +162,10 @@ void main() {
     await d.choose('Distributori', 'Distributori Qendror');
     await d.search('oriz');
     await d.type('Sasia: Oriz 1kg', '12');
+    // Kostoja është e fshehur për depoistin: çmimi bosh nuk pranohet, që të mos hyjë malli me 0 €.
+    await d.tap(find.textContaining('Prano, '));
+    await d.said('Shkruani çmimin e blerjes');
+    await d.type('Çmimi i blerjes: Oriz 1kg', '1,40');
     await d.shot('33-pranimi-pa-internet');
     await d.tap(find.textContaining('Prano, '));
     await d.said('Malli u fut në stok. Dërgohet');
@@ -183,6 +187,7 @@ void main() {
     await plug();
     expect(await stock('Oriz 1kg'), 46);
     expect(await stock('Makarona 500g'), 55);
+    expect((await rows('/supply/purchases')).first.n('total'), 16.8);
     d.step('depoisti: pranimi, dëmtimi dhe inventari pa internet u dërguan');
 
     // PIN i harruar kur serveri nuk përgjigjet: dalja punon.
@@ -269,7 +274,8 @@ void main() {
     await d.shot('36-viti');
     final y = J.of(await api.call('/reports/year?year=${DateTime.now().year}')).j('total'), f = J.of(await api.call('/reports/finance?from=${DateTime.now().year}-01-01&to=${today()}'));
     expect([y.n('revenue'), y.n('vat'), y.n('netProfit')], [f.n('revenue'), f.n('vat'), f.n('netProfit')]);
-    await d.tab('Shitjet');
+    await d.go('home');
+    await d.go('reports');
     await d.choose('Grupimi', 'Sipas viteve');
     await d.wait(text('Orët më të ngarkuara'));
     final x = await api.download('/reports/accountant?from=${today(-30)}&to=${today()}');
