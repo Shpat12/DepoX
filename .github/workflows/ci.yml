@@ -29,3 +29,20 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nis gjithë sistemin
+        run: |
+          printf 'DB_PASSWORD=ci-prove\nADMIN_PASSWORD=ci-prove-1\nAPP_DEMO=true\n' > .env
+          docker compose up -d --build
+          for i in $(seq 40); do curl -skf https://localhost/actuator/health && break; sleep 3; done
+      - name: Kyçja përmes HTTPS dhe backup-i
+        run: |
+          curl -skf https://localhost/ | grep -q MarketetOS
+          curl -skf -c jar -H 'X-Requested-With: ci' -H 'Content-Type: application/json' -d '{"username":"pronari","password":"demo1234"}' https://localhost/api/auth/login
+          curl -skf -b jar https://localhost/api/dashboard | grep -q revenue
+          docker compose exec -T backup sh /backup.sh
+      - if: failure()
+        run: docker compose logs
