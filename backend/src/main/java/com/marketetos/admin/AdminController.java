@@ -4,7 +4,7 @@ import com.marketetos.core.*;
 import com.marketetos.core.Access.Kind;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import com.marketetos.auth.Passwords;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,12 +19,12 @@ import java.util.*;
 public class AdminController {
     private final Db db;
     private final BusinessSetup setup;
-    private final PasswordEncoder encoder;
+    private final Passwords passwords;
 
-    public AdminController(Db db, BusinessSetup setup, PasswordEncoder encoder) {
+    public AdminController(Db db, BusinessSetup setup, Passwords passwords) {
         this.db = db;
         this.setup = setup;
-        this.encoder = encoder;
+        this.passwords = passwords;
     }
 
     public record NewBusiness(@NotBlank @Size(max = 120) String name, String phone, String address, @NotBlank String ownerName,
@@ -52,7 +52,7 @@ public class AdminController {
     @PostMapping("/businesses")
     public Map<String, Object> create(@Valid @RequestBody NewBusiness in) {
         UUID id = setup.create(in.name().trim(), in.phone(), in.address(), "standard",
-                LocalDate.now().plusMonths(Math.max(in.trialMonths(), 0)), in.ownerName().trim(), in.username(), encoder.encode(in.password()), true);
+                LocalDate.now().plusMonths(Math.max(in.trialMonths(), 0)), in.ownerName().trim(), in.username(), passwords.hash(in.password(), in.username()), true);
         return Map.of("id", id);
     }
 
@@ -85,10 +85,11 @@ public class AdminController {
     @Access(kind = Kind.SUPER_ADMIN)
     @PostMapping("/businesses/{id}/reset-owner")
     public Map<String, Object> resetOwner(@PathVariable UUID id, @Valid @RequestBody Reset in) {
+        String username = db.one("select username from users where business_id = :b and kind = 'owner' order by created_at limit 1", "b", id).str("username");
         var o = db.one("""
                 update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null, active = true
                 where id = (select id from users where business_id = :b and kind = 'owner' order by created_at limit 1) returning id, username""",
-                "h", encoder.encode(in.password()), "b", id);
+                "h", passwords.hash(in.password(), username), "b", id);
         db.exec("delete from sessions where user_id = :u", "u", o.id("id"));
         return Map.of("username", o.str("username"));
     }

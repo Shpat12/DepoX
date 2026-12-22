@@ -1,6 +1,8 @@
 #!/bin/sh
 # Kopje rezervë. Shkruhet fillimisht si .part, që një kopje e ndërprerë të mos merret për të plotë.
 set -eu
+# Kopja përmban gjithë të dhënat e marketeve: e lexon vetëm pronari i skedarit.
+umask 077
 dir=${BACKUP_DIR:-/backups}
 f="$dir/marketetos-$(date +%Y%m%d-%H%M%S).dump"
 pg_dump -Fc -f "$f.part"

@@ -3,18 +3,27 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: marketetos
-      POSTGRES_USER: marketetos
+      # Administratori i databazës; përdoruesi i kufizuar «marketetos» krijohet nga init-db.sh
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Vendosni DB_PASSWORD te .env}
-    volumes: [db:/var/lib/postgresql/data]
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U marketetos"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U marketetos -d marketetos"]
       interval: 5s
       retries: 20
 
   app:
     build: .
     restart: unless-stopped
+    networks: [data, web]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db: { condition: service_healthy }
     environment:
@@ -28,6 +37,10 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on: [app]
+    networks: [web]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
     ports: ["80:80", "443:443"]
     environment:
       DOMAIN: ${DOMAIN:-localhost}
@@ -39,6 +52,8 @@ services:
   backup:
     image: postgres:17-alpine
     restart: unless-stopped
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db: { condition: service_healthy }
     environment:
@@ -50,6 +65,12 @@ services:
       - ./backups:/backups
       - ./deploy/backup.sh:/backup.sh:ro
     entrypoint: ["sh", "-c", "while true; do sh /backup.sh; sleep 86400; done"]
+
+# Databaza nuk shihet nga proxy-ja dhe as nga jashtë serverit.
+networks:
+  data:
+    internal: true
+  web:
 
 volumes:
   db:

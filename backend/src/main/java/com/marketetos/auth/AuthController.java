@@ -15,32 +15,44 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-    private static final int MAX_FAILS = 8;
+    /** Kufi i përgjithshëm për llogari, kundër tentimeve nga shumë vende njëherësh; ai i zakonshmi është te {@link LoginGuard}. */
+    private static final int MAX_FAILS = 50;
     private final Db db;
     private final SessionService sessions;
     private final PasswordEncoder encoder;
+    private final Passwords passwords;
+    private final LoginGuard guard;
     private final String dummyHash;
 
-    public AuthController(Db db, SessionService sessions, PasswordEncoder encoder) {
+    public AuthController(Db db, SessionService sessions, PasswordEncoder encoder, Passwords passwords, LoginGuard guard) {
         this.db = db;
         this.sessions = sessions;
         this.encoder = encoder;
+        this.passwords = passwords;
+        this.guard = guard;
         this.dummyHash = encoder.encode("x");
     }
 
-    public record Login(@NotBlank String username, @NotBlank @Size(max = 72) String password) {}
+    public record Login(@NotBlank @Size(max = 60) String username, @NotBlank @Size(max = 72) String password) {}
     public record ChangePassword(@NotBlank @Size(max = 72) String current, @NotNull @Size(min = 8, max = 72, message = "duhet të ketë së paku 8 shenja") String next) {}
 
     @Access(kind = Kind.PUBLIC)
     @PostMapping("/login")
     public Map<String, Object> login(@Valid @RequestBody Login in, HttpServletRequest req) {
+        String ip = req.getRemoteAddr(), name = in.username().trim();
+        boolean blocked = guard.attempt(ip, name);
         var found = db.find("""
-                select u.id, u.business_id, u.password_hash, u.active, u.locked_until, b.status
-                from users u left join businesses b on b.id = u.business_id where lower(u.username) = lower(:n)""", "n", in.username().trim());
+                select u.id, u.business_id, u.username, u.full_name, u.password_hash, u.active, u.locked_until, b.status
+                from users u left join businesses b on b.id = u.business_id where lower(u.username) = lower(:n)""", "n", name);
+        if (blocked) {
+            found.filter(u -> u.id("businessId") != null).ifPresent(u -> db.exec("insert into audit_log (business_id, user_id, user_name, action, entity_id, summary) values (:b, :u, :n, 'staff.locked', :u, :t)",
+                    "b", u.id("businessId"), "u", u.id("id"), "n", u.str("fullName"), "t", "Kyçja te llogaria «" + u.str("username") + "» u bllokua për 10 minuta pas shumë fjalëkalimeve të gabuara nga " + ip));
+            throw LoginGuard.locked();
+        }
         boolean locked = found.map(u -> u.time("lockedUntil")).filter(t -> t.isAfter(Instant.now())).isPresent();
         // Krahasimi bëhet gjithmonë, që koha e përgjigjes të mos tregojë nëse përdoruesi ekziston.
         boolean ok = encoder.matches(in.password(), found.map(u -> u.str("passwordHash")).orElse(dummyHash));
-        if (locked) throw new ApiException(429, "locked", "Shumë tentime të gabuara. Provoni përsëri pas 10 minutash.");
+        if (locked) throw LoginGuard.locked();
         if (found.isEmpty() || !ok) {
             found.ifPresent(u -> db.exec("""
                     update users set failed_logins = case when failed_logins + 1 >= :m then 0 else failed_logins + 1 end,
@@ -48,6 +60,7 @@ public class AuthController {
                     where id = :id""", "m", MAX_FAILS, "id", u.id("id")));
             throw new ApiException(401, "bad_credentials", "Përdoruesi ose fjalëkalimi është i gabuar.");
         }
+        guard.success(ip, name);
         var u = found.get();
         if (!u.bool("active")) throw ApiException.forbidden("Kjo llogari është çaktivizuar.");
         if ("suspended".equals(u.str("status"))) throw ApiException.forbidden("Llogaria e marketit është çaktivizuar. Kontaktoni administratorin.");
@@ -67,10 +80,13 @@ public class AuthController {
     @PostMapping("/password")
     public Map<String, Object> password(@Valid @RequestBody ChangePassword in, HttpServletRequest req) {
         UUID id = Ctx.user().id();
+        // Një pajisje e lënë hapur nuk duhet të shërbejë për ta gjetur fjalëkalimin.
+        if (guard.attempt(req.getRemoteAddr(), "" + id)) throw LoginGuard.locked();
         if (!encoder.matches(in.current(), db.one("select password_hash from users where id = :id", "id", id).str("passwordHash")))
             throw ApiException.bad("Fjalëkalimi aktual është i gabuar.");
+        guard.success(req.getRemoteAddr(), "" + id);
         if (in.current().equals(in.next())) throw ApiException.bad("Zgjidhni një fjalëkalim të ri, të ndryshëm nga i vjetri.");
-        db.exec("update users set password_hash = :h, must_change_password = false where id = :id", "h", encoder.encode(in.next()), "id", id);
+        db.exec("update users set password_hash = :h, must_change_password = false where id = :id", "h", passwords.hash(in.next(), Ctx.user().username()), "id", id);
         sessions.deleteOthers(id, SessionService.token(req).orElse(null));
         return Map.of("ok", true);
     }

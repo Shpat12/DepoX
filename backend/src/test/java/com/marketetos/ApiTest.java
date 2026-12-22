@@ -350,13 +350,83 @@ class ApiTest {
     }
 
     @Test
+    void oneAttackerCannotLockTheOwnerOut() {
+        Market m = new Market();
+        for (int i = 0; i < 9; i++) from("203.0.113.7", "own" + m.tag, "gabim-gabim");
+        assertEquals(429, from("203.0.113.7", "own" + m.tag, "fjalekalim1-ri"));
+        assertEquals(200, from("198.51.100.4", "own" + m.tag, "fjalekalim1-ri"));
+        assertTrue(m.owner.get("/audit").ok().toString().contains("nga 203.0.113.7"));
+        // Llogari të ndryshme nga e njëjta IP: kufizohet edhe vetë IP-ja, edhe për emra që nuk ekzistojnë.
+        int last = 0;
+        for (int i = 0; i < 41; i++) last = from("203.0.113.8", "dikush" + i, "gabim-gabim");
+        assertEquals(429, last);
+    }
+
+    /** Si pas Caddy-t: IP-ja e klientit vjen me X-Forwarded-For nga një adresë e brendshme. */
+    private int from(String ip, String user, String password) {
+        try {
+            return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/auth/login")).header("Content-Type", "application/json").header("X-Forwarded-For", ip)
+                    .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("username", user, "password", password)))).build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    @Test
+    void weakPasswordsAreRefusedAndGuessingIsLimited() {
+        Market m = new Market();
+        String now = "fjalekalim1-ri";
+        for (String bad : List.of("12345678", "Password123", "aaaaaaaa", "own" + m.tag + "99", "ë".repeat(40), "shkurt")) m.owner.post("/auth/password", Map.of("current", now, "next", bad)).fails(400);
+        for (int i = 0; i < 8; i++) m.owner.post("/auth/password", Map.of("current", "gabim-gabim", "next", "tjeter-tjeter")).fails(400);
+        m.owner.post("/auth/password", Map.of("current", now, "next", "tjeter-tjeter")).fails(429);
+    }
+
+    /** Çdo endpoint, i thirrur vërtet: pa kyçje 401; me llogari pa asnjë privilegj 403; punëtori nuk hyn te Super Admin-i. */
+    @Test
+    void everyEndpointRefusesStrangersAndUsersWithoutPrivileges() {
+        Market m = new Market();
+        Client nobody = m.staff("askush", List.of()), stranger = new Client();
+        int checked = 0;
+        var mapping = app.getBean("requestMappingHandlerMapping", org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+        for (var e : mapping.getHandlerMethods().entrySet()) {
+            Access a = e.getValue().getMethodAnnotation(Access.class);
+            if (a == null || a.kind() == Access.Kind.PUBLIC) continue;
+            for (var method : e.getKey().getMethodsCondition().getMethods()) for (String pattern : e.getKey().getPatternValues()) {
+                String path = pattern.substring(4).replaceAll("\\{\\w+}", UUID.randomUUID().toString());
+                Object body = method.name().equals("GET") || method.name().equals("DELETE") ? null : Map.of();
+                assertEquals(401, stranger.call(method.name(), path, body).status(), method + " " + path);
+                if (a.kind() == Access.Kind.SUPER_ADMIN || a.value().length > 0) assertEquals(403, nobody.call(method.name(), path, body).status(), method + " " + path);
+                checked++;
+            }
+        }
+        assertTrue(checked > 80, "U kontrolluan vetëm " + checked);
+    }
+
+    @Test
+    void invoiceFileMustBeWhatItClaims() throws Exception {
+        Market m = new Market();
+        String supplier = m.owner.post("/supply/suppliers", Map.of("name", "D")).ok().get("id").asString(), id = UUID.randomUUID().toString();
+        m.owner.post("/supply/purchases", Map.of("id", id, "storeId", m.store, "supplierId", supplier, "items", List.of(Map.of("productId", m.product, "qty", 1, "unitCost", 1)))).ok();
+        assertEquals(400, upload(m.owner, id, "MZ\u0090 program"));
+        assertEquals(200, upload(m.owner, id, "%PDF-1.7 fatura"));
+        m.owner.get("/supply/purchases/" + id).ok();
+    }
+
+    private int upload(Client c, String purchase, String content) throws Exception {
+        String body = "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f.pdf\"\r\nContent-Type: application/pdf\r\n\r\n" + content + "\r\n--x--\r\n";
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/supply/purchases/" + purchase + "/file")).header("Authorization", "Bearer " + c.token)
+                .header("Content-Type", "multipart/form-data; boundary=x").POST(HttpRequest.BodyPublishers.ofString(body, java.nio.charset.StandardCharsets.ISO_8859_1)).build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test
     void remainingReadEndpointsAnswer() {
         Market m = new Market();
         m.owner.post("/sales", m.sale("1", "1.99", "card", "1.99")).ok();
         String s = "storeId=" + m.store;
         for (String p : List.of("/dashboard", "/dashboard?" + s, "/reports/sales?from=2026-01-01&to=2026-12-31&group=month", "/reports/sales?from=2026-12-01&to=2026-12-31&group=week", "/reports/dead-stock", "/reports/day?" + s,
-                "/audit", "/stock/movements?" + s, "/supply/suggestions?" + s, "/supply/orders", "/supply/purchases", "/expenses", "/customers", "/shifts", "/pos/catalog?" + s, "/settings/stores", "/settings/open-registers", "/staff/names", "/staff/permissions",
+                "/audit", "/stock/movements?" + s, "/supply/suggestions?" + s, "/supply/orders", "/supply/purchases", "/expenses", "/customers", "/shifts", "/pos/catalog?" + s, "/settings/stores", "/settings/open-registers", "/alerts", "/staff/names", "/staff/permissions",
                 "/sales?q=qum&status=completed&method=card", "/sales?q=%231", "/categories")) m.owner.get(p).ok();
+        int h = java.time.LocalTime.now(java.time.ZoneId.of("Europe/Belgrade")).getHour();
+        assertEquals(1, m.owner.get("/sales?fromHour=" + h + "&toHour=" + (h + 1)).ok().get("rows").size());
+        assertEquals(0, m.owner.get("/sales?fromHour=" + (h == 0 ? 5 : 0) + "&toHour=" + (h == 0 ? 6 : h)).ok().get("rows").size());
         assertEquals(1, m.owner.get("/sales?q=qum").ok().get("rows").size());
         assertEquals(1, m.owner.get("/sales?q=1").ok().get("rows").size());
     }

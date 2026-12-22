@@ -53,16 +53,18 @@ public class SaleController {
     public Map<String, Object> list(@RequestParam(required = false) UUID storeId, @RequestParam(required = false) LocalDate from,
                                     @RequestParam(required = false) LocalDate to, @RequestParam(required = false) UUID userId,
                                     @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "") String method,
-                                    @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int page) {
+                                    @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int page,
+                                    @RequestParam(defaultValue = "0") int fromHour, @RequestParam(defaultValue = "24") int toHour) {
         Range r = Range.of(from, to);
         UUID who = Ctx.can(Perm.SALES_VIEW) ? userId : Ctx.user().id();
         Long number = q.matches("#?\\d{1,15}") ? Long.valueOf(q.replace("#", "")) : null;
         String where = " from sales s where s.store_id = any(:stores) and " + Range.on("s.sold_at") + """
                  and (:u::uuid is null or s.user_id = :u::uuid)
+                 and ((:h1 <= 0 and :h2 >= 24) or (extract(hour from s.sold_at at time zone :tz) >= :h1 and extract(hour from s.sold_at at time zone :tz) < :h2))
                  and (:st = '' or (:st = 'returned' and exists (select from returns r where r.sale_id = s.id)) or s.status = :st)
                  and (:m = '' or exists (select from sale_payments p where p.sale_id = s.id and p.method = :m))
                  and (:q = '' or s.number = :n::bigint or exists (select from sale_items i where i.sale_id = s.id and i.name ilike :like))""";
-        Object[] p = {"stores", Ctx.stores(storeId), "from", r.from(), "to", r.to(), "tz", Range.tz(), "u", who, "st", status, "m", method, "q", q.trim(), "n", number,
+        Object[] p = {"stores", Ctx.stores(storeId), "from", r.from(), "to", r.to(), "tz", Range.tz(), "u", who, "st", status, "m", method, "q", q.trim(), "n", number, "h1", fromHour, "h2", toHour,
                 "like", "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", "off", Math.max(page, 0) * 100};
         var out = new LinkedHashMap<String, Object>();
         out.put("totals", db.one("select count(*) as count, coalesce(sum(s.total) filter (where s.status = 'completed'), 0) as total" + where, p));

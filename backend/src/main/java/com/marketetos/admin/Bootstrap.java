@@ -49,11 +49,14 @@ public class Bootstrap implements ApplicationRunner {
         if (db.find("select id from users where kind = 'super_admin'").isEmpty()) {
             boolean given = props.adminPassword() != null && !props.adminPassword().isBlank();
             String password = given ? props.adminPassword() : UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+            // Fjalëkalimi i dhënë te .env që gjendet lehtë vlen vetëm për kyçjen e parë.
+            boolean change = !given || com.marketetos.auth.Passwords.weak(password, props.adminUsername());
             db.exec("insert into users (kind, username, full_name, password_hash, must_change_password) values ('super_admin', :u, 'Super Admin', :h, :m)",
-                    "u", props.adminUsername(), "h", encoder.encode(password), "m", !given);
+                    "u", props.adminUsername(), "h", encoder.encode(password), "m", change);
             if (given) log.info("U krijua Super Admin «{}»", props.adminUsername());
             else log.warn("U krijua Super Admin «{}» me fjalëkalimin e përkohshëm: {} (ndryshojeni në kyçjen e parë)", props.adminUsername(), password);
         }
+        if (props.demo()) log.warn("APP_DEMO=true: llogaritë demo kanë fjalëkalim që e di kushdo. Mos e përdorni në serverin e vërtetë.");
         if (props.demo() && db.find("select id from users where lower(username) = 'pronari'").isEmpty()) demo();
     }
 

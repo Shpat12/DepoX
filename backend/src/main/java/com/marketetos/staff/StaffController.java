@@ -3,7 +3,7 @@ package com.marketetos.staff;
 import com.marketetos.core.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import com.marketetos.auth.Passwords;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,12 +19,12 @@ import java.util.*;
 public class StaffController {
     private final Db db;
     private final Audit audit;
-    private final PasswordEncoder encoder;
+    private final Passwords passwords;
 
-    public StaffController(Db db, Audit audit, PasswordEncoder encoder) {
+    public StaffController(Db db, Audit audit, Passwords passwords) {
         this.db = db;
         this.audit = audit;
-        this.encoder = encoder;
+        this.passwords = passwords;
     }
 
     public record User(@NotBlank @Size(max = 120) String fullName, @NotNull @Pattern(regexp = "[A-Za-z0-9._@-]{3,60}", message = "3–60 shkronja, numra ose . _ @ -") String username,
@@ -85,7 +85,7 @@ public class StaffController {
         UUID id = db.one("""
                 insert into users (kind, username, full_name, phone, password_hash, must_change_password, active, all_stores, granted, denied)
                 values ('staff', :u, :n, :p, :h, true, :a, :all, :g, :d) returning id""", "u", in.username(), "n", in.fullName().trim(), "p", in.phone(),
-                "h", encoder.encode(in.password()), "a", in.active(), "all", in.allStores(), "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new)).id("id");
+                "h", passwords.hash(in.password(), in.username()), "a", in.active(), "all", in.allStores(), "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new)).id("id");
         links(id, in);
         audit.log("staff.create", null, id, "Regjistroi punëtorin " + in.fullName());
         return Map.of("id", id);
@@ -112,7 +112,7 @@ public class StaffController {
                 "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new), "id", id);
         links(id, in);
         if (in.password() != null) {
-            db.exec("update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null where id = :id", "h", encoder.encode(in.password()), "id", id);
+            db.exec("update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null where id = :id", "h", passwords.hash(in.password(), in.username()), "id", id);
             audit.log("staff.password", null, id, "Vendosi fjalëkalim të ri për " + in.fullName());
         }
         if (!in.active() || in.password() != null) db.exec("delete from sessions where user_id = :u", "u", id);

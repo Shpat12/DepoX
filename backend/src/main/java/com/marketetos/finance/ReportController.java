@@ -52,6 +52,7 @@ public class ReportController {
             out.put("today", totals(storeId, new Range(today, today)));
             out.put("yesterday", totals(storeId, new Range(today.minusDays(1), today.minusDays(1))));
             out.put("month", totals(storeId, new Range(today.withDayOfMonth(1), today)));
+            out.put("allTime", db.one("select count(*) as sales, coalesce(sum(total), 0) - (select coalesce(sum(total), 0) from returns where store_id = any(:s)) as revenue from sales where status = 'completed' and store_id = any(:s)", "s", stores));
             out.put("days", days(storeId, new Range(today.minusDays(13), today), "day"));
             out.put("top", top(storeId, new Range(today.minusDays(6), today), 6));
             if (stores.length > 1) out.put("stores", hide(db.list(LINES + "select st.id, st.name, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue, round(coalesce(sum(l.net - l.cost), 0), 2) as profit"
@@ -86,6 +87,18 @@ public class ReportController {
         if (Ctx.can(Perm.AUDIT))
             out.put("activity", db.list("select id, user_name, action, summary, created_at from audit_log where store_id is null or store_id = any(:s) order by id desc limit 8", "s", stores));
         return out;
+    }
+
+    /** Numrat për njoftimin në meny: sa produkte janë afër përfundimit ose skadencës. I lehtë, se aplikacioni e pyet shpesh. */
+    @Access(Perm.STOCK_VIEW)
+    @GetMapping("/alerts")
+    public Map<String, Object> alerts(@RequestParam(required = false) UUID storeId) {
+        UUID[] stores = Ctx.stores(storeId);
+        int days = ((Number) db.one("select expiry_alert_days from businesses").get("expiryAlertDays")).intValue();
+        return Map.of("low", db.one("""
+                        select count(*) as n from products p cross join stores st left join stock s on s.product_id = p.id and s.store_id = st.id
+                        where p.active and st.id = any(:s) and p.min_stock > 0 and coalesce(s.qty, 0) <= p.min_stock""", "s", stores).get("n"),
+                "expiring", db.list(StockController.EXPIRY_SQL, "stores", stores, "until", Range.today().plusDays(days)).size());
     }
 
     private List<Db.Row> days(UUID storeId, Range r, String group) {

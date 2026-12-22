@@ -267,12 +267,25 @@ public class SupplyController {
     public Map<String, Object> upload(@PathVariable UUID id, @RequestParam MultipartFile file) throws IOException {
         Ctx.store(db.one("select store_id from purchases where id = :id", "id", id).id("storeId"));
         if (!FILE_TYPES.contains(String.valueOf(file.getContentType()))) throw ApiException.bad("Lejohen vetëm foto (JPG, PNG, WEBP) ose PDF.");
+        byte[] data = file.getBytes();
+        if (!looksLike(file.getContentType(), data)) throw ApiException.bad("Skedari është i dëmtuar ose nuk është foto apo PDF.");
         String name = Objects.requireNonNullElse(file.getOriginalFilename(), "fatura");
         db.exec("""
                 insert into purchase_files (purchase_id, filename, content_type, data) values (:id, :n, :t, :d)
                 on conflict (purchase_id) do update set filename = excluded.filename, content_type = excluded.content_type, data = excluded.data, created_at = now()""",
-                "id", id, "n", name.substring(0, Math.min(name.length(), 150)), "t", file.getContentType(), "d", file.getBytes());
+                "id", id, "n", name.substring(0, Math.min(name.length(), 150)), "t", file.getContentType(), "d", data);
         return Map.of("ok", true);
+    }
+
+    /** Lloji lexohet nga vetë përmbajtja: një program i maskuar si foto nuk ruhet dhe nuk u hapet të tjerëve. */
+    private static boolean looksLike(String type, byte[] d) {
+        String head = new String(d, 0, Math.min(d.length, 12), StandardCharsets.ISO_8859_1);
+        return switch (type) {
+            case "image/jpeg" -> head.startsWith("\u00ff\u00d8\u00ff");
+            case "image/png" -> head.startsWith("\u0089PNG\r\n");
+            case "image/webp" -> head.startsWith("RIFF") && head.endsWith("WEBP");
+            default -> head.startsWith("%PDF-");
+        };
     }
 
     @Access({Perm.SUPPLY, Perm.SUPPLY_PAY})

@@ -3,11 +3,20 @@
 	default_sni {$DOMAIN}
 	skip_install_trust
 	auto_https disable_redirects
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 2m
+		}
+	}
 }
 
 # Me domen të vërtetë certifikata merret vetë nga Let's Encrypt; me IP ose emër lokal krijohet këtu.
 {$DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 8MB
+	}
 	reverse_proxy {$UPSTREAM:app:8080}
 }
 
