@@ -11,6 +11,7 @@ do $$ begin
   end if;
 end $$;
 grant app_tenant to current_user;
+grant usage on schema public to app_tenant;
 
 create function current_business() returns uuid language sql stable as
 $$ select nullif(current_setting('app.business_id', true), '')::uuid $$;

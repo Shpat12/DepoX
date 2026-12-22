@@ -14,6 +14,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
+import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.resource.PathResourceResolver;
 
@@ -37,6 +38,10 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry r) { r.addInterceptor(auth).addPathPatterns("/api/**"); }
 
+    /** ResourceHandler refuzon rrugën bosh, prandaj «/» përcillet vetë te faqja. */
+    @Override
+    public void addViewControllers(ViewControllerRegistry r) { r.addViewController("/").setViewName("forward:/index.html"); }
+
     /** Frontend-i shërbehet nga i njëjti server; çdo rrugë e panjohur kthen index.html (SPA). */
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry r) {
@@ -48,7 +53,7 @@ public class WebConfig implements WebMvcConfigurer {
                     @Override
                     protected Resource getResource(String path, Resource location) throws IOException {
                         if (path.startsWith("api/")) return null;
-                        Resource found = path.isEmpty() ? null : super.getResource(path, location);
+                        Resource found = super.getResource(path, location);
                         if (found != null) return found;
                         Resource index = new FileSystemResource(Path.of(props.webDir(), "index.html"));
                         return index.exists() ? index : null;
