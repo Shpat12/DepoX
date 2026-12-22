@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: marketetos
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/marketetos}
+    username: ${DB_USER:marketetos}
+    password: ${DB_PASSWORD:marketetos}
+    hikari:
+      maximum-pool-size: ${DB_POOL:15}
+  jackson:
+    deserialization:
+      fail-on-null-for-primitives: false
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
+  threads:
+    virtual:
+      enabled: true
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  port: ${PORT:8080}
+  # Pas proxy-t (Caddy) IP-ja dhe skema reale vijnë nga header-at X-Forwarded-*
+  forward-headers-strategy: native
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,text/javascript,application/javascript,image/svg+xml
+  error:
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+app:
+  # Super Admin-i i parë krijohet vetëm nëse nuk ekziston asnjë.
+  admin-username: ${ADMIN_USERNAME:admin}
+  admin-password: ${ADMIN_PASSWORD:}
+  # Vetëm për zhvillim/prova: krijon një market demo me fjalëkalime të njohura.
+  demo: ${APP_DEMO:false}
+  # false vetëm kur punohet pa HTTPS në localhost
+  secure-cookie: ${SECURE_COOKIE:true}
+  # Dosja ku ndodhet frontend-i i ndërtuar
+  web-dir: ${WEB_DIR:../frontend/dist}

@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/marketetos_test}
+  flyway:
+    clean-disabled: false
+app:
+  admin-password: admin-test-1
+  secure-cookie: false
