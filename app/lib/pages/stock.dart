@@ -114,7 +114,7 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
         setCounts({...c, x.s('id'): old ?? ''});
       }),
       Panel(flush: true, child: Tbl<J>(rows, [
-        Col('Produkti', (x) => x.s('name')), Col('Sistemi', (x) => '${qty(x.n('qty'))} ${x.s('unit')}', right: true), Col('Numëruar', (x) => Cell('Numëruar: ${x.s('name')}', counts[x.s('id')] ?? '', (v) => setCounts({...counts, x.s('id'): v})), right: true, w: 112),
+        Col('Produkti', (x) => two(x.s('name'), context.phone ? 'Sistemi ${qty(x.n('qty'))} ${x.s('unit')}' : null)), Col('Sistemi', (x) => '${qty(x.n('qty'))} ${x.s('unit')}', right: true, hide: true), Col('Numëruar', (x) => Cell('Numëruar: ${x.s('name')}', counts[x.s('id')] ?? '', (v) => setCounts({...counts, x.s('id'): v})), right: true, w: 112),
         Col('Diferenca', (x) => switch (diff(x)) { null => '—', final d => _sign(d) }, right: true), if (costs) Col('Vlera', (x) => Diff((diff(x) ?? 0) * x.n('costPrice')), right: true, hide: true),
       ], empty: 'Asnjë produkt i numëruar ende.')),
       Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
@@ -138,7 +138,7 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
       Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [Text('Nga ${store.s('name')} te'), SizedBox(width: 230, child: Sel('Te pika', to, [for (final s in others) (s.s('id'), s.s('name'))], (v) => setState(() => to = v), bare: true))]),
       ProductSearch(q.list, (x) => setState(() => move = {...move, x.s('id'): move[x.s('id')] ?? '1'})),
       Panel(flush: true, child: Tbl<J>(rows, [
-        Col('Produkti', (x) => x.s('name')), Col('Në stok', (x) => qty(x.n('qty')), right: true), Col('Sasia', (x) => Cell('Sasia: ${x.s('name')}', move[x.s('id')]!, (v) => setState(() => move[x.s('id')] = v)), right: true, w: 112),
+        Col('Produkti', (x) => two(x.s('name'), context.phone ? 'Në stok ${qty(x.n('qty'))}' : null)), Col('Në stok', (x) => qty(x.n('qty')), right: true, hide: true), Col('Sasia', (x) => Cell('Sasia: ${x.s('name')}', move[x.s('id')]!, (v) => setState(() => move[x.s('id')] = v)), right: true, w: 112),
         Col('', (x) => Btn('Hiq', () => setState(() => move = {...move}..remove(x.s('id'))), small: true), right: true),
       ], empty: 'Shtoni produktet për transfer.')),
       Align(alignment: Alignment.centerRight, child: Btn('Kryej transferin', rows.isEmpty ? null : () => run(() async {

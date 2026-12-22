@@ -246,7 +246,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
                 if (!items.any((i) => i.p.s('id') == x.s('id'))) items.add(_Item(x, c: numText(prices[x.s('id')] ?? x.n('costPrice'))));
               }))),
           Tbl<_Item>([...items], [
-            Col('Produkti', (i) => i.p.s('name')), Col('Stoku', (i) => qty(i.p.n('qty')), right: true), Col('Sasia', (i) => Cell('Sasia: ${i.p.s('name')}', i.q, (v) => i.q = v), right: true, w: 110), Col('Çmimi', (i) => Cell('Çmimi: ${i.p.s('name')}', i.c, (v) => i.c = v), right: true, w: 110),
+            Col('Produkti', (i) => two(i.p.s('name'), m.phone ? 'Stoku ${qty(i.p.n('qty'))}' : null)), Col('Stoku', (i) => qty(i.p.n('qty')), right: true, hide: true), Col('Sasia', (i) => Cell('Sasia: ${i.p.s('name')}', i.q, (v) => i.q = v), right: true, w: m.phone ? 92 : 110), Col('Çmimi', (i) => Cell('Çmimi: ${i.p.s('name')}', i.c, (v) => i.c = v), right: true, w: m.phone ? 92 : 110),
             Col('', (i) => IcoBtn(LucideIcons.x, 'Hiq: ${i.p.s('name')}', () => set(() => items.remove(i))), w: 68),
           ], empty: 'Shtoni produktet.'),
         ])));

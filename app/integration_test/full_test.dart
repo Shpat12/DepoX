@@ -318,8 +318,9 @@ void main() {
     }
 
     Future<void> tab(String name) async {
-      await see(find.text(name));
-      await tap(find.text(name).hitTestable());
+      final f = find.descendant(of: find.byType(Seg), matching: find.text(name));
+      await see(f);
+      await tap(f.hitTestable());
     }
 
     Future<void> search(String name) async {
@@ -535,6 +536,12 @@ void main() {
     await type('Shuma', '33,40');
     await press('Ruaj');
     await confirm('Shpenzimi u regjistrua.');
+    // Në telefon shpenzimet janë më poshtë dhe faqja i ndërton kur arrihet te to.
+    final list = find.descendant(of: find.byType(PageBody), matching: find.byType(Scrollable)).first;
+    for (var i = 0; i < 20 && find.text('33,40 €').evaluate().isEmpty; i++) {
+      await t.drag(list, const Offset(0, -300));
+      await tick(250);
+    }
     await wait(find.text('33,40 €'));
     await shot('23-financat');
     // I fundit i regjistruar është i pari në listë.
@@ -544,6 +551,7 @@ void main() {
     await tick(400);
     await press('Fshi');
     await wait(find.text('33,40 €'), gone: true);
+    expect((await rows('/expenses')).any((e) => e.n('amount') == 33.4), isFalse);
     await go('reports');
     await wait(find.text('Orët më të ngarkuara'));
     await choose('Grupimi', 'Sipas javëve');
