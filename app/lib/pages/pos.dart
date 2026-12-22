@@ -373,6 +373,7 @@ class _PosPageState extends State<PosPage> {
             child: InkWell(
               onTap: () {
                 FocusScope.of(context).unfocus();
+                clearToasts(); // Njoftimi i shitjes së fundit do të mbulonte butonat e pagesës.
                 setState(() => sheet = true);
               },
               child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13), child: Row(children: [Expanded(child: Text('Shporta (${lines.length})', style: const TextStyle(color: Pal.tagInk, fontSize: 16))), Amount(money(euro(total)), bold: true, size: 22, color: Pal.tagInk)])),

@@ -86,6 +86,8 @@ class Drive {
       await tick(200);
       if (f.hitTestable().evaluate().isNotEmpty) return;
     }
+    // P.sh. një njoftim që kalon mbi butonin.
+    await wait(f.hitTestable());
   }
 
   Future<void> tap(Finder f) async {
