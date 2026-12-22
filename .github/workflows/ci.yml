@@ -106,6 +106,9 @@ jobs:
           test "$before" = "$(q 'select count(*), sum(total) from sales')" && docker compose start app
           for i in $(seq 40); do curl -skf https://127.0.0.1/actuator/health && break; sleep 3; done
           curl -skf -H "Authorization: Bearer $(curl -skf -H 'Content-Type: application/json' -d '{"username":"pronari","password":"prove-demo-1"}' https://127.0.0.1/api/auth/login | jq -r .token)" https://127.0.0.1/api/dashboard | grep -q revenue
+      # Kopjet i lexon vetëm root-i; hapat e fundit të GitHub-it lexojnë tërë dosjen.
+      - if: always()
+        run: sudo chown -R "$USER" backups
       - if: failure()
         run: docker compose logs
 

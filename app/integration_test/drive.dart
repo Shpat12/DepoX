@@ -164,7 +164,7 @@ class Drive {
 
   /// Të gjitha të dhënat për punën pa internet janë shkarkuar.
   Future<void> ready() async {
-    await until(() => local.db.select("select 1 from cache where user_id = ? and path like '/dashboard%'", [session.uid]).isNotEmpty && local.db.select('select 1 from catalog').isNotEmpty, 'Të dhënat nuk u shkarkuan', s: 25);
+    await until(() => local.db.select("select 1 from cache where user_id = ? and path like '/dashboard%'", [session.uid]).isNotEmpty && (!session.can('pos.sell') || local.db.select('select 1 from catalog').isNotEmpty), 'Të dhënat nuk u shkarkuan', s: 25);
     // Pjesët e fundit të shkarkimit.
     await tick(2500);
   }
