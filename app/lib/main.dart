@@ -149,7 +149,7 @@ class _ServerPageState extends State<ServerPage> {
   @override
   Widget build(BuildContext context) => _Gate(Gap([
         Text('Lidhu me serverin', style: Theme.of(context).textTheme.headlineSmall),
-        const Muted('Shkruhet vetëm herën e parë. Adresën jua jep administratori i MarketetOS.', small: false),
+        const Muted('Shkruhet herën e parë dhe kur serveri ndërron adresë. Adresën jua jep administratori i MarketetOS.', small: false),
         FormBox(cancel: false, submit: 'Vazhdo', onSave: connect, children: [Txt('Adresa e serverit', address, required: true, auto: true, plain: true, keyboard: TextInputType.url, placeholder: 'market.shembull.com', hint: Platform.isAndroid || Platform.isIOS ? 'Ose adresa në rrjetin lokal, p.sh. 192.168.1.10' : 'Ose p.sh. 192.168.1.10, ose localhost në vetë serverin')]),
       ]));
 }

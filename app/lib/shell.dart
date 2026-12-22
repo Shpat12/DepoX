@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/api.dart' show NetworkError;
 import 'core/json.dart';
 import 'core/session.dart';
 import 'lock.dart';
@@ -49,10 +50,22 @@ final page = ValueNotifier('home');
 
 Future<void> _leave(BuildContext context) async {
   final n = session.superAdmin ? 0 : offline.of(session.businessId).length;
-  if (n == 0) return session.logout().catchError(fail);
-  await ask(context, 'Ka shitje të padërguara', submit: 'Dil gjithsesi', onOk: (_) => session.logout(),
-      text: '$n veprime janë ruajtur vetëm në këtë pajisje. Ato mbeten këtu dhe dërgohen kur të kyçet përsëri dikush nga ky market.');
+  if (n > 0 && !await ask(context, 'Ka shitje të padërguara', submit: 'Dil gjithsesi', onOk: (_) async {},
+      text: '$n veprime janë ruajtur vetëm në këtë pajisje. Ato mbeten këtu dhe dërgohen kur të kyçet përsëri dikush nga ky market.')) {
+    return;
+  }
+  try {
+    await session.logout();
+  } on NetworkError {
+    if (context.mounted) await _move(context);
+  } catch (e) {
+    fail(e);
+  }
 }
+
+/// Serveri nuk përgjigjet: ose mungon interneti, ose serveri ka marrë adresë tjetër.
+Future<void> _move(BuildContext context) => ask(context, 'Serveri nuk përgjigjet', submit: 'Ndërro adresën', onOk: (_) async => session.moveServer(),
+    text: 'Adresa tani: ${Uri.parse(api.base).host}\n\nNëse mungon vetëm interneti, mbylleni këtë dritare dhe vazhdoni të shisni: shitjet dërgohen vetë kur të kthehet.\n\nNëse serveri ka adresë të re, ndërrojeni këtu. Do të duhet të kyçeni përsëri. Shitjet e padërguara mbeten në pajisje.');
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -118,7 +131,7 @@ class _ShellState extends State<Shell> {
             Expanded(child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: phone ? 170 : 240, child: Sel('Pika e shitjes', session.storeId, [('', 'Të gjitha pikat'), for (final s in stores) (s.s('id'), s.s('name'))], session.setStore, bare: true))))
           else
             Expanded(child: Text(stores.firstOrNull?.s('name') ?? '', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-          if (!api.online.value) const Pill('Pa internet', Tone.warn),
+          if (!api.online.value) Tooltip(message: 'Ndërro adresën e serverit', child: InkWell(borderRadius: BorderRadius.circular(20), onTap: () => _move(context), child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Pill('Pa internet', Tone.warn)))),
           if (pending.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => offline.sync(session.businessId, retryFailed: true), child: Pill('${pending.length} pa dërguar', failed ? Tone.bad : Tone.warn))),
           if (!phone) Padding(padding: const EdgeInsets.only(left: 12), child: Muted(session.me.s('name'), small: false)),
           if (lock.on) IcoBtn(LucideIcons.lock, 'Kyç ekranin', lock.now),

@@ -48,6 +48,8 @@ Herën e parë aplikacioni kërkon **adresën e serverit**, të njëjtën që ë
 docker compose exec proxy sha256sum /data/caddy/pki/authorities/local/root.crt
 ```
 
+Kur serveri ndërron adresë, prekni «Pa internet» lart ose «Dil», pastaj **Ndërro adresën**. Shitjet e padërguara mbeten në pajisje dhe dërgohen pas kyçjes.
+
 Kyçja e parë dhe zgjedhja e arkës duan lidhje me serverin. Pastaj shitja vazhdon edhe pa të, dhe dërgohet vetë kur kthehet lidhja.
 
 **Printeri:** te Cilësimet zgjidhni printerin e pajisjes (USB, Bluetooth) ose një printer termik në rrjet me IP (ESC/POS, porta 9100), i cili hap edhe sirtarin e parave.

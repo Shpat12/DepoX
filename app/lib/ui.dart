@@ -676,7 +676,8 @@ Future<bool> ask(BuildContext context, String title, {String? text, String? labe
   final c = TextEditingController();
   return await modal<bool>(context, title, (m) => FormBox(submit: submit, onSave: () async {
         await onOk(c.text.trim());
-        if (m.mounted) Navigator.pop(m, true);
+        // Dalja nga llogaria i mbyll vetë dritaret; mbyllja e dytë do ta hiqte edhe faqen poshtë.
+        if (m.mounted && (ModalRoute.of(m)?.isActive ?? false)) Navigator.pop(m, true);
       }, children: [if (text != null) Text(text), if (label != null) Txt(label, c, required: true, auto: true, plain: secret, min: min)])) ?? false;
 }
 

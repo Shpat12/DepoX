@@ -92,6 +92,16 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> logout() async {
     await api.call('/auth/logout', method: 'POST');
+    _leave();
+  }
+
+  /// Kur serveri ka marrë adresë tjetër: dalja bëhet vetëm në pajisje, sepse adresa e vjetër nuk përgjigjet më.
+  void moveServer() {
+    _leave();
+    changeServer();
+  }
+
+  void _leave() {
     // Shporta nuk i mbetet përdoruesit tjetër; shitjet e padërguara ruhen derisa të dërgohen.
     for (final k in ['cart', 'held', 'lastReceipt']) {
       local.set(k, null);

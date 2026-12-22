@@ -197,7 +197,19 @@ void main() {
     await session.start();
     await tick(400);
     await wait(find.text('2 pa dërguar'));
+    // Serveri ka marrë adresë tjetër: ndërrohet pa pasur nevojë për të vjetrën, dhe shitjet mbeten.
+    await tap(find.byTooltip('Dil'));
+    await press('Dil gjithsesi');
+    await wait(find.text('Serveri nuk përgjigjet'), s: 20);
+    await shot('05-adresa-e-re');
+    await press('Ndërro adresën');
+    await wait(find.text('Lidhu me serverin'));
+    expect(local.get('token'), isNull);
     await wire.plug();
+    await type('Adresa e serverit', '127.0.0.1:${wire.port}');
+    await press('Vazhdo');
+    await login('pronari');
+    await go('pos');
     await session.tick();
     await wait(find.text('2 pa dërguar'), gone: true, s: 25);
     expect(await count(), before + 3);

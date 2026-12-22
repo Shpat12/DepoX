@@ -152,7 +152,8 @@ class Api {
       online.value = false;
       throw const NetworkError();
     }
-    if (const {502, 503, 504}.contains(r.statusCode)) {
+    // 520 e lart: Cloudflare përgjigjet vetë kur serveri ose tuneli pas tij nuk punon.
+    if (const {502, 503, 504}.contains(r.statusCode) || r.statusCode >= 520) {
       online.value = false;
       throw const NetworkError();
     }
