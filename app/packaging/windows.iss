@@ -21,10 +21,6 @@ CloseApplications=yes
 
 [Files]
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
-; Bibliotekat e Visual C++, që programi të hapet edhe në kompjuter pa to
-Source: "{#GetEnv('SystemRoot')}\System32\msvcp140.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#GetEnv('SystemRoot')}\System32\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#GetEnv('SystemRoot')}\System32\vcruntime140_1.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 [Tasks]
 Name: desktopicon; Description: "Ikona në desktop"

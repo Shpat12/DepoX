@@ -9,6 +9,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:marketetos/core/session.dart';
 import 'package:marketetos/core/money.dart';
 import 'package:marketetos/main.dart' as app;
+import 'package:marketetos/pages/settings.dart' show themeMode;
 import 'package:marketetos/shell.dart' as shell;
 import 'package:marketetos/ui.dart' hide fail;
 import 'package:material_ui/material_ui.dart';
@@ -72,7 +73,6 @@ void main() {
       await tick(250);
     }
 
-    Finder field(String label) => find.byKey(ValueKey('f:$label')).hitTestable();
     Finder btn(String label) => find.widgetWithText(Btn, label).hitTestable();
     Future<void> tap(Finder f) async {
       if (f.evaluate().isEmpty) await wait(f);
@@ -80,17 +80,22 @@ void main() {
       await tick(350);
     }
 
+    // Në telefon tastiera hapet me animacion dhe e zhvendos faqen, prandaj pritet derisa elementi të jetë i prekshëm.
     Future<void> see(Finder f) async {
       await wait(f);
-      await t.ensureVisible(f.last);
-      await tick(200);
+      for (var i = 0; i < 20; i++) {
+        await t.ensureVisible(f.last);
+        await tick(200);
+        if (f.hitTestable().evaluate().isNotEmpty) return;
+      }
     }
 
     Future<void> type(String label, String v) async {
-      await see(find.byKey(ValueKey('f:$label')));
-      await t.tap(field(label).last);
-      await tick(150);
-      await t.enterText(field(label).last, v);
+      final f = find.byKey(ValueKey('f:$label'));
+      await see(f);
+      await tap(f.hitTestable());
+      await see(f);
+      await t.enterText(f.hitTestable().last, v);
       await tick();
     }
 
@@ -109,6 +114,7 @@ void main() {
     await wire.plug();
     final db = File('${(await getTemporaryDirectory()).path}/prova-${DateTime.now().millisecondsSinceEpoch}.db');
     await app.boot(db.path);
+    if (const bool.fromEnvironment('DARK')) themeMode.value = ThemeMode.dark;
     await t.pumpWidget(const app.MarketetOS());
     await wait(find.text('Lidhu me serverin'));
     await shot('01-serveri');

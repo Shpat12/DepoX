@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -25,7 +27,7 @@ android {
     // Çelësi i nënshkrimit vjen nga android/key.properties (nuk ruhet në git). Pa të, APK-ja është vetëm për provë.
     val keyFile = rootProject.file("key.properties")
     if (keyFile.exists()) {
-        val key = java.util.Properties().apply { keyFile.inputStream().use { load(it) } }
+        val key = Properties().apply { keyFile.inputStream().use { load(it) } }
         signingConfigs.create("release") {
             storeFile = rootProject.file(key.getProperty("storeFile"))
             storePassword = key.getProperty("storePassword")

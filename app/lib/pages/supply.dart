@@ -106,6 +106,27 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
             ]);
           })));
 
+  Widget _itemBlock(_Item i, bool priced, StateSetter set, VoidCallback remove) {
+    final name = i.p.s('name');
+    Widget field(String label, Widget w) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Muted(label), const SizedBox(height: 4), w]));
+    return Column(key: ObjectKey(i), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w600))),
+        Amount(money(euro(i.total))),
+        IcoBtn(LucideIcons.x, 'Hiq: $name', () => set(remove)),
+      ]),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 9, children: [
+        field('Sasia (${i.p.s('unit')})', Cell('Sasia: $name', i.q, (v) => set(() => i.q = v))),
+        field('Blerja', Cell('Çmimi i blerjes: $name', i.c, (v) => set(() => i.c = v))),
+        if (priced) field('Shitja', Cell('Çmimi i shitjes: $name', i.sale, (v) => set(() => i.sale = v))),
+      ]),
+      const SizedBox(height: 9),
+      Row(children: [const Muted('Skadon'), const SizedBox(width: 9), DateField('Skadenca: $name', i.exp, (v) => set(() => i.exp = v), bare: true, clear: true)]),
+      const SizedBox(height: 9),
+      const Divider(height: 1),
+    ]);
+  }
+
   Future<void> receive({J? order}) async {
     final List<J> products;
     try {
@@ -145,7 +166,9 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
                 if (m.mounted) productForm(m, null, J.list(cats), () => api.call('/products?storeId=$sid').then((r) => set(() => list = J.list(r))).catchError(fail));
               }, icon: LucideIcons.plus)],
             ]),
-            Tbl<_Item>([...items], [
+            // Në telefon tabela del jashtë ekranit dhe fsheh emrin e produktit, prandaj çdo rresht bëhet bllok.
+            if (m.phone && items.isNotEmpty) for (final i in [...items]) _itemBlock(i, priced, set, () => items.remove(i))
+            else Tbl<_Item>([...items], [
               Col('Produkti', (i) => i.p.s('name'), w: 170), Col('Sasia', (i) => Cell('Sasia: ${i.p.s('name')}', i.q, (v) => set(() => i.q = v)), right: true, w: 110), Col('Blerja', (i) => Cell('Çmimi i blerjes: ${i.p.s('name')}', i.c, (v) => set(() => i.c = v)), right: true, w: 110),
               if (priced) Col('Shitja', (i) => Cell('Çmimi i shitjes: ${i.p.s('name')}', i.sale, (v) => set(() => i.sale = v)), right: true, w: 110), Col('Skadon', (i) => DateField('Skadenca: ${i.p.s('name')}', i.exp, (v) => set(() => i.exp = v), bare: true, clear: true), w: 172),
               Col('Totali', (i) => money(euro(i.total)), right: true), Col('', (i) => IcoBtn(LucideIcons.x, 'Hiq: ${i.p.s('name')}', () => set(() => items.remove(i))), w: 68),

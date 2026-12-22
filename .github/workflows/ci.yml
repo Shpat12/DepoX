@@ -46,6 +46,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile && flutter analyze && flutter test
       - run: bash packaging/server.sh ../server/marketetos.jar
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080
+      - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/admin_test.dart -d linux --dart-define=SERVER=localhost:8080
       - if: failure()
         run: tail -50 server.log
 

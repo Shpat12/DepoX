@@ -3,6 +3,8 @@
 name: Instaluesit
 on:
   workflow_dispatch:
+    inputs:
+      platforma: { description: Platforma, type: choice, default: të gjitha, options: [të gjitha, linux, windows, android, iphone] }
   push:
 permissions:
   contents: read
@@ -26,6 +28,7 @@ jobs:
 
   linux:
     needs: server
+    if: contains(fromJSON('["", "të gjitha", "linux"]'), inputs.platforma || '')
     runs-on: ubuntu-22.04 # më i vjetri, që programi të hapet edhe në Linux më të vjetër
     defaults: { run: { working-directory: app } }
     steps:
@@ -43,6 +46,7 @@ jobs:
 
   windows:
     needs: server
+    if: contains(fromJSON('["", "të gjitha", "windows"]'), inputs.platforma || '')
     runs-on: windows-latest
     env: { PGUSER: postgres, PGPASSWORD: root }
     defaults: { run: { working-directory: app, shell: bash } }
@@ -54,7 +58,11 @@ jobs:
         with: { flutter-version: "${{ env.FLUTTER }}", cache: true }
       - uses: actions/download-artifact@v4
         with: { name: server, path: server }
-      - run: flutter build windows --release
+      - name: Ndërtimi, me bibliotekat e Visual C++ që programi të hapet edhe në kompjuter pa to
+        run: |
+          flutter build windows --release
+          cp /c/Windows/System32/{msvcp140,vcruntime140,vcruntime140_1}.dll build/windows/x64/runner/Release/
+          file build/windows/x64/runner/Release/vcruntime140.dll | grep x86-64
       - name: Instaluesi
         run: |
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
@@ -78,6 +86,7 @@ jobs:
 
   android:
     needs: server
+    if: contains(fromJSON('["", "të gjitha", "android"]'), inputs.platforma || '')
     runs-on: ubuntu-latest
     services:
       db:
@@ -124,6 +133,7 @@ jobs:
 
   iphone:
     needs: server
+    if: contains(fromJSON('["", "të gjitha", "iphone"]'), inputs.platforma || '')
     runs-on: macos-latest
     defaults: { run: { working-directory: app } }
     steps:
