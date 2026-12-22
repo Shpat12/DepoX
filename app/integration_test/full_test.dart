@@ -550,6 +550,8 @@ void main() {
     await tick(500);
     await choose('Grupimi', 'Sipas muajve');
     await tick(500);
+    await go('home');
+    await go('reports');
     await tab('Malli që nuk lëviz');
     await wait(find.text('Pa asnjë shitje prej'));
     await go('shifts');

@@ -79,4 +79,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.8.0 scan source --lockfile=/src/backend/pom.xml --lockfile=/src/app/pubspec.lock
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      # Lista e plotë, edhe me bibliotekat e tërthorta: versionet e tyre nuk shihen te pom.xml
+      - run: mvn -B -q org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeBom -DoutputFormat=json -DoutputName=bom && jq '.components | length' target/bom.json
+        working-directory: backend
+      - run: docker run --rm -v "$PWD:/src:ro" ghcr.io/google/osv-scanner:v2.8.0 scan source --lockfile=/src/backend/target/bom.json --lockfile=/src/app/pubspec.lock

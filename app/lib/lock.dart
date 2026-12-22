@@ -169,10 +169,11 @@ class _LockScreenState extends State<_LockScreen> with Busy {
       return;
     }
     final ok = lock.unlock(pin);
-    if (mounted && !ok) setState(() {
-        pin = '';
-        message = 'PIN-i është i gabuar.';
-      });
+    if (!mounted || ok) return;
+    setState(() {
+      pin = '';
+      message = 'PIN-i është i gabuar.';
+    });
   }
 
   @override
