@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marketetos/core/api.dart';
 import 'package:marketetos/core/barcode.dart';
-import 'package:marketetos/core/csv.dart';
 import 'package:marketetos/core/json.dart';
 import 'package:marketetos/core/local.dart';
 import 'package:marketetos/core/money.dart';
@@ -74,15 +73,6 @@ void main() {
     expect(g.take('A', at(10000)), isFalse, reason: 'dy kode bashkë në pamje');
     expect(g.take('A', at(11600)), isTrue, reason: 'u largua dhe u kthye');
     expect((twinCode('012345678905'), twinCode('0012345678905'), twinCode('5449000000439'), twinCode('123')), ('0012345678905', '012345678905', null, null));
-  });
-
-  test('importi CSV', () {
-    final p = readProducts(utf8.encode(csvTemplate));
-    expect(p.single, {'name': 'Qumësht 1L', 'barcode': '3830001000011', 'category': 'Bulmet', 'unit': 'copë', 'salePrice': 1.19, 'costPrice': 0.92, 'vatRate': 8.0, 'minStock': 24.0, 'stock': 60.0});
-    expect(readProducts(latin1.encode('Emri,Çmimi\n"Kafe, e bluar ""X""",2.5'))[0], {'name': 'Kafe, e bluar "X"', 'salePrice': 2.5});
-    expect(() => readProducts(utf8.encode('Emri;Çmimi;Barkodi\nA;1;5,449E+12')), throwsA(isA<Fail>()));
-    expect(() => readProducts(utf8.encode('Emri;Çmimi\nA;abc')), throwsA(isA<Fail>()));
-    expect(() => readProducts(utf8.encode('x;y\n1;2')), throwsA(isA<Fail>()));
   });
 
   test('adresa e serverit', () {

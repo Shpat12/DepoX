@@ -1,4 +1,5 @@
 // Mjetet e përbashkëta të provave: kablloja e rrjetit dhe prekja e ekranit si një njeri.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -9,6 +10,7 @@ import 'package:marketetos/main.dart' as app;
 import 'package:marketetos/shell.dart' as shell;
 import 'package:marketetos/ui.dart' hide fail;
 import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 
 const server = String.fromEnvironment('SERVER', defaultValue: 'localhost:8080'), shots = String.fromEnvironment('SHOTS');
@@ -50,6 +52,34 @@ String phoneCode(String secret) {
   final key = [for (var i = 0; i + 8 <= bits.length; i += 8) int.parse(bits.substring(i, i + 8), radix: 2)];
   final h = Hmac(sha1, key).convert((ByteData(8)..setUint64(0, DateTime.now().millisecondsSinceEpoch ~/ 30000)).buffer.asUint8List()).bytes, o = h.last & 15;
   return '${(((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1000000}'.padLeft(6, '0');
+}
+
+/// Kamera e rreme që «sheh» kodet që i japim; ndez edhe pjesët që shfaqen vetëm në telefon.
+class FakeCamera extends MobileScannerPlatform {
+  FakeCamera.on() {
+    isPhoneOs = true;
+    MobileScannerPlatform.instance = this;
+  }
+  final _codes = StreamController<BarcodeCapture?>.broadcast();
+  void see(String code) => _codes.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => _codes.stream;
+  @override
+  Stream<TorchState> get torchStateStream => const Stream.empty();
+  @override
+  Stream<double> get zoomScaleStateStream => const Stream.empty();
+  @override
+  Widget buildCameraView() => const ColoredBox(color: Colors.black);
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions startOptions) async => const MobileScannerViewAttributes(cameraDirection: CameraFacing.back, currentTorchMode: TorchState.unavailable, size: Size(640, 480));
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> updateScanWindow(Rect? window) async {}
+  @override
+  Future<void> dispose() async {}
 }
 
 class Drive {

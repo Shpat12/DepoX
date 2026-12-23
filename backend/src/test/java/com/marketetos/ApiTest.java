@@ -458,6 +458,42 @@ class ApiTest {
         assertEquals(1, m.owner.get("/sales?q=1").ok().get("rows").size());
     }
 
+    /** Importi: njohja e produktit, stoku sipas zgjedhjes, dhe kthimi mbrapsht që nuk prek atë që ndryshoi ndërkohë. */
+    @Test
+    void importsMatchAndUndo() {
+        Market m = new Market();
+        String q = "/products?storeId=" + m.store;
+        java.util.function.BiFunction<String, String, JsonNode> find = (key, v) -> { for (var p : m.owner.get(q).ok()) if (p.get(key).asString().equals(v)) return p; return null; };
+        String bread = m.owner.post("/products", Map.of("name", "Bukë", "unit", "copë", "salePrice", 1, "costPrice", "0.5", "vatRate", 8, "storeId", m.store, "initialStock", 10)).ok().get("id").asString();
+        var in = Map.of("storeId", m.store, "stock", "new", "rows", List.of(
+                Map.of("productId", bread, "barcodes", List.of("777"), "salePrice", "1.20", "stock", 99),
+                Map.of("name", "Kos", "barcodes", List.of("888", "889"), "salePrice", "0.90", "costPrice", "0.60", "stock", 7, "category", "Bulmet"),
+                Map.of("name", "Ajkë", "salePrice", "1.50", "stock", 3)));
+        var r = m.owner.post("/products/import", in).ok();
+        assertEquals(2, r.get("created").asInt());
+        eq("1.20", find.apply("name", "Bukë").get("salePrice").decimalValue());
+        eq("10", find.apply("name", "Bukë").get("qty").decimalValue());
+        eq("7", find.apply("name", "Kos").get("qty").decimalValue());
+        String kos = find.apply("name", "Kos").get("id").asString();
+        // Barkodi i një produkti tjetër, produkt i njëjtë dy herë, produkt i panjohur: asgjë nuk hyn.
+        for (var rows : List.of(List.of(Map.of("productId", bread, "barcodes", List.of("888"), "salePrice", 1)), List.of(Map.of("productId", bread, "salePrice", 1), Map.of("barcodes", List.of("777"), "salePrice", 2)),
+                List.of(Map.of("productId", UUID.randomUUID().toString(), "salePrice", 1)), List.of(Map.of("name", "Pa çmim")), List.of(Map.of("barcodes", List.of("5"), "salePrice", 1))))
+            m.owner.post("/products/import", Map.of("storeId", m.store, "rows", rows)).fails(400);
+        // Pas importit: çmimi i bukës ndryshon përsëri, kosi merr mall.
+        m.owner.put("/products/" + bread + "/price", Map.of("salePrice", "1.30")).ok();
+        m.owner.post("/stock/adjust", Map.of("storeId", m.store, "productId", kos, "type", "adjust", "qty", 1, "note", "x")).ok();
+        String id = r.get("id").asString();
+        new Market().owner.post("/products/import/" + id + "/undo", Map.of()).fails(404);
+        var u = m.owner.post("/products/import/" + id + "/undo", Map.of()).ok();
+        assertEquals("1/1/1", u.get("removed").asInt() + "/" + u.get("restored").asInt() + "/" + u.get("kept").asInt());
+        eq("1.30", find.apply("name", "Bukë").get("salePrice").decimalValue());
+        assertEquals(0, find.apply("name", "Bukë").get("barcodes").size());
+        eq("8", find.apply("name", "Kos").get("qty").decimalValue());
+        assertNull(find.apply("name", "Ajkë"));
+        m.owner.post("/products/import/" + id + "/undo", Map.of()).fails(409);
+        assertFalse(m.owner.get("/products/import").ok().get(0).get("canUndo").asBoolean());
+    }
+
     @Test
     void importTransferInventoryAndOrders() {
         Market m = new Market();

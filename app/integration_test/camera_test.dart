@@ -1,6 +1,4 @@
 // Skanimi me kamerën e telefonit te arka dhe te produkti i ri, me një kamerë të rreme që «sheh» kodet që i japim.
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:marketetos/core/json.dart';
@@ -8,39 +6,13 @@ import 'package:marketetos/core/session.dart';
 import 'package:marketetos/scanner.dart';
 import 'package:marketetos/ui.dart' hide fail;
 import 'package:material_ui/material_ui.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'drive.dart';
-
-class FakeCamera extends MobileScannerPlatform {
-  final _codes = StreamController<BarcodeCapture?>.broadcast();
-  void see(String code) => _codes.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
-  @override
-  Stream<BarcodeCapture?> get barcodesStream => _codes.stream;
-  @override
-  Stream<TorchState> get torchStateStream => const Stream.empty();
-  @override
-  Stream<double> get zoomScaleStateStream => const Stream.empty();
-  @override
-  Widget buildCameraView() => const ColoredBox(color: Colors.black);
-  @override
-  Future<MobileScannerViewAttributes> start(StartOptions startOptions) async => const MobileScannerViewAttributes(cameraDirection: CameraFacing.back, currentTorchMode: TorchState.unavailable, size: Size(640, 480));
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> pause() async {}
-  @override
-  Future<void> updateScanWindow(Rect? window) async {}
-  @override
-  Future<void> dispose() async {}
-}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('kamera te arka dhe te produkti', (t) async {
-    isPhoneOs = true;
-    final cam = FakeCamera();
-    MobileScannerPlatform.instance = cam;
+    final cam = FakeCamera.on();
     final d = Drive(t);
     List<J> cart() => J.list(local.json(session.own('cart')));
     // Kodi qëndron para kamerës [ms] milisekonda, me nga një lexim çdo çerek sekonde.

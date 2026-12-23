@@ -20,7 +20,7 @@ flowchart TB
     CTRL --> DB
   end
   CADDY --> AUTH
-  DB --> PG[("PostgreSQL<br/>db/migration/V1…V4")]
+  DB --> PG[("PostgreSQL<br/>db/migration/V1…V5")]
   PG --> BK["deploy/kopje.sh<br/>kopjet rezervë"]
   SRV -.-> ATK["ATK · fiscal/"]
   SRV -.-> MAIL["Email · auth/MailService"]
@@ -36,7 +36,8 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Arka | `pos.dart` | `pos/SaleController.java`, `pos/SaleService.java` | `sales`, `sale_items`, `sale_payments` |
 | Hapja dhe mbyllja e arkës | `pos.dart`, `shifts.dart` | `pos/ShiftController.java`, `pos/ShiftService.java` | `shifts`, `cash_movements` |
 | Shitjet, anulimi, kthimi | `sales.dart` | `pos/SaleController.java`, `pos/SaleService.java` | `sales`, `returns`, `return_items` |
-| Produktet, importi CSV | `products.dart`; leximi i CSV te `app/lib/core/csv.dart` | `catalog/ProductController.java` | `products`, `product_barcodes`, `categories` |
+| Produktet | `products.dart` | `catalog/ProductController.java` | `products`, `product_barcodes`, `categories` |
+| Importi nga Excel dhe programe të tjera | `import.dart`; skedari te `app/lib/core/table.dart`, kolonat te `app/lib/core/import.dart` | `catalog/ImportController.java` | `imports`, `import_rows` |
 | Stoku, inventari, transferi | `stock.dart` | `stock/StockController.java`, `stock/StockService.java` | `stock`, `stock_movements` |
 | Furnizimi, porositë, distributorët | `supply.dart` | `supply/SupplyController.java` | `purchases`, `purchase_orders`, `suppliers`, `supplier_payments` |
 | Klientët dhe borxhet | `customers.dart` | `customers/CustomerController.java` | `customers`, `customer_ledger` |
@@ -93,7 +94,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
 | Testet e vogla të aplikacionit | `app/test/` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` skanimi me kamerë (kamerë e rreme), `drive.dart` mjetet |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
@@ -103,15 +104,18 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 ## Kur doni të ndryshoni diçka
 
-- **Një fushë e re te një faqe:** skedar i ri `V5__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
+- **Një fushë e re te një faqe:** skedar i ri `V6__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
 - **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
 - **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`.
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.
 - **Stoku** ndryshohet vetëm përmes `stock/StockService.java`.
 - **Kur aplikacioni i ri kërkon server të ri:** rritni `LEVEL` te `core/InfoController.java` dhe `kLevel` te `app/lib/core/api.dart`.
 
+## Rregullat e pjesëve të reja
+
+- [IMPORTI.md](IMPORTI.md), [FURNIZIMI.md](FURNIZIMI.md)
+
 ## Planet që ende nuk janë ndërtuar
 
 - [RRJETI-LOKAL.md](RRJETI-LOKAL.md): pajisjet punojnë bashkë në rrjetin e marketit kur serveri nuk arrihet.
 - [FATURAT.md](FATURAT.md): fatura e furnizimit lexohet nga PDF ose foto dhe mbush pranimin e mallit.
-- [FURNIZIMI.md](FURNIZIMI.md): kamera dhe distributori i ri gjatë pranimit të mallit.

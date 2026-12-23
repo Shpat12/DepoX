@@ -25,13 +25,14 @@
 
 ## Çfarë u shtua mbi idenë fillestare
 
-Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi CSV · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim) · kyçja e ekranit me PIN · njoftimi për stokun nga çdo faqe · puna pa internet edhe jashtë arkës · PIN për secilin punëtor · kyçja me dy hapa · raporti i vitit me krahasim · skedari Excel për kontabilistin.
+Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi nga çdo tabelë (Excel, CSV, DBF…) · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim) · kyçja e ekranit me PIN · njoftimi për stokun nga çdo faqe · puna pa internet edhe jashtë arkës · PIN për secilin punëtor · kyçja me dy hapa · raporti i vitit me krahasim · skedari Excel për kontabilistin.
 
 ## Kufizimet e tanishme
 
 - **Kuponi fiskal nuk është provuar me shërbimin e ATK-së** dhe programi nuk është i certifikuar. Derisa të ndizet gjendja e vërtetë, në kupon shkruhet se nuk është fiskal.
 - Në Linux dhe telefon çelësi i databazës lokale ruhet në një skedar të përdoruesit; vetëm në Windows e mbyll sistemi.
 - Kopja e një marketi nuk ka fotot e faturave dhe fjalëkalimet.
+- Importi nuk është provuar me eksporte të vërteta nga programe të tjera.
 - Produktet e reja, çmimet, transferet, punëtorët dhe cilësimet duan internet.
 - Çmimi i një produkti është i njëjtë në të gjitha pikat e një pronari.
 - Terminali i kartelave nuk është i lidhur: arkëtari e konfirmon pagesën me dorë.
@@ -47,4 +48,3 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 6. **Leximi i faturave nga PDF dhe foto.** Plani i plotë është te [FATURAT.md](FATURAT.md); ende nuk është ndërtuar. Gjuhë të tjera.
 7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
 8. **Puna në rrjet lokal pa server**: pajisjet e marketit punojnë bashkë dhe e zgjedhin vetë kryesoren. Plani i plotë është te [RRJETI-LOKAL.md](RRJETI-LOKAL.md); ende nuk është ndërtuar, pret gjërat e tjera që shtohen para tij.
-9. **Skanimi me kamerë dhe distributori i ri te «Prano mallin».** Plani është te [FURNIZIMI.md](FURNIZIMI.md); ende nuk është ndërtuar.

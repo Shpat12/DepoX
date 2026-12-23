@@ -6,10 +6,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/api.dart' show Fail, NetworkError;
+import 'core/barcode.dart';
 import 'core/dates.dart';
 import 'core/json.dart';
 import 'core/money.dart';
 import 'core/session.dart';
+import 'scanner.dart';
 import 'theme.dart';
 
 /// Provat e ndryshojnë, që pjesët e telefonit të provohen edhe në kompjuter.
@@ -652,20 +654,41 @@ class _CellState extends State<Cell> {
               autovalidateMode: AutovalidateMode.onUnfocus, validator: (v) => numberProblem(v, dec: widget.dec, most: widget.most, weight: widget.weight), keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(hintText: widget.placeholder, counterText: '', errorMaxLines: 5, errorStyle: const TextStyle(fontSize: 11, height: 1.1), contentPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10)))));
 }
 
-class Sel extends StatelessWidget {
-  const Sel(this.label, this.value, this.items, this.onChanged, {super.key, this.bare = false, this.required = false, this.hint});
+class Sel extends StatefulWidget {
+  const Sel(this.label, this.value, this.items, this.onChanged, {super.key, this.bare = false, this.required = false, this.hint, this.add});
   final String label, value;
   final List<(String, String)> items;
   final void Function(String)? onChanged;
   final bool bare, required;
   final String? hint;
+
+  /// Rreshti i parë që krijon një të re, p.sh. «+ Distributor i ri». Kthen id-në e saj, ose null kur anulohet.
+  final (String, Future<String?> Function())? add;
+  @override
+  State<Sel> createState() => _SelState();
+}
+
+class _SelState extends State<Sel> {
+  static const _new = '+new';
+  int turn = 0;
+
+  Future<void> _create() async {
+    final id = await widget.add!.$2();
+    if (!mounted) return;
+    // Fusha rindërtohet, që pas anulimit të kthehet zgjedhja e mëparshme.
+    setState(() => turn++);
+    if (id != null) widget.onChanged!(id);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final Sel(:label, :value, :bare, :required, :hint, :onChanged, :add) = widget;
+    final items = [if (add != null) (_new, add.$1), ...widget.items];
     final f = DropdownButtonFormField<String>(
-      key: ValueKey('f:$label:$value:${items.length}'), isExpanded: true, dropdownColor: context.p.surface, borderRadius: BorderRadius.circular(10),
+      key: ValueKey('f:$label:$value:${items.length}:$turn'), isExpanded: true, dropdownColor: context.p.surface, borderRadius: BorderRadius.circular(10),
       initialValue: items.any((i) => i.$1 == value) ? value : null, icon: const Icon(LucideIcons.chevronDown, size: 18), menuMaxHeight: 420,
-      items: [for (final (k, l) in items) DropdownMenuItem(value: k, child: Text(l, overflow: TextOverflow.ellipsis))],
-      onChanged: onChanged == null ? null : (v) => onChanged!(v!),
+      items: [for (final (k, l) in items) DropdownMenuItem(value: k, child: Text(l, overflow: TextOverflow.ellipsis, style: k == _new ? TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w600, color: context.p.brand) : null))],
+      onChanged: onChanged == null ? null : (v) => v == _new ? _create() : onChanged(v!),
       validator: (v) => required && (v ?? '').isEmpty ? 'Zgjidhni' : null,
       style: TextStyle(fontFamily: 'Inter', fontSize: 15, color: context.p.ink),
     );
@@ -950,9 +973,14 @@ class HBars extends StatelessWidget {
 
 /* ── Zgjedhja e produktit ── */
 class ProductSearch extends StatefulWidget {
-  const ProductSearch(this.products, this.onPick, {super.key});
+  const ProductSearch(this.products, this.onPick, {super.key, this.count, this.step, this.unknown});
   final List<J> products;
   final void Function(J) onPick;
+
+  /// Për skanimin me kamerë: shihni [scanProducts].
+  final String? Function(J)? count;
+  final void Function(J, int)? step;
+  final void Function(String code)? unknown;
   @override
   State<ProductSearch> createState() => _ProductSearchState();
 }
@@ -974,9 +1002,10 @@ class _ProductSearchState extends State<ProductSearch> {
     if (!isPhoneOs) focus.requestFocus();
   }
 
+  J? find(String code) => widget.products.where((p) => p.ss('barcodes').contains(code)).firstOrNull ?? switch (twinCode(code)) { null => null, final t => widget.products.where((p) => p.ss('barcodes').contains(t)).firstOrNull };
+
   void enter(String v) {
-    final t = v.trim();
-    final x = widget.products.where((p) => p.ss('barcodes').contains(t)).firstOrNull ?? hits.firstOrNull;
+    final t = v.trim(), x = find(t) ?? hits.firstOrNull;
     if (x != null) {
       pick(x);
     } else if (t.isNotEmpty) {
@@ -985,16 +1014,24 @@ class _ProductSearchState extends State<ProductSearch> {
     }
   }
 
+  Widget _field() => TextField(
+      key: const ValueKey('f:Kërko produktin'), controller: c, focusNode: focus, autocorrect: false, onSubmitted: enter,
+      decoration: const InputDecoration(hintText: 'Kërko ose skano produktin…', prefixIcon: Icon(LucideIcons.search, size: 18)),
+      onChanged: (v) {
+        final s = v.trim().toLowerCase();
+        setState(() => hits = s.isEmpty ? [] : widget.products.where((p) => p.s('name').toLowerCase().contains(s) || p.ss('barcodes').any((b) => b.startsWith(s))).take(8).toList());
+      },
+    );
+
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
-          key: const ValueKey('f:Kërko produktin'), controller: c, focusNode: focus, autocorrect: false, onSubmitted: enter,
-          decoration: const InputDecoration(hintText: 'Kërko ose skano produktin…', prefixIcon: Icon(LucideIcons.search, size: 18)),
-          onChanged: (v) {
-            final s = v.trim().toLowerCase();
-            setState(() => hits = s.isEmpty ? [] : widget.products.where((p) => p.s('name').toLowerCase().contains(s) || p.ss('barcodes').any((b) => b.startsWith(s))).take(8).toList());
-          },
-        ),
+        Row(children: [
+          Expanded(child: _field()),
+          if (isPhoneOs) ...[const SizedBox(width: 8), IcoBtn(LucideIcons.camera, 'Skano me kamerë', () {
+            FocusScope.of(context).unfocus();
+            scanProducts(context, find: find, take: widget.onPick, count: widget.count, step: widget.step, unknown: widget.unknown);
+          }, boxed: true)],
+        ]),
         if (hits.isNotEmpty)
           Container(
             decoration: BoxDecoration(border: Border.all(color: context.p.line), borderRadius: BorderRadius.circular(10)), margin: const EdgeInsets.only(top: 4), clipBehavior: Clip.antiAlias,

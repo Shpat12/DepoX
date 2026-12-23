@@ -206,7 +206,7 @@ class Api {
     if (at != null) q.headers['Happened-At'] = at;
     final who = user;
     // Një raport i gjatë nuk është mungesë interneti.
-    final r = await _send(q, Duration(seconds: path.startsWith('/reports') ? 60 : 12), as: as);
+    final r = await _send(q, Duration(seconds: path.startsWith('/products/import') ? 180 : path.startsWith('/reports') ? 60 : 12), as: as);
     if (r.bodyBytes.isEmpty) return null;
     final text = utf8.decode(r.bodyBytes), data = jsonDecode(text);
     if (q.method == 'GET' && who.isNotEmpty && who == user && !_live(path)) local.setCached(who, path, text);

@@ -12,7 +12,7 @@ import '../core/session.dart';
 import '../files.dart';
 import '../theme.dart';
 import '../ui.dart';
-import 'pos.dart' show newId;
+import 'pos.dart' show byWeight, newId;
 import 'products.dart';
 import 'sales.dart';
 
@@ -79,7 +79,10 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     ]);
   }
 
-  List<(String, String)> get names => [for (final s in sup.list) (s.s('id'), s.s('name'))];
+  /// Distributorët e krijuar nga lista, derisa të vijë lista e re nga serveri.
+  final _added = <(String, String)>[];
+  List<(String, String)> get names => [for (final s in sup.list) (s.s('id'), s.s('name')), for (final a in _added) if (!sup.list.any((s) => s.s('id') == a.$1)) a];
+  (String, Future<String?> Function()) get _addSupplier => ('+ Distributor i ri', () => supplierForm(null));
 
   /* ── Pranimet ── */
   List<Widget> _buys() => [
@@ -110,7 +113,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
             ]);
           })));
 
-  Widget _itemBlock(_Item i, bool priced, StateSetter set, VoidCallback remove) {
+  Widget _itemBlock(_Item i, bool priced, StateSetter set, VoidCallback remove, VoidCallback again) {
     final name = i.p.s('name');
     Widget field(String label, Widget w) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Muted(label), const SizedBox(height: 4), w]));
     return Column(key: ObjectKey(i), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -125,7 +128,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
         if (priced) field('Shitja', Cell('Çmimi i shitjes: $name', i.sale, (v) => set(() => i.sale = v), dec: 2, weight: false)),
       ]),
       const SizedBox(height: 9),
-      Row(children: [const Muted('Skadon'), const SizedBox(width: 9), DateField('Skadenca: $name', i.exp, (v) => set(() => i.exp = v), bare: true, clear: true)]),
+      Row(children: [const Muted('Skadon'), const SizedBox(width: 9), DateField('Skadenca: $name', i.exp, (v) => set(() => i.exp = v), bare: true, clear: true), const Spacer(), if (i.exp.isNotEmpty) IcoBtn(LucideIcons.copyPlus, 'Skadencë tjetër: $name', again)]),
       const SizedBox(height: 9),
       const Divider(height: 1),
     ]);
@@ -145,7 +148,36 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     Doc? file;
     _Item item(J x, {String q = '1', double? c}) => _Item(x, q: q, c: _known(c ?? x.nn('costPrice')), sale: numText(x.n('salePrice')));
     final items = [if (order != null) for (final i in order.l('items')) for (final x in list) if (x.s('id') == i.s('productId')) item(x, q: numText(i.n('qty')), c: i.n('unitCost'))];
+    _Item? row(J x) => items.where((i) => i.p.s('id') == x.s('id')).lastOrNull;
+    // I njëjti produkt e rrit sasinë e rreshtit të tij; malli me peshë shkruhet me dorë.
+    void step(J x, int by) {
+      final i = row(x), n = round3((parseNum(i?.q ?? '') ?? 0) + by);
+      if (i == null) {
+        if (by > 0) items.add(item(x));
+      } else if (n <= 0) {
+        items.remove(i);
+      } else if (!byWeight(x.s('unit'))) {
+        i.q = numText(n);
+      } else {
+        toast('«${x.s('name')}» është tashmë në listë. Shkruani peshën.');
+      }
+    }
+
     await modal<void>(context, 'Prano mall në ${store.s('name')}', wide: true, (m) => Live(builder: (_, set) {
+          Future<void> create([String? code]) async {
+            final cats = await api.call('/categories').catchError((_) => []);
+            if (!m.mounted) return;
+            productForm(m, null, J.list(cats), () {}, code: code, created: (pid) async {
+              try {
+                final l = J.list(await api.call('/products?storeId=$sid'));
+                if (m.mounted) set(() => (list = l).where((x) => x.s('id') == pid).forEach((x) => step(x, 1)));
+              } catch (e) {
+                fail(e);
+              }
+            });
+          }
+
+          void again(_Item i) => set(() => items.insert(items.indexOf(i) + 1, _Item(i.p, c: i.c, sale: i.sale)));
           final total = items.fold(0, (a, i) => a + i.total), now = parseNum(paid.text) ?? 0;
           return FormBox(submit: 'Prano, ${money(euro(total))}', onSave: () async {
             if (items.isEmpty) throw const Fail('Shtoni së paku një produkt.');
@@ -194,21 +226,18 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
             if (m.mounted) Navigator.pop(m);
             reload();
           }, children: [
-            Sel('Distributori', supplier, names, order != null ? null : (v) => supplier = v, required: true, hint: names.isEmpty ? 'Shtoni fillimisht një distributor.' : null),
+            Sel('Distributori', supplier, names, order != null ? null : (v) => set(() => supplier = v), required: true, add: order == null ? _addSupplier : null),
             Half(Txt('Nr. i faturës', invoice, plain: true)), Half(DateField('Data e faturës', date, (v) => set(() => date = v), last: today(1))),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: ProductSearch(list, (x) => set(() => items.add(item(x))))),
-              if (session.can('products.manage')) ...[const SizedBox(width: 8), Btn('I ri', () async {
-                final cats = await api.call('/categories').catchError((_) => []);
-                if (m.mounted) productForm(m, null, J.list(cats), () => api.call('/products?storeId=$sid').then((r) => set(() => list = J.list(r))).catchError(fail));
-              }, icon: LucideIcons.plus)],
+              Expanded(child: ProductSearch(list, (x) => set(() => step(x, 1)), count: (x) => switch (row(x)) { null => '0', final i => '${i.q} ${x.s('unit')}' }, step: (x, by) => set(() => step(x, by)), unknown: session.can('products.manage') ? create : null)),
+              if (session.can('products.manage')) ...[const SizedBox(width: 8), Btn('I ri', create, icon: LucideIcons.plus)],
             ]),
             // Në telefon tabela del jashtë ekranit dhe fsheh emrin e produktit, prandaj çdo rresht bëhet bllok.
-            if (m.phone && items.isNotEmpty) for (final i in [...items]) _itemBlock(i, priced, set, () => items.remove(i))
+            if (m.phone && items.isNotEmpty) for (final i in [...items]) _itemBlock(i, priced, set, () => items.remove(i), () => again(i))
             else Tbl<_Item>([...items], [
               Col('Produkti', (i) => i.p.s('name'), w: 170), Col('Sasia', (i) => Cell('Sasia: ${i.p.s('name')}', i.q, (v) => set(() => i.q = v)), right: true, w: 110), Col('Blerja', (i) => Cell('Çmimi i blerjes: ${i.p.s('name')}', i.c, (v) => set(() => i.c = v), dec: 4, weight: false), right: true, w: 110),
               if (priced) Col('Shitja', (i) => Cell('Çmimi i shitjes: ${i.p.s('name')}', i.sale, (v) => set(() => i.sale = v), dec: 2, weight: false), right: true, w: 110), Col('Skadon', (i) => DateField('Skadenca: ${i.p.s('name')}', i.exp, (v) => set(() => i.exp = v), bare: true, clear: true), w: 172),
-              Col('Totali', (i) => money(euro(i.total)), right: true), Col('', (i) => IcoBtn(LucideIcons.x, 'Hiq: ${i.p.s('name')}', () => set(() => items.remove(i))), w: 68),
+              Col('Totali', (i) => money(euro(i.total)), right: true), Col('', (i) => Row(mainAxisAlignment: MainAxisAlignment.end, children: [if (i.exp.isNotEmpty) IcoBtn(LucideIcons.copyPlus, 'Skadencë tjetër: ${i.p.s('name')}', () => again(i)), IcoBtn(LucideIcons.x, 'Hiq: ${i.p.s('name')}', () => set(() => items.remove(i)))]), w: 112),
             ], empty: 'Skanoni ose kërkoni produktet e faturës.'),
             Half(Txt('Paguhet tani', paid, number: true, placeholder: '0,00', hint: 'Mbetet borxh ${money(euro(total) - now)}', onChanged: (_) => set(() {}))), Half(DateField('Afati për borxhin', due, (v) => set(() => due = v), clear: true)),
             if (now > 0) Half(Sel('Mënyra e pagesës', method, kPay, (v) => set(() => method = v))), if (now > 0 && method == 'till') Half(TillField(sid, reg)),
@@ -266,6 +295,18 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
   void newOrder() {
     final note = ctl(), items = <_Item>[], key = newId();
     var sid = '', prices = <String, double>{};
+    _Item? row(J x) => items.where((i) => i.p.s('id') == x.s('id')).firstOrNull;
+    void step(J x, int by) {
+      final i = row(x), n = round3((parseNum(i?.q ?? '') ?? 0) + by);
+      if (i == null) {
+        if (by > 0) items.add(_Item(x, c: _known(prices[x.s('id')] ?? x.nn('costPrice'))));
+      } else if (n <= 0) {
+        items.remove(i);
+      } else {
+        i.q = numText(n);
+      }
+    }
+
     modal<void>(context, 'Porosi e re', wide: true, (m) => Live(builder: (_, set) => FormBox(submit: 'Ruaj porosinë', onSave: () async {
           if (items.isEmpty) throw const Fail('Shtoni produkte.');
           if (items.any((i) => (parseNum(i.q) ?? 0) <= 0)) throw const Fail('Kontrolloni sasitë.');
@@ -278,11 +319,9 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
           Half(Sel('Distributori', sid, names, (v) {
             set(() => sid = v);
             api.read('/supply/suppliers/$v').then((r) => prices = {for (final c in J.of(r.data).l('catalog')) c.s('productId'): c.n('price')}).ignore();
-          }, required: true)),
+          }, required: true, add: _addSupplier)),
           Half(Txt('Shënim', note)),
-          Fetch('/products?storeId=${store.s('id')}', (_, q) => ProductSearch(q.list, (x) => set(() {
-                if (!items.any((i) => i.p.s('id') == x.s('id'))) items.add(_Item(x, c: _known(prices[x.s('id')] ?? x.nn('costPrice'))));
-              }))),
+          Fetch('/products?storeId=${store.s('id')}', (_, q) => ProductSearch(q.list, (x) => set(() => step(x, 1)), count: (x) => switch (row(x)) { null => '0', final i => '${i.q} ${x.s('unit')}' }, step: (x, by) => set(() => step(x, by)))),
           Tbl<_Item>([...items], [
             Col('Produkti', (i) => two(i.p.s('name'), m.phone ? 'Stoku ${qty(i.p.n('qty'))}' : null)), Col('Stoku', (i) => qty(i.p.n('qty')), right: true, hide: true), Col('Sasia', (i) => Cell('Sasia: ${i.p.s('name')}', i.q, (v) => i.q = v), right: true, w: m.phone ? 92 : 110), Col('Çmimi', (i) => Cell('Çmimi: ${i.p.s('name')}', i.c, (v) => i.c = v, dec: 4, weight: false), right: true, w: m.phone ? 92 : 110),
             Col('', (i) => IcoBtn(LucideIcons.x, 'Hiq: ${i.p.s('name')}', () => set(() => items.remove(i))), w: 68),
@@ -332,13 +371,17 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     ];
   }
 
-  void supplierForm(J? s) {
+  /// Kthen id-në e distributorit të ri, ose null kur dritarja mbyllet pa ruajtur.
+  Future<String?> supplierForm(J? s) async {
     final key = newId();
     const fields = [('name', 'Emri', true), ('contact', 'Personi kontaktues', false), ('phone', 'Telefoni', false), ('email', 'Email', false), ('taxNumber', 'Nr. fiskal (NUI)', false), ('address', 'Adresa', true), ('note', 'Shënim', true)];
     final c = {for (final f in fields) f.$1: ctl(s?.s(f.$1))};
-    modal<void>(context, s?.s('name') ?? 'Distributor i ri', (m) => FormBox(onSave: () async {
-          if (!await sure(m, [if (sup.list.any((x) => x.s('id') != s?.s('id') && x.s('name').toLowerCase() == c['name']!.text.trim().toLowerCase())) 'Ekziston tashmë një distributor me këtë emër.'])) return;
-          await api.call('/supply/suppliers${s == null ? '' : '/${s.s('id')}'}', method: s == null ? 'POST' : 'PUT', body: {for (final e in c.entries) e.key: e.value.text.trim()}, key: s == null ? key : null);
+    String? made;
+    await modal<void>(context, s?.s('name') ?? 'Distributor i ri', (m) => FormBox(onSave: () async {
+          final tax = c['taxNumber']!.text.trim(), same = tax.isEmpty ? null : sup.list.where((x) => x.s('id') != s?.s('id') && x.s('taxNumber') == tax).firstOrNull;
+          if (!await sure(m, [if (same != null) 'Numri fiskal $tax i takon tashmë distributorit «${same.s('name')}».', if (sup.list.any((x) => x.s('id') != s?.s('id') && x.s('name').toLowerCase() == c['name']!.text.trim().toLowerCase())) 'Ekziston tashmë një distributor me këtë emër.'])) return;
+          final r = await api.call('/supply/suppliers${s == null ? '' : '/${s.s('id')}'}', method: s == null ? 'POST' : 'PUT', body: {for (final e in c.entries) e.key: e.value.text.trim()}, key: s == null ? key : null).onError<NetworkError>((_, _) => throw const Fail('Distributori ruhet vetëm me lidhje me serverin.'));
+          if (s == null) _added.add((made = J.of(r).s('id'), c['name']!.text.trim()));
           toast('U ruajt.');
           if (m.mounted) Navigator.pop(m);
           sup.reload();
@@ -348,6 +391,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
             sup.reload();
           }
         }, kind: K.danger), children: [for (final (k, label, wide) in fields) if (wide) Txt(label, c[k]!, required: k == 'name') else Half(Txt(label, c[k]!, plain: k != 'contact'))]));
+    return made;
   }
 
   void supplier(J s) {

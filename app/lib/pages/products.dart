@@ -1,19 +1,16 @@
-import 'dart:convert';
-
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/barcode.dart';
-import '../core/csv.dart';
 import '../core/json.dart';
 import '../core/money.dart';
 import '../core/session.dart';
-import '../files.dart';
 import '../main.dart';
 import '../scanner.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'import.dart';
 import 'pos.dart' show newId;
 
 /// Çmimet që duken gabim shkrimi: nën blerjen, zero, ose shumë larg çmimit të mëparshëm.
@@ -51,7 +48,7 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
           ? ask(context, 'Printo etiketat', text: 'Do të printohen ${rows.length} etiketa. Filtroni listën nëse ju duhen më pak.', submit: 'Printo', onOk: (_) => printer.labels(rows))
           : printer.labels(rows).catchError(fail), icon: LucideIcons.tag),
       if (manage) Btn('Kategoritë', () => categories(context)),
-      if (manage && price) Btn('Importo CSV', () => importCsv(context), icon: LucideIcons.upload),
+      if (manage && price) Btn('Importo', () => importProducts(context, reload), icon: LucideIcons.upload),
       if (manage) Btn('Produkt i ri', () => productForm(context, null, cats.list, reload), icon: LucideIcons.plus, kind: K.primary),
     ], children: [
       Filters([SearchBox('Emri ose barkodi', (v) => setState(() => text = v)), Sel('Kategoria', cat, [('', 'Çdo kategori'), for (final c in cats.list) (c.s('id'), c.s('name'))], (v) => setState(() => cat = v), bare: true)]),
@@ -60,7 +57,7 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
             if (costs) Col('Blerja', (p) => money(p.n('costPrice')), right: true, hide: true), Col('Shitja', (p) => Amount(money(p.n('salePrice')), bold: true), right: true),
             if (costs) Col('Marzha', (p) => p.n('salePrice') == 0 ? '—' : Amount('${((1 - p.n('costPrice') / p.n('salePrice')) * 100).round()}%', color: p.n('costPrice') >= p.n('salePrice') ? context.p.bad : null), right: true, hide: true),
             Col('Stoku', (p) => Amount('${qty(p.n('qty'))} ${p.s('unit')}', color: stockColor(context, p.n('qty'))), right: true),
-          ], onRow: manage ? (p) => productForm(context, p, cats.list, reload) : price ? priceForm : null, empty: q.list.isEmpty ? 'Nuk keni ende produkte. Shtoni të parin ose importoni listën nga Excel (CSV).' : 'Asnjë produkt për këtë kërkim.'))),
+          ], onRow: manage ? (p) => productForm(context, p, cats.list, reload) : price ? priceForm : null, empty: q.list.isEmpty ? 'Nuk keni ende produkte. Shtoni të parin ose importoni listën nga Excel ose nga programi i vjetër.' : 'Asnjë produkt për këtë kërkim.'))),
     ]);
   }
 
@@ -105,45 +102,13 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
                   ])),
             ])))).then((_) => reload());
   }
-
-  void importCsv(BuildContext context) {
-    final store = session.store;
-    var rows = <Map<String, dynamic>>[];
-    String? err;
-    var key = newId();
-    modal<void>(context, 'Importo produktet', wide: true, (m) => Live(builder: (_, set) => Gap([
-              Text('Ruajeni listën nga Excel si CSV dhe zgjidheni këtu. Produktet me barkod ekzistues përditësohen, të tjerat shtohen. Stoku hyn te «${store.s('name')}».'),
-              Wrap(spacing: 9, runSpacing: 9, children: [
-                Btn('Zgjidh skedarin', () async {
-                  try {
-                    final d = await pickDoc(['csv', 'txt']);
-                    if (d == null) return;
-                    final r = readProducts(d.bytes);
-                    key = newId();
-                    set(() => (rows, err) = (r, null));
-                  } catch (e) {
-                    set(() => (rows, err) = ([], e is Fail ? e.message : 'Skedari nuk u lexua.'));
-                  }
-                }, icon: LucideIcons.upload, kind: rows.isEmpty ? K.primary : K.plain),
-                Btn('Ruaj shembullin', () => saveDoc('produktet-shembull.csv', utf8.encode(csvTemplate)).catchError(fail)),
-              ]),
-              if (err != null) Note(err!, bad: true),
-              if (rows.isNotEmpty) ...[
-                Tbl<J>([for (final r in rows.take(6)) J(r)], [Col('Emri', (r) => r.s('name')), Col('Barkodi', (r) => r.sn('barcode') ?? '—'), Col('Kategoria', (r) => r.sn('category') ?? '—', hide: true), Col('Shitja', (r) => money(r.n('salePrice')), right: true), Col('Stoku', (r) => r.has('stock') ? qty(r.n('stock')) : '—', right: true)]),
-                FormBox(submit: 'Importo ${rows.length} produkte', onSave: () async {
-                  final r = J.of(await api.call('/products/import', body: {'storeId': store.s('id'), 'rows': rows}, key: key));
-                  toast('${r.i('created')} të reja, ${r.i('updated')} të përditësuara.');
-                  if (m.mounted) Navigator.pop(m);
-                  reload();
-                }, children: const []),
-              ],
-            ])));
-  }
 }
 
-void productForm(BuildContext context, J? p, List<J> cats, void Function() done) {
+/// [code] është barkodi i skanuar që nuk u gjet. [created] merr id-në e produktit të ri kur ai krijohet gjatë pranimit:
+/// atje stoku hyn me pranimin, prandaj stoku fillestar nuk pyetet.
+void productForm(BuildContext context, J? p, List<J> cats, void Function() done, {String? code, void Function(String id)? created}) {
   final store = session.store, priced = session.can('products.price');
-  final name = ctl(p?.s('name')), codes = ctl(p?.ss('barcodes').join(', ')), newCat = ctl(), sale = ctl(numText(p?.nn('salePrice'))), cost = ctl(numText(p?.nn('costPrice')));
+  final name = ctl(p?.s('name')), codes = ctl(p?.ss('barcodes').join(', ') ?? code), newCat = ctl(), sale = ctl(numText(p?.nn('salePrice'))), cost = ctl(numText(p?.nn('costPrice')));
   final vat = ctl(numText(p?.nn('vatRate') ?? session.business.n('defaultVat'))), min = ctl(numText(p?.nn('minStock') ?? 0)), scale = ctl(p?.s('scaleCode')), stock = ctl();
   final key = newId();
   var cat = p?.s('categoryId') ?? '', unit = p?.s('unit') ?? 'copë', quick = p?.b('quick') ?? false;
@@ -164,13 +129,14 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
             return;
           }
           final cid = cat == '+' ? J.of(await api.call('/categories', body: {'name': newCat.text.trim()})).s('id') : cat;
-          await api.call('/products${p == null ? '' : '/${p.s('id')}'}', method: p == null ? 'POST' : 'PUT', body: {
+          final r = await api.call('/products${p == null ? '' : '/${p.s('id')}'}', method: p == null ? 'POST' : 'PUT', body: {
             'name': name.text.trim(), 'barcodes': list, 'categoryId': cid.isEmpty ? null : cid, 'unit': unit, 'salePrice': s, 'costPrice': parseNum(cost.text), 'vatRate': parseNum(vat.text) ?? 0,
             'minStock': parseNum(min.text) ?? 0, 'scaleCode': orNull(scale), 'quick': quick, 'storeId': store.s('id'), 'initialStock': p == null ? parseNum(stock.text) : null, 'updatedAt': p?.sn('updatedAt'),
           }, key: p == null ? key : null);
           toast(p == null ? 'Produkti u shtua.' : 'Produkti u ruajt.');
           if (m.mounted) Navigator.pop(m);
           done();
+          if (p == null) created?.call(J.of(r).s('id'));
         }, extra: p == null ? null : Btn('Fshi', () async {
           if (await ask(m, 'Fshi «${p.s('name')}»', text: 'Produkti hiqet nga arka dhe katalogu. Shitjet e kaluara ruhen.', submit: 'Fshi produktin', onOk: (_) => api.call('/products/${p.s('id')}', method: 'DELETE')) && m.mounted) {
             Navigator.pop(m);
@@ -192,7 +158,7 @@ void productForm(BuildContext context, J? p, List<J> cats, void Function() done)
           if (session.can('products.cost')) Half(Txt('Çmimi i blerjes', cost, number: true, dec: 4, placeholder: '0,00', hint: 'Me TVSH', onChanged: (_) => set(() {}))),
           Half(Txt('Çmimi i shitjes', sale, number: true, required: true, placeholder: '0,00', enabled: p == null || priced, hint: s != null && s > 0 && c != null && c > 0 ? 'Marzha ${((1 - c / s) * 100).round()}%' : 'Me TVSH', onChanged: (_) => set(() {}))),
           Half(Txt('TVSH %', vat, number: true, required: true, most: 100)), Half(Txt('Stoku minimal', min, number: true, dec: 3, most: 999999, weight: true, hint: 'Njoftohesh nën këtë sasi')),
-          if (p == null && session.can('stock.adjust')) Half(Txt('Stoku fillestar', stock, number: true, dec: 3, most: 999999, weight: true, placeholder: '0', hint: store.s('name'))),
+          if (p == null && created == null && session.can('stock.adjust')) Half(Txt('Stoku fillestar', stock, number: true, dec: 3, most: 999999, weight: true, placeholder: '0', hint: store.s('name'))),
           Half(Txt('Kodi i peshores', scale, plain: true, max: 5, keyboard: TextInputType.number, hint: 'Vetëm për mallra me peshë')),
           Check('Shfaqe te butonat e shpejtë në arkë (për bukë, perime etj.)', quick, (v) => set(() => quick = v)),
         ]);

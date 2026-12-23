@@ -161,12 +161,12 @@ void main() {
     d.step('produkti: pa emër, çmim i dyshimtë, emër dhe barkod i përsëritur');
 
     pickDoc = (_) async => (name: 'x.csv', bytes: utf8.encode('emri;barkodi;kategoria;cmimi shitjes;cmimi blerjes;stoku\nImport Një;;Pije;1,20;0,80;5\nImport Dy;3830001000097;Pije;1,95;1,40;40\n'));
-    await d.press('Importo CSV');
+    await d.press('Importo');
     await d.press('Zgjidh skedarin');
     await d.press('Importo 2 produkte');
     await d.said('1 të reja, 1 të përditësuara');
     pickDoc = (_) async => (name: 'x.csv', bytes: utf8.encode('emri;cmimi shitjes\nKeq;abc\n'));
-    await d.press('Importo CSV');
+    await d.press('Importo');
     await d.press('Zgjidh skedarin');
     await d.tick(500);
     expect(find.textContaining('Importo 1'), findsNothing);

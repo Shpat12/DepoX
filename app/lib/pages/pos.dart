@@ -498,8 +498,7 @@ class _PosPageState extends State<PosPage> {
             final ok = enter(c, camera: true);
             missing = ok ? null : c;
             cart.value++;
-            ok ? HapticFeedback.mediumImpact() : HapticFeedback.heavyImpact();
-            SystemSound.play(ok ? SystemSoundType.click : SystemSoundType.alert);
+            scanned(ok);
           }),
           // Shporta shihet këtu: kamera e mbulon arkën dhe arkëtari duhet ta dijë çfarë u shtua.
           ValueListenableBuilder(valueListenable: cart, builder: (_, _, _) => Gap(by: 10, [

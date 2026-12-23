@@ -1,6 +1,6 @@
-# Plani: skanimi dhe distributori i ri te «Prano mallin»
+# Skanimi dhe distributori i ri te «Prano mallin»
 
-**Gjendja: vetëm plan, i shkruar më 23 dhjetor 2026. Asgjë nga ky dokument nuk është ndërtuar.** Të dyja janë ndryshime të vogla vetëm në aplikacion; serveri nuk ndryshon.
+**Gjendja: e ndërtuar më 23 dhjetor 2026**, vetëm në aplikacion. Provat: `app/integration_test/supply_test.dart`. Kamera e vërtetë nuk është provuar ende.
 
 ## 1. Skanimi me kamerë gjatë pranimit (telefoni)
 
@@ -10,7 +10,7 @@ Pranë fushës shfaqet butoni i kamerës, si te arka. Në PC fusha pranon tashm�
 
 - Kamera mbetet e hapur për disa produkte radhazi. Nën të shihen produktet e fundit, me sasinë dhe butonat − dhe +.
 - Kodi i mbajtur para kamerës shtohet një herë (`ScanGate` te `core/barcode.dart`, i njëjti si te arka).
-- **I njëjti produkt për herë të dytë e rrit sasinë** e rreshtit që ekziston. Sot, edhe me kërkim, shtohet një rresht i dytë. Për skadencë tjetër ka butonin «Rresht i ri me skadencë tjetër».
+- **I njëjti produkt për herë të dytë e rrit sasinë** e rreshtit që ekziston. Për skadencë tjetër ka butonin «Rresht i ri me skadencë tjetër».
 - **Kodi i panjohur:** «Krijo produkt me këtë barkod», me barkodin të plotësuar, për atë që ka të drejtën e produkteve. Pas ruajtjes produkti hyn vetë në pranim. Të tjerëve u thuhet vetëm që nuk është në katalog.
 - Çmimi i blerjes propozohet si sot, nga blerja e fundit. Sasia dhe çmimi kontrollohen para se të shtypet «Prano».
 
@@ -23,7 +23,7 @@ Rruga: Furnizimi → Pranimet → Prano mall → «Distributori».
 - Në krye të listës: **«+ Distributor i ri»**. Hapet e njëjta formë që është te «Distributorët dhe borxhet».
 - Pas ruajtjes, distributori **zgjidhet vetë** dhe pranimi vazhdon. Produktet, sasitë dhe fotoja që janë shkruar ndërkohë nuk humbin.
 - «Anulo» e kthen zgjedhjen që ishte më parë.
-- Kur nuk ka ende asnjë distributor, lista ka vetëm këtë mundësi; sot pranimi duhet mbyllur dhe filluar nga e para.
+- Kur nuk ka ende asnjë distributor, lista ka vetëm këtë mundësi.
 - Paralajmërimi për emrin e përsëritur mbetet; shtohet edhe për numrin fiskal të përsëritur.
 - E njëjta mundësi vihet te **«Porosi e re»**. Kur pranohet një porosi, distributori mbetet i kyçur si sot.
 - E sheh vetëm kush ka të drejtën e furnizimit; është e njëjta e drejtë që kërkohet edhe për pranimin.
