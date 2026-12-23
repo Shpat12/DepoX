@@ -32,7 +32,9 @@ public class ProductController {
                             @DecimalMin("0") @Digits(integer = 8, fraction = 4) BigDecimal costPrice, @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal vatRate,
                             @DecimalMin("0") @Digits(integer = 9, fraction = 3) BigDecimal minStock,
                             @Pattern(regexp = "|\\d{1,5}", message = "deri në 5 shifra") String scaleCode, boolean quick,
-                            UUID storeId, @DecimalMin("0") @Digits(integer = 9, fraction = 3) BigDecimal initialStock, java.time.Instant updatedAt) {}
+                            UUID storeId, @DecimalMin("0") @Digits(integer = 9, fraction = 3) BigDecimal initialStock, java.time.Instant updatedAt, UUID id) {
+        ProductIn without(List<String> kept) { return new ProductIn(name, kept, categoryId, unit, salePrice, costPrice, vatRate, minStock, scaleCode, quick, storeId, initialStock, updatedAt, id); }
+    }
     public record Price(@NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal salePrice) {}
     public record Named(@NotBlank @Size(max = 80) String name) {}
 
@@ -52,7 +54,15 @@ public class ProductController {
     @PostMapping("/products")
     public Map<String, Object> create(@Valid @RequestBody ProductIn in) {
         return once.run(() -> {
-            UUID id = insert(in);
+            ProductIn p = in;
+            // I krijuar pa server: ndërkohë barkodin mund ta ketë marrë një produkt tjetër. Produkti ruhet, sepse është shitur ndoshta tashmë.
+            if (Once.late().isPresent() && in.barcodes() != null) {
+                var taken = new ArrayList<String>();
+                for (String c : in.barcodes()) db.find("select p.name from product_barcodes b join products p on p.id = b.product_id where b.barcode = :c", "c", c.trim())
+                        .ifPresent(o -> { taken.add(c); audit.log("product.twin", null, in.id(), "«" + in.name() + "» u ruajt pa barkodin " + c.trim() + ", sepse i takon «" + o.str("name") + "»: ndoshta janë i njëjti produkt"); });
+                p = in.without(in.barcodes().stream().filter(c -> !taken.contains(c)).toList());
+            }
+            UUID id = insert(p);
             audit.log("product.create", null, id, "Produkt i ri: " + in.name() + ", " + Money.fmt(in.salePrice()));
             if (in.initialStock() != null && in.initialStock().signum() > 0) {
                 Ctx.require(Perm.STOCK);
@@ -64,10 +74,10 @@ public class ProductController {
 
     UUID insert(ProductIn in) {
         UUID id = db.one("""
-                insert into products (name, category_id, unit, sale_price, cost_price, vat_rate, min_stock, scale_code, quick)
-                values (:n, :c, :u, :s, :k, :v, :m, nullif(:sc, ''), :q) returning id""",
+                insert into products (id, name, category_id, unit, sale_price, cost_price, vat_rate, min_stock, scale_code, quick)
+                values (coalesce(:id::uuid, gen_random_uuid()), :n, :c, :u, :s, :k, :v, :m, nullif(:sc, ''), :q) returning id""",
                 "n", in.name().trim(), "c", in.categoryId(), "u", in.unit(), "s", in.salePrice(), "k", Money.nz(in.costPrice()), "v", in.vatRate(),
-                "m", Money.nz(in.minStock()), "sc", in.scaleCode(), "q", in.quick()).id("id");
+                "m", Money.nz(in.minStock()), "sc", in.scaleCode(), "q", in.quick(), "id", in.id()).id("id");
         barcodes(id, in.barcodes());
         return id;
     }
@@ -115,6 +125,23 @@ public class ProductController {
         priceChange(id, old, in.salePrice());
         db.exec("update products set sale_price = :s, updated_at = now() where id = :id", "s", in.salePrice(), "id", id);
         return Map.of("ok", true);
+    }
+
+    /** I njëjti ndryshim nga një pajisje pa server. Vlen çmimi që u vendos më vonë, jo ai që arriti më vonë. */
+    @Access(Perm.PRICES)
+    @PostMapping("/products/{id}/price")
+    public Map<String, Object> latePrice(@PathVariable UUID id, @Valid @RequestBody Price in) {
+        return once.run(() -> {
+            var old = db.one("select name, sale_price, price_at from products where id = :id and active for no key update", "id", id);
+            if (Once.late().isPresent() && old.get("priceAt") != null && old.time("priceAt").isAfter(Once.at())) {
+                if (in.salePrice().compareTo(old.num("salePrice")) != 0)
+                    audit.log("product.price", null, id, "Çmimi i «" + old.str("name") + "» " + Money.fmt(in.salePrice()) + ", i vendosur pa server, nuk u mor: më vonë u vendos " + Money.fmt(old.num("salePrice")));
+                return Map.of("ok", true, "kept", true);
+            }
+            priceChange(id, old, in.salePrice());
+            db.exec("update products set sale_price = :s, price_at = :at, updated_at = now() where id = :id", "s", in.salePrice(), "at", Once.at(), "id", id);
+            return Map.of("ok", true);
+        });
     }
 
     /** Fshirje e butë: shitjet e kaluara e ruajnë produktin, ndërsa barkodi lirohet. */

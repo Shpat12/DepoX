@@ -142,7 +142,7 @@ class _ShellState extends State<Shell> {
             Expanded(child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: phone ? 170 : 240, child: Sel('Pika e shitjes', session.storeId, [('', 'Të gjitha pikat'), for (final s in stores) (s.s('id'), s.s('name'))], session.setStore, bare: true))))
           else
             Expanded(child: Text(stores.firstOrNull?.s('name') ?? '', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-          if (!api.online.value) Tooltip(message: 'Ndërro adresën e serverit', child: InkWell(borderRadius: BorderRadius.circular(20), onTap: () => _move(context), child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Pill('Pa internet', Tone.warn)))),
+          if (!api.online.value) Tooltip(message: 'Ndërro adresën e serverit', child: InkWell(borderRadius: BorderRadius.circular(20), onTap: () => _move(context), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: ListenableBuilder(listenable: lan, builder: (_, _) => Pill(lan.near.isEmpty ? 'Pa internet' : 'Rrjeti lokal, ${lan.near.length + 1} pajisje', lan.near.isEmpty ? Tone.warn : Tone.good))))),
           if (pending.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => offline.sync(session.businessId, retryFailed: true).then((_) {
                 if (offline.of(session.businessId).any((i) => i.error != null)) page.value = 'settings';
               }), child: Pill('${pending.length} pa dërguar', failed ? Tone.bad : Tone.warn))),

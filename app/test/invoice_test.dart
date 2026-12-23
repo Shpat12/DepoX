@@ -20,7 +20,7 @@ Future<Invoice> read(List<String> heads, List<List<String>> rows, {String total 
   if (Platform.environment['SHOW'] != null) {
     for (final l in lines(w)) {
       // ignore: avoid_print
-      print('y${l.first.y0.toStringAsFixed(1)} h${l.first.h.toStringAsFixed(1)} ' + l.map((w) => '${w.text}@${w.x0.round()}-${w.x1.round()}').join('  '));
+      print('y${l.first.y0.toStringAsFixed(1)} ${l.map((w) => '${w.text}@${w.x0.round()}-${w.x1.round()}').join('  ')}');
     }
   }
   return readInvoice(w);

@@ -99,8 +99,17 @@ class Local {
       db.userVersion = 2;
     }
     if (db.userVersion < 3) {
-      db.execute('create table files (id text primary key, business_id text not null, user_id text not null, path text not null, name text not null, bytes blob not null);');
+      db.execute('create table if not exists files (id text primary key, business_id text not null, user_id text not null, path text not null, name text not null, bytes blob not null);');
       db.userVersion = 3;
+    }
+    if (db.userVersion < 4) {
+      db.execute('''
+        create table if not exists lan_events (id text primary key, business_id text not null, device text not null, seq integer not null, at text not null, served_at text, body text not null);
+        create index if not exists lan_events_device on lan_events (business_id, device, seq);
+        create table if not exists lan_seen (business_id text not null, device text not null, seq integer not null, primary key (business_id, device));
+        create table if not exists catalog_at (store_id text primary key, at text not null);
+      ''');
+      db.userVersion = 4;
     }
     // Një dërgim i ndërprerë (p.sh. u mbyll aplikacioni) provohet përsëri; id-ja e njëjtë nuk e dyfishon.
     db.execute('update queue set sending = 0');
@@ -202,8 +211,11 @@ class Local {
     return r == null ? null : jsonDecode(r['v'] as String);
   }
 
-  void setCatalog(String store, Object v) =>
-      db.execute('insert into catalog (store_id, v) values (?, ?) on conflict (store_id) do update set v = excluded.v', [store, jsonEncode(v)]);
+  /// [fresh]: sapo erdhi nga serveri.
+  void setCatalog(String store, Object v, {bool fresh = false}) {
+    db.execute('insert into catalog (store_id, v) values (?, ?) on conflict (store_id) do update set v = excluded.v', [store, jsonEncode(v)]);
+    if (fresh) db.execute('insert into catalog_at (store_id, at) values (?, ?) on conflict (store_id) do update set at = excluded.at', [store, DateTime.now().toUtc().toIso8601String()]);
+  }
   void clearCatalogs() => db.execute('delete from catalog');
 
   /// Ndryshon arkat e ruajtura në çdo katalog, p.sh. kur arka hapet ose mbyllet pa internet.
@@ -233,9 +245,13 @@ class Local {
   void clearCached(String user) => db.execute('delete from cache where user_id = ?', [user]);
   void pruneCached() => db.execute('delete from cache where at < ?', [DateTime.now().toUtc().subtract(const Duration(days: 8)).toIso8601String()]);
 
+  bool _inside = false;
+
   /// Të gjitha ose asgjë.
   T tx<T>(T Function() f) {
+    if (_inside) return f();
     db.execute('begin immediate');
+    _inside = true;
     try {
       final r = f();
       db.execute('commit');
@@ -243,6 +259,8 @@ class Local {
     } catch (_) {
       db.execute('rollback');
       rethrow;
+    } finally {
+      _inside = false;
     }
   }
 }

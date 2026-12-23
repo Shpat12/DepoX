@@ -46,6 +46,57 @@ class Offline extends ChangeNotifier {
   /// Hyrja e ruajtur e një përdoruesi tjetër nuk vlen më.
   void Function(String userId) expired = (_) {};
 
+  /* ── Rrjeti lokal ── */
+
+  /// Një veprim u bë këtu, bashkë me atë që ndryshon te shifrat e përbashkëta.
+  void Function(QueueItem i, Map<String, dynamic> change, {required bool served}) added = (_, _, {required served}) {};
+  void Function(String id, {bool refused, String? now}) finished = (_, {refused = false, now}) {};
+
+  /// Veprimi pret punën e një pajisjeje tjetër.
+  bool Function(QueueItem i) held = (_) => false;
+  Map<String, dynamic>? _notes;
+
+  /// Shënon çka ndryshon veprimi që po futet në radhë: [what] sipas `Change` te lan.dart.
+  void note(String what, Map<String, dynamic> by, [String? store]) {
+    final n = _notes;
+    if (n == null) return;
+    final at = (n[what] ??= <String, dynamic>{}) as Map<String, dynamic>, to = store == null ? at : (at[store] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    for (final e in by.entries) {
+      to[e.key] = what == 'c' || what == 'p' || e.value is! num ? e.value : ((to[e.key] ?? 0) as num) + (e.value as num);
+    }
+  }
+
+  QueueItem? _item(String id) => switch (local.db.select('select * from queue where id = ?', [id]).firstOrNull) { null => null, final r => QueueItem(r) };
+  Set<String> get queued => {for (final r in local.db.select('select id from queue')) r['id'] as String};
+
+  Map<String, dynamic>? _register(bool Function(Map r) which) {
+    for (final c in local.db.select('select store_id, v from catalog')) {
+      for (final r in (jsonDecode(c['v'] as String) as Map)['registers'] as List? ?? const []) {
+        if (which(r as Map)) return {...r.cast<String, dynamic>(), 'store': c['store_id']};
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _till(Map<String, dynamic>? r, String? shift, {String? at, String? by}) => r == null ? const {} : {'t': {'id': r['id'], 'name': r['name'], 'store': r['store'], 'storeName': r['storeName'], 'shift': shift, 'at': at, 'by': by}};
+
+  Map<String, dynamic> _sold(Map<String, dynamic> sale) {
+    final store = _register((r) => r['id'] == sale['registerId'])?['store'] as String?, by = <String, dynamic>{}, credit = [for (final p in sale['payments'] as List? ?? const []) if ((p as Map)['method'] == 'credit') (p['amount'] as num).toDouble()].fold(0.0, (a, b) => a + b);
+    for (final i in sale['items'] as List? ?? const []) {
+      by['${(i as Map)['productId']}'] = ((by[i['productId']] ?? 0) as num) - (i['qty'] as num);
+    }
+    return {if (store != null) 's': {store: by}, if (credit > 0 && sale['customerId'] != null) 'd': {'${sale['customerId']}': credit}};
+  }
+
+  /// Turni i hapur pa server mori numrin e një turni tjetër: puna që e përmend vazhdon me të riun.
+  void rename(String old, String now) {
+    if (old == now) return;
+    _joined[old] = now;
+    local.db.execute('update queue set payload = replace(payload, ?, ?), path = replace(path, ?, ?)', [old, now, old, now]);
+    local.patchRegisters((r) => r['shiftId'] == old ? {...r, 'shiftId': now} : r);
+    _refresh();
+  }
+
   /// Rritet kur radha u dërgua: faqet e hapura i marrin përsëri të dhënat.
   final sent = ValueNotifier(0);
   List<QueueItem> _items = [];
@@ -71,6 +122,7 @@ class Offline extends ChangeNotifier {
 
   void addShift({required String businessId, String userId = '', required String userName, required Map<String, dynamic> payload}) {
     _insert(id: payload['id'] as String, businessId: businessId, userId: userId, userName: userName, kind: 'shift', title: 'Hapje arke', path: '/shifts/open', payload: {...payload, 'join': true}, createdAt: payload['openedAt'] as String);
+    added(_item(payload['id'] as String)!, _till(_register((r) => r['id'] == payload['registerId']), payload['id'] as String, at: payload['openedAt'] as String, by: userName), served: false);
     _refresh();
   }
 
@@ -87,10 +139,18 @@ class Offline extends ChangeNotifier {
         // Ndoshta mbërriti, ndoshta jo: hyn në radhë me të njëjtin çelës, prandaj nuk kryhet dy herë.
       }
     }
-    local.tx(() {
-      _insert(id: id, businessId: businessId, userId: userId, userName: userName, kind: kind, title: title, path: path, payload: body, total: total, createdAt: DateTime.now().toUtc().toIso8601String());
-      queued?.call();
-    });
+    var change = kind == 'close' ? _till(_register((r) => r['shiftId'] != null && path.contains('${r['shiftId']}')), null) : <String, dynamic>{};
+    try {
+      _notes = {};
+      local.tx(() {
+        _insert(id: id, businessId: businessId, userId: userId, userName: userName, kind: kind, title: title, path: path, payload: body, total: total, createdAt: DateTime.now().toUtc().toIso8601String());
+        queued?.call();
+      });
+      change = {...change, ..._notes!};
+    } finally {
+      _notes = null;
+    }
+    added(_item(id)!, change, served: false);
     _refresh();
     return null;
   }
@@ -132,13 +192,19 @@ class Offline extends ChangeNotifier {
 
   Future<void> _sync(String businessId, bool retryFailed) async {
     _refresh();
-    var done = false;
+    var done = false, stuck = false;
     for (final seq in [for (final i in of(businessId)) i.seq]) {
       // Lexohet përsëri: një turn i bashkuar ndryshon veprimet që vijnë pas tij.
       final row = local.db.select('select * from queue where seq = ?', [seq]).firstOrNull;
       if (row == null) continue;
       final it = QueueItem(row);
       if ((it.error != null && !retryFailed) || !_can(it)) continue;
+      // Shitjet shkojnë gjithmonë; veprimet e tjera ruajnë radhën pas atij që pret një pajisje tjetër.
+      if (stuck && it.kind != 'sale') continue;
+      if (held(it)) {
+        stuck |= it.kind != 'sale';
+        continue;
+      }
       final other = it.userId.isNotEmpty && it.userId != api.user, as = other ? tokenOf(it.userId) : null;
       final body = other && as == null && it.kind != 'sale' && it.kind != 'shift' ? {...it.payload, 'note': '${it.payload['note'] ?? ''} (${it.userName})'.trim()} : it.payload;
       try {
@@ -151,6 +217,7 @@ class Offline extends ChangeNotifier {
             local.db.execute('update queue set payload = replace(payload, ?, ?), path = replace(path, ?, ?)', [it.id, r['id'], it.id, r['id']]);
           }
         });
+        finished(it.id, now: it.kind == 'shift' && r is Map && r['id'] != it.id ? r['id'] as String? : null);
         done = true;
       } on NetworkError {
         break;
@@ -161,6 +228,7 @@ class Offline extends ChangeNotifier {
         }
         if (const {401, 402, 429}.contains(e.status) || e.status >= 500 || e.code == 'must_change_password' || e.code == 'two_step_required') break;
         local.db.execute('update queue set error = ? where seq = ?', [e.message, it.seq]);
+        if (it.error == null) finished(it.id, refused: it.kind != 'sale');
       }
     }
     if (await _files(businessId)) done = true;
@@ -210,10 +278,12 @@ class Offline extends ChangeNotifier {
     if (direct) {
       try {
         final r = await api.call('/sales', body: {...sale, 'offline': false}) as Map;
+        if (_item(id) case final i?) added(i, _sold(sale), served: true);
         _delete(id);
         return (r['number'] as num).toInt();
       } on NetworkError {
         local.db.execute('update queue set sending = 0 where id = ?', [id]);
+        added(_item(id)!, _sold(sale), served: false);
       } catch (_) {
         local.tx(() {
           _delete(id);
@@ -222,6 +292,7 @@ class Offline extends ChangeNotifier {
         rethrow;
       }
     }
+    if (!direct) added(_item(id)!, _sold(sale), served: false);
     _refresh();
     return null;
   }

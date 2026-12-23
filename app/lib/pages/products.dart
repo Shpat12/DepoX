@@ -65,8 +65,8 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
     final c = ctl(numText(p.n('salePrice')));
     modal<void>(context, p.s('name'), (m) => FormBox(onSave: () async {
           if (!await sure(m, priceWarnings(parseNum(c.text) ?? 0, p.nn('costPrice'), p.n('salePrice')))) return;
-          await api.call('/products/${p.s('id')}/price', method: 'PUT', body: {'salePrice': parseNum(c.text)});
-          toast('Çmimi u ndryshua.');
+          final now = parseNum(c.text)!;
+          toast(said(await session.act('Çmimi i «${p.s('name')}»: ${money(now)}', '/products/${p.s('id')}/price', {'salePrice': now}, queued: () => lan.own({'p': {p.s('id'): now}})), 'Çmimi u ndryshua.'));
           if (m.mounted) Navigator.pop(m);
           reload();
         }, children: [Txt('Çmimi i shitjes', c, number: true, big: true, auto: true, required: true)]));
@@ -128,15 +128,31 @@ Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function
           ])) {
             return;
           }
+          if (cat == '+' && !api.online.value) throw const Fail('Kategoria e re krijohet vetëm me lidhje me serverin. Zgjidhni një që ekziston.');
           final cid = cat == '+' ? J.of(await api.call('/categories', body: {'name': newCat.text.trim()})).s('id') : cat;
-          final r = await api.call('/products${p == null ? '' : '/${p.s('id')}'}', method: p == null ? 'POST' : 'PUT', body: {
+          final body = {
             'name': name.text.trim(), 'barcodes': list, 'categoryId': cid.isEmpty ? null : cid, 'unit': unit, 'salePrice': s, 'costPrice': parseNum(cost.text), 'vatRate': parseNum(vat.text) ?? 0,
-            'minStock': parseNum(min.text) ?? 0, 'scaleCode': orNull(scale), 'quick': quick, 'storeId': store.s('id'), 'initialStock': p == null ? parseNum(stock.text) : null, 'updatedAt': p?.sn('updatedAt'),
-          }, key: p == null ? key : null);
-          toast(p == null ? 'Produkti u shtua.' : 'Produkti u ruajt.');
+            'minStock': parseNum(min.text) ?? 0, 'scaleCode': orNull(scale), 'quick': quick, 'storeId': store.s('id'), 'initialStock': p == null ? parseNum(stock.text) : null, 'updatedAt': p?.sn('updatedAt'), 'id': p == null ? key : null,
+          };
+          if (p == null) {
+            final first = session.can('stock.adjust') ? parseNum(stock.text) ?? 0 : 0.0;
+            final r = await session.act('Produkt i ri: ${name.text.trim()}', '/products', body, kind: 'new', key: key, queued: () => lan.own({
+                  'n': {'id': key, 'name': body['name'], 'barcodes': list, 'categoryId': body['categoryId'], 'category': cats.where((c) => c.s('id') == cid).firstOrNull?.s('name'), 'unit': unit, 'salePrice': s, 'vatRate': body['vatRate'], 'minStock': body['minStock'], 'scaleCode': body['scaleCode'], 'quick': quick},
+                  if (first > 0) 's': {store.s('id'): {key: first}},
+                }));
+            toast(said(r, 'Produkti u shtua.'));
+          } else if (!api.online.value) {
+            // Pa server ndryshohet vetëm çmimi: ai shkon te pajisjet e tjera, dhe serveri mban më të vonshmin.
+            final same = body['name'] == p.s('name') && '${list..sort()}' == '${p.ss('barcodes')..sort()}' && (cid.isEmpty ? null : cid) == p.sn('categoryId') && unit == p.s('unit') && body['vatRate'] == p.n('vatRate') && body['minStock'] == p.n('minStock') && (body['scaleCode'] ?? '') == p.s('scaleCode') && quick == p.b('quick') && (!session.can('products.cost') || (parseNum(cost.text) ?? 0) == p.n('costPrice'));
+            if (!same || !priced) throw const Fail('Pa server ndryshohet vetëm çmimi i shitjes. Të tjerat ruhen kur të kthehet lidhja.');
+            toast(said(await session.act('Çmimi i «${p.s('name')}»: ${money(s)}', '/products/${p.s('id')}/price', {'salePrice': s}, queued: () => lan.own({'p': {p.s('id'): s}})), 'Çmimi u ndryshua.'));
+          } else {
+            await api.call('/products/${p.s('id')}', method: 'PUT', body: body);
+            toast('Produkti u ruajt.');
+          }
           if (m.mounted) Navigator.pop(m);
           done();
-          if (p == null) created?.call(J.of(r).s('id'));
+          if (p == null) created?.call(key);
         }, extra: p == null ? null : Btn('Fshi', () async {
           if (await ask(m, 'Fshi «${p.s('name')}»', text: 'Produkti hiqet nga arka dhe katalogu. Shitjet e kaluara ruhen.', submit: 'Fshi produktin', onOk: (_) => api.call('/products/${p.s('id')}', method: 'DELETE')) && m.mounted) {
             Navigator.pop(m);

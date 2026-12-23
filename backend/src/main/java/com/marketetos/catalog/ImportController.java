@@ -107,7 +107,7 @@ public class ImportController {
                     updated++;
                 } else {
                     id = products.insert(new ProductController.ProductIn(r.name(), codes, catId, blank(r.unit()) ? "copë" : r.unit().trim(),
-                            Money.round(r.salePrice()), costs ? r.costPrice() : null, r.vatRate() == null ? vat : r.vatRate(), r.minStock(), null, false, null, null, null));
+                            Money.round(r.salePrice()), costs ? r.costPrice() : null, r.vatRate() == null ? vat : r.vatRate(), r.minStock(), null, false, null, null, null, null));
                     created++;
                 }
                 BigDecimal delta = BigDecimal.ZERO;

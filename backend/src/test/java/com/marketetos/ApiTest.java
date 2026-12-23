@@ -475,6 +475,60 @@ class ApiTest {
         m.owner.post("/supply/names", Map.of("supplierId", s, "rows", List.of(Map.of("name", "x", "productId", m.product, "factor", 0)))).fails(400);
     }
 
+    /** Pa server: çmimi më i vonshëm vlen edhe kur arrin i pari, produkti i ri ruan numrin e vet edhe kur barkodi është zënë. */
+    @Test
+    void lateProductsAndPrices() {
+        Market m = new Market();
+        java.util.function.Function<String, JsonNode> product = id -> { for (var p : m.owner.get("/products?storeId=" + m.store).ok()) if (p.get("id").asString().equals(id)) return p; return null; };
+        java.time.Instant now = java.time.Instant.now();
+        m.owner.queued(UUID.randomUUID().toString(), now.minusSeconds(60).toString(), "/products/" + m.product + "/price", Map.of("salePrice", "2.50")).ok();
+        assertTrue(m.owner.queued(UUID.randomUUID().toString(), now.minusSeconds(3600).toString(), "/products/" + m.product + "/price", Map.of("salePrice", "2.10")).ok().get("kept").asBoolean());
+        eq("2.50", product.apply(m.product).get("salePrice").decimalValue());
+        m.owner.put("/products/" + m.product + "/price", Map.of("salePrice", "2.70")).ok();
+        m.owner.queued(UUID.randomUUID().toString(), now.minusSeconds(30).toString(), "/products/" + m.product + "/price", Map.of("salePrice", "1.00")).ok();
+        eq("2.70", product.apply(m.product).get("salePrice").decimalValue());
+
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
+        var in = new HashMap<String, Object>(Map.of("id", a, "name", "Ajkë", "unit", "copë", "salePrice", 1, "vatRate", 8, "barcodes", List.of("777"), "storeId", m.store, "initialStock", 3));
+        m.owner.queued(a.toString(), now.minusSeconds(50).toString(), "/products", in).ok();
+        m.owner.queued(a.toString(), now.minusSeconds(50).toString(), "/products", in).ok();
+        in.put("id", b);
+        in.put("name", "Ajkë tjetër");
+        assertEquals(b.toString(), m.owner.queued(b.toString(), now.minusSeconds(40).toString(), "/products", in).ok().get("id").asString());
+        assertEquals(1, product.apply(a.toString()).get("barcodes").size());
+        assertEquals(0, product.apply(b.toString()).get("barcodes").size());
+        eq("3", product.apply(b.toString()).get("qty").decimalValue());
+        in.put("id", UUID.randomUUID());
+        m.owner.post("/products", in).fails(409);
+        assertEquals(c.toString(), m.owner.queued(c.toString(), now.minusSeconds(40).toString(), "/customers", Map.of("id", c, "name", "Agim", "openingDebt", 5)).ok().get("id").asString());
+        in.keySet().removeAll(Set.of("storeId", "initialStock"));
+        new Market().owner.post("/products", in).ok();
+    }
+
+    @Test
+    void devicesFindEachOther() {
+        Market m = new Market();
+        String a = UUID.randomUUID().toString(), b = UUID.randomUUID().toString(), secret = Base64.getEncoder().encodeToString(new byte[32]);
+        m.owner.put("/devices/" + a, Map.of("name", "Arka 1", "secret", secret)).ok();
+        m.owner.put("/devices/" + b, Map.of("name", "Arka 2", "secret", secret)).ok();
+        var one = m.owner.post("/lan", Map.of("deviceId", a, "addresses", List.of("192.168.1.5"), "port", 47800)).ok();
+        var two = m.owner.post("/lan", Map.of("deviceId", b, "addresses", List.of("192.168.1.6"), "port", 47800)).ok();
+        assertEquals(one.get("key").asString(), two.get("key").asString());
+        assertEquals("Arka 1", two.get("peers").get(0).get("name").asString());
+        assertEquals("192.168.1.5", two.get("peers").get(0).get("addresses").get(0).asString());
+        assertFalse(two.toString().contains(secret), "çelësi i pajisjes nuk jepet");
+        Market other = new Market();
+        var far = other.owner.post("/lan", Map.of("deviceId", a, "addresses", List.of("10.0.0.1"), "port", 47800)).ok();
+        assertNotEquals(one.get("key").asString(), far.get("key").asString());
+        assertEquals(0, far.get("peers").size());
+        m.owner.post("/lan", Map.of("deviceId", a, "addresses", List.of("shembull.com"), "port", 47800)).fails(400);
+
+        String key = UUID.randomUUID().toString(), sale = m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99")).ok().get("id").asString();
+        var known = m.owner.post("/lan/known", Map.of("ids", List.of(key, sale))).ok();
+        assertEquals(1, known.size());
+        assertEquals(0, other.owner.post("/lan/known", Map.of("ids", List.of(sale))).ok().size());
+    }
+
     @Test
     void addressesKnowTheLocalNetwork() {
         var a = new com.marketetos.core.AddressController("market.shembull.com", "192.168.1.10", "", "");

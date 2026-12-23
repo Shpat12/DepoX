@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/api.dart';
 import 'core/fiscal.dart';
 import 'core/json.dart';
+import 'core/lan.dart';
 import 'core/local.dart';
 import 'core/offline.dart';
 import 'core/print.dart';
@@ -32,6 +33,7 @@ Future<void> boot([String? dbPath]) async {
   local = await Local.open(dbPath);
   api = Api(local);
   offline = Offline(local, api);
+  lan = Lan(local, api, offline);
   printer = PrintService(local);
   fiscal = Fiscal(local);
   spare = Spare(local, offline);

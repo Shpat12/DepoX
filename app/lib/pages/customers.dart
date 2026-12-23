@@ -45,8 +45,13 @@ class _CustomersPageState extends State<CustomersPage> with Queries {
           ])) {
             return;
           }
-          await api.call('/customers${c == null ? '' : '/${c.s('id')}'}', method: c == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), 'phone': orNull(phone), 'note': orNull(note), 'creditLimit': parseNum(limit.text), 'openingDebt': c == null ? parseNum(debt.text) : null}, key: c == null ? key : null);
-          toast('U ruajt.');
+          final body = {'name': name.text.trim(), 'phone': orNull(phone), 'note': orNull(note), 'creditLimit': parseNum(limit.text), 'openingDebt': c == null ? parseNum(debt.text) : null, 'id': c == null ? key : null};
+          if (c == null) {
+            toast(said(await session.act('Klient i ri: ${name.text.trim()}', '/customers', body, kind: 'new', key: key, queued: () => lan.own({'k': {'id': key, 'name': name.text.trim(), 'phone': orNull(phone), 'creditLimit': parseNum(limit.text), 'balance': owed}})), 'U ruajt.'));
+          } else {
+            await api.call('/customers/${c.s('id')}', method: 'PUT', body: body);
+            toast('U ruajt.');
+          }
           if (m.mounted) Navigator.pop(m);
           q.reload();
         }, extra: c == null ? null : Btn('Fshi', () async {

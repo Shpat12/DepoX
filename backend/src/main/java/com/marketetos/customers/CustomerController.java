@@ -31,7 +31,7 @@ public class CustomerController {
     }
 
     public record Customer(@NotBlank @Size(max = 120) String name, String phone, String note, @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal creditLimit,
-                           @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal openingDebt) {}
+                           @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal openingDebt, UUID id) {}
     public record Payment(@NotNull UUID id, @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal amount,
                           @NotNull @Pattern(regexp = "till|card|bank") String method, UUID registerId, String note) {}
 
@@ -57,7 +57,7 @@ public class CustomerController {
     @PostMapping
     public Map<String, Object> add(@Valid @RequestBody Customer in) {
         return once.run(() -> {
-            UUID id = db.one("insert into customers (name, phone, note, credit_limit) values (:n, :p, :o, :l) returning id",
+            UUID id = db.one("insert into customers (id, name, phone, note, credit_limit) values (coalesce(:id::uuid, gen_random_uuid()), :n, :p, :o, :l) returning id", "id", in.id(),
                     "n", in.name().trim(), "p", in.phone(), "o", in.note(), "l", in.creditLimit()).id("id");
             if (Money.nz(in.openingDebt()).signum() > 0) sales.ledger(id, "opening", in.openingDebt(), null, "Borxhi i mëparshëm");
             audit.log("customer.create", null, id, "Klient i ri: " + in.name() + (Money.nz(in.openingDebt()).signum() > 0 ? ", borxh fillestar " + Money.fmt(in.openingDebt()) : ""));

@@ -7,6 +7,7 @@ import 'api.dart';
 import 'dates.dart';
 import 'fiscal.dart';
 import 'json.dart';
+import 'lan.dart';
 import 'local.dart';
 import 'money.dart';
 import 'offline.dart';
@@ -17,6 +18,7 @@ enum Stage { opening, server, setup, login, ready }
 late final Local local;
 late final Api api;
 late final Offline offline;
+late final Lan lan;
 late final Session session;
 late final Fiscal fiscal;
 late final Spare spare;
@@ -148,6 +150,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   void _to(Stage s) {
     stage = s;
+    if (s != Stage.ready || superAdmin) unawaited(lan.stop());
     notifyListeners();
   }
 
@@ -255,11 +258,13 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     if (stage != Stage.ready || _ticking) return;
     _ticking = true;
     try {
+      if (!superAdmin) await lan.start(businessId);
       if (!api.online.value) await refresh();
       if (stage == Stage.ready && !superAdmin) {
         if (offline.waiting(businessId) || offline.files(businessId) > 0) await offline.sync(businessId);
         // Pajisja mund të jetë kthyer në rrjetin e marketit.
         if (_ticks++ % 4 == 0) await api.prefer();
+        if (_ticks % 20 == 1 && api.online.value) await lan.hello().onError<ApiError>((_, _) {});
         if (_warmed == null || DateTime.now().difference(_warmed!).inMinutes >= 15) await warm();
       }
     } catch (_) {
@@ -284,7 +289,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         for (final s in stores) {
           final c = (await api.call('/pos/catalog?storeId=${s.s('id')}') as Map).cast<String, dynamic>();
           if (uid != who) return;
-          local.setCatalog(s.s('id'), offline.overlay(c, business));
+          local.setCatalog(s.s('id'), offline.overlay(c, business), fresh: true);
         }
       }
       if (canAny(['sales.refund', 'sales.void'])) {
@@ -341,6 +346,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Stoku i ruajtur në pajisje, pas një veprimi pa internet. [set] = sasia e re, përndryshe ndryshimi.
   void patchStock(String store, Map<String, double> by, {bool set = false}) {
+    offline.note(set ? 'c' : 's', by, store);
     Object? change(dynamic list) => [
           for (final p in list as List)
             switch (by[(p as Map)['id']]) { null => p, final q => {...p, 'qty': round3(set ? q : (p['qty'] as num).toDouble() + q)} },
@@ -351,6 +357,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Borxhi i klientit në kopjet e pajisjes: te «Klientët» dhe te arka.
   void patchDebt(String customer, double by) {
+    offline.note('d', {customer: by});
     patchField((p) => p == '/customers', customer, 'balance', by);
     for (final s in stores) {
       final c = local.catalog(s.s('id'));

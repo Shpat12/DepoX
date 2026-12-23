@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -48,6 +50,7 @@ class _DeviceState extends State<_Device> with Busy {
             toast('Arka zgjidhet përsëri kur ta hapni faqen «Arka».');
           }),
           if (session.can('supply.manage')) Check('Lexo faturat nga foto në këtë pajisje', local.flag('ocr'), (v) => setState(() => local.setFlag('ocr', v))),
+          const _Lan(),
           Head2('Veprime të padërguara: ${q.length}'),
           for (final i in q)
             Row(children: [
@@ -63,6 +66,65 @@ class _DeviceState extends State<_Device> with Busy {
           FutureBuilder(future: info, builder: (_, s) => Muted('Serveri ${Uri.parse(api.base).host}${api.inside ? ' (rrjeti lokal)' : ''}, versioni ${s.data?.version ?? ''}')),
         ]));
       });
+}
+
+/// Pajisjet e marketit në të njëjtin rrjet: punojnë bashkë edhe kur serveri nuk arrihet.
+class _Lan extends StatefulWidget {
+  const _Lan();
+  @override
+  State<_Lan> createState() => _LanState();
+}
+
+class _LanState extends State<_Lan> {
+  late final Timer timer;
+  final address = ctl();
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 3), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  Future<void> add() => modal<void>(context, 'Shto pajisje me adresë', (m) => FormBox(submit: 'Shto', onSave: () async {
+        final a = address.text.trim();
+        if (!RegExp(r'^\d{1,3}(\.\d{1,3}){3}(:\d{4,5})?$').hasMatch(a)) throw const Fail('Shkruani adresën IP të pajisjes tjetër, p.sh. 192.168.1.20.');
+        lan.manual = {...lan.manual, a}.toList();
+        address.clear();
+        Navigator.pop(m);
+      }, children: [const Text('Përdoreni vetëm kur pajisjet nuk e gjejnë vetë njëra-tjetrën. Adresa shihet te Cilësimet e pajisjes tjetër.'), Txt('Adresa IP', address, plain: true, required: true)]));
+
+  @override
+  Widget build(BuildContext context) {
+    final near = lan.near, left = lan.stranded(), owner = session.me.s('kind') == 'owner' || session.can('settings.manage');
+    return Gap(by: 9, [
+      const Head2('Rrjeti lokal'),
+      Check('Puno bashkë me pajisjet e tjera kur nuk ka server', lan.on, (v) async {
+        local.setFlag('lanOff', !v);
+        v ? await lan.start(session.businessId) : await lan.stop();
+        if (mounted) setState(() {});
+      }),
+      if (lan.on) ...[
+        Muted(near.isEmpty ? 'Asnjë pajisje tjetër në këtë rrjet tani.' : 'Në rrjet: ${near.map((p) => p.name).join(', ')}.', small: false),
+        for (final s in left)
+          Row(children: [
+            Expanded(child: two('${s.name}: ${s.jobs.length} veprime të arkës pa dërguar', s.near ? 'Pajisja është në rrjet dhe do t\'i dërgojë vetë.' : 'Pajisja nuk është në rrjet.')),
+            if (!s.near && owner)
+              Btn('Dërgo nga këtu', () => ask(context, 'Dërgo punën e «${s.name}»', submit: 'Dërgo', text: 'Vetëm nëse ajo pajisje është prishur ose nuk do të ndizet më. ${s.jobs.length} veprime dërgohen nga kjo pajisje, me emrin e arkëtarit që i bëri. Nëse ajo kthehet, asgjë nuk regjistrohet dy herë.', onOk: (_) async {
+                    toast('${lan.adopt(s.id)} veprime u morën.');
+                    await offline.sync(session.businessId);
+                  }), small: true),
+          ]),
+        for (final a in lan.manual)
+          Row(children: [Expanded(child: Muted('Adresë e shtuar: $a', small: false)), Btn('Hiq', () => setState(() => lan.manual = [...lan.manual]..remove(a)), small: true)]),
+        Align(alignment: Alignment.centerLeft, child: Btn('Shto pajisje me adresë', add, small: true)),
+      ],
+    ]);
+  }
 }
 
 class _Lock extends StatefulWidget {

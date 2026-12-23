@@ -61,6 +61,10 @@ class Api {
   String base = '';
   String? token;
 
+  /// Puna në rrjetin lokal: çka bën para se të merret një kopje e re, dhe çka i shton asaj.
+  Future<void> Function(String path)? before;
+  Object? Function(String path, Object? data)? over;
+
   /// Përdoruesi i kyçur: kopjet e faqeve ruhen veçmas për secilin.
   String user = '';
   late http.Client _client;
@@ -300,10 +304,16 @@ class Api {
     }
 
     final who = user;
+    if (how == 'GET') await before?.call(path);
     // Një raport i gjatë nuk është mungesë interneti.
     final r = await _send(make, Duration(seconds: path.startsWith('/products/import') ? 180 : path.startsWith('/reports') ? 60 : 12), as: as, again: how == 'GET' || key != null || path == '/sales' || path == '/shifts/open');
     if (r.bodyBytes.isEmpty) return null;
-    final text = utf8.decode(r.bodyBytes), data = jsonDecode(text);
+    var text = utf8.decode(r.bodyBytes);
+    Object? data = jsonDecode(text);
+    if (how == 'GET') {
+      final more = over?.call(path, data);
+      if (more != null && !identical(more, data)) text = jsonEncode(data = more);
+    }
     if (how == 'GET' && who.isNotEmpty && who == user && !_live(path)) local.setCached(who, path, text);
     return data;
   }

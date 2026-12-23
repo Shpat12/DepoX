@@ -116,6 +116,7 @@ public class StaffController {
             audit.log("staff.password", null, id, "Vendosi fjalëkalim të ri për " + in.fullName());
         }
         if (!in.active() || in.password() != null) db.exec("delete from sessions where user_id = :u", "u", id);
+        if (!in.active()) com.marketetos.copy.LanController.rotate(db);
         audit.log("staff.update", null, id, (in.active() ? "Ndryshoi llogarinë ose privilegjet e " : "Çaktivizoi llogarinë e ") + in.fullName());
         return Map.of("ok", true);
     }

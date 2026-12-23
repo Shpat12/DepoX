@@ -70,6 +70,7 @@ class _PosPageState extends State<PosPage> {
     });
     hadQueue = offline.waiting(session.businessId);
     offline.addListener(_queue);
+    lan.changed.addListener(_others);
     FocusManager.instance.addEarlyKeyEventHandler(_key);
   }
 
@@ -78,11 +79,20 @@ class _PosPageState extends State<PosPage> {
     timer.cancel();
     api.online.removeListener(_online);
     offline.removeListener(_queue);
+    lan.changed.removeListener(_others);
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
     search.dispose();
     focus.dispose();
     cart.dispose();
     super.dispose();
+  }
+
+  // Një pajisje tjetër në rrjet shiti, hapi arkën ose ndryshoi çmimin.
+  void _others() {
+    final c = local.catalog(storeId);
+    if (c == null || cat == null || !mounted) return;
+    setState(() => _use(J.of(c).m));
+    _reprice();
   }
 
   void _online() {
@@ -103,8 +113,8 @@ class _PosPageState extends State<PosPage> {
     scales = {for (final p in products) if (int.tryParse(p.s('scaleCode')) case final n?) '$n': p};
   }
 
-  void _patch(Map<String, dynamic> c) {
-    local.setCatalog(storeId, c);
+  void _patch(Map<String, dynamic> c, {bool fresh = false}) {
+    local.setCatalog(storeId, c, fresh: fresh);
     if (mounted) setState(() => _use(c));
   }
 
@@ -114,7 +124,7 @@ class _PosPageState extends State<PosPage> {
       if (!mounted) return;
       error = null;
       // Derisa hapja ose mbyllja e arkës pret të dërgohet, turni mbahet nga kopja lokale.
-      _patch(offline.overlay(c, session.businessId));
+      _patch(offline.overlay(c, session.businessId), fresh: true);
       _reprice();
     } catch (e) {
       if (!mounted) return;
