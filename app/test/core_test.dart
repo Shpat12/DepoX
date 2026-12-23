@@ -66,6 +66,16 @@ void main() {
     expect(parseScan('kos'), (qty: 1.0, code: 'kos'));
   });
 
+  test('kodi i mbajtur para kamerës shtohet vetëm një herë', () {
+    final g = ScanGate(), t = DateTime(2026);
+    DateTime at(int ms) => t.add(Duration(milliseconds: ms));
+    expect([for (var i = 0; i < 40; i++) g.take('A', at(i * 250))].where((x) => x).length, 1, reason: '10 sekonda para kamerës');
+    expect(g.take('B', at(9800)), isTrue);
+    expect(g.take('A', at(10000)), isFalse, reason: 'dy kode bashkë në pamje');
+    expect(g.take('A', at(11600)), isTrue, reason: 'u largua dhe u kthye');
+    expect((twinCode('012345678905'), twinCode('0012345678905'), twinCode('5449000000439'), twinCode('123')), ('0012345678905', '012345678905', null, null));
+  });
+
   test('importi CSV', () {
     final p = readProducts(utf8.encode(csvTemplate));
     expect(p.single, {'name': 'Qumësht 1L', 'barcode': '3830001000011', 'category': 'Bulmet', 'unit': 'copë', 'salePrice': 1.19, 'costPrice': 0.92, 'vatRate': 8.0, 'minStock': 24.0, 'stock': 60.0});

@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'core/barcode.dart';
 import 'ui.dart';
 
-/// Skanimi me kamerë në telefon. I njëjti kod nuk lexohet dy herë brenda 1.5 sekondash.
+/// Skanimi me kamerë në telefon. I njëjti kod lexohet përsëri vetëm pasi të largohet nga kamera.
 class Scanner extends StatefulWidget {
   const Scanner(this.onCode, {super.key});
   final void Function(String) onCode;
@@ -12,9 +13,7 @@ class Scanner extends StatefulWidget {
 }
 
 class _ScannerState extends State<Scanner> {
-  final c = MobileScannerController();
-  String last = '';
-  DateTime at = DateTime(2000);
+  final c = MobileScannerController(), gate = ScanGate();
   @override
   void dispose() {
     c.dispose();
@@ -31,10 +30,8 @@ class _ScannerState extends State<Scanner> {
             errorBuilder: (_, e) => Center(child: Note(e.errorCode == MobileScannerErrorCode.permissionDenied ? 'Lejoni kamerën për MarketetOS te cilësimet e telefonit.' : 'Kamera nuk u hap.', bad: true)),
             onDetect: (r) {
               final code = r.barcodes.map((b) => b.rawValue).nonNulls.firstOrNull;
-              final now = DateTime.now();
-              if (code == null || (code == last && now.difference(at).inMilliseconds < 1500)) return;
-              last = code;
-              at = now;
+              // Derisa mbi kamerën është hapur një dritare tjetër (p.sh. pesha), kodet vetëm mbahen mend.
+              if (code == null || !gate.take(code, DateTime.now()) || ModalRoute.of(context)?.isCurrent == false) return;
               widget.onCode(code);
             },
           ),

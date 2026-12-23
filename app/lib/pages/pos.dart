@@ -52,7 +52,7 @@ class _PosPageState extends State<PosPage> {
   List<J> held = J.list(local.json(session.own('held')));
   String chip = 'quick';
   bool sheet = false, hadQueue = false;
-  final search = TextEditingController(), focus = FocusNode();
+  final search = TextEditingController(), focus = FocusNode(), cart = ValueNotifier(0);
   late final Timer timer;
   final store = session.store;
   String get storeId => store.s('id');
@@ -81,6 +81,7 @@ class _PosPageState extends State<PosPage> {
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
     search.dispose();
     focus.dispose();
+    cart.dispose();
     super.dispose();
   }
 
@@ -132,7 +133,9 @@ class _PosPageState extends State<PosPage> {
 
   void setLines(List<Line> l) {
     local.setJson(session.own('cart'), [for (final x in l) x.json()]);
-    if (mounted) setState(() => lines = l);
+    if (!mounted) return;
+    setState(() => lines = l);
+    cart.value++;
   }
 
   void setHeld(List<Map<String, dynamic>> h) {
@@ -202,7 +205,7 @@ class _PosPageState extends State<PosPage> {
     if (raw.trim().isEmpty) return false;
     final (qty: q, :code) = parseScan(raw);
     if (q <= 0) return false;
-    if (codes[code] case final p?) {
+    if (codes[code] ?? codes[twinCode(code)] case final p?) {
       pick(p, q);
       return true;
     }
@@ -222,7 +225,8 @@ class _PosPageState extends State<PosPage> {
         return true;
       }
     }
-    toast('«$code» nuk u gjet në katalog.', bad: true);
+    // Te kamera mesazhi del nën pamjen e saj.
+    if (!camera) toast('«$code» nuk u gjet në katalog.', bad: true);
     return false;
   }
 
@@ -487,12 +491,32 @@ class _PosPageState extends State<PosPage> {
     );
   }
 
-  void camera() => modal<void>(context, 'Skano barkodin', (_) => Gap([
-        Scanner((c) {
-          if (enter(c, camera: true)) HapticFeedback.mediumImpact();
-        }),
-        const Muted('Kamera mbetet e hapur që të skanoni disa artikuj radhazi.'),
-      ]));
+  void camera() {
+    String? missing;
+    modal<void>(context, 'Skano barkodin', (m) => Gap([
+          Scanner((c) {
+            final ok = enter(c, camera: true);
+            missing = ok ? null : c;
+            cart.value++;
+            ok ? HapticFeedback.mediumImpact() : HapticFeedback.heavyImpact();
+            SystemSound.play(ok ? SystemSoundType.click : SystemSoundType.alert);
+          }),
+          // Shporta shihet këtu: kamera e mbulon arkën dhe arkëtari duhet ta dijë çfarë u shtua.
+          ValueListenableBuilder(valueListenable: cart, builder: (_, _, _) => Gap(by: 10, [
+                if (missing != null) Note('«$missing» nuk është në katalog.${session.can('products.manage') ? ' Shtojeni te Produktet.' : ''}', bad: true),
+                if (lines.isEmpty) const Muted('Drejtojeni kamerën te barkodi. Kamera mbetet e hapur për disa artikuj radhazi.')
+                else ...[
+                  for (final l in lines.reversed.take(4)) _line(l, missing == null && identical(l, lines.last)),
+                  if (lines.length > 4) Muted('dhe ${lines.length - 4} të tjera në shportë'),
+                  const Muted('Për një copë tjetër të njëjtë shtypni +, ose largojeni kodin nga kamera dhe skanojeni përsëri.'),
+                  Btn('Vazhdo te shporta, ${money(euro(total))}', () {
+                    Navigator.pop(m);
+                    setState(() => sheet = true);
+                  }, kind: K.primary),
+                ],
+              ])),
+        ]));
+  }
 
   Widget _cart(J r, bool phone) {
     final p = context.p, any = lines.isNotEmpty, tax = fiscalState(r);

@@ -12,7 +12,8 @@ import 'core/money.dart';
 import 'core/session.dart';
 import 'theme.dart';
 
-bool get isPhoneOs => Platform.isAndroid || Platform.isIOS;
+/// Provat e ndryshojnë, që pjesët e telefonit të provohen edhe në kompjuter.
+bool isPhoneOs = Platform.isAndroid || Platform.isIOS;
 
 /// Enter pa e lëshuar fushën, që skaneri të vazhdojë me kodin tjetër. iPhone nuk e njeh «none».
 TextInputAction get keepFocus => isPhoneOs ? TextInputAction.unspecified : TextInputAction.none;
