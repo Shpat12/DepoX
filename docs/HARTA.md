@@ -98,6 +98,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
 | Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
+| Udhëzuesi për pronarin (PDF) | `docs/udhezuesi-i-pronarit.pdf` |
 | Kopjet rezervë | `deploy/kopje.sh`, `deploy/backup.Dockerfile` |
 
 ## Kur doni të ndryshoni diçka

@@ -9,6 +9,8 @@ Program për markete, minimarkete dhe dyqane: arka (POS), stoku, furnizimi, borx
 | Databaza | PostgreSQL me Row Level Security |
 | Vendosja | Docker Compose, Caddy (HTTPS), kopje rezervë çdo 5 minuta |
 
+**Si përdoret, për pronarin e marketit:** [udhëzuesi me pamje (PDF)](docs/udhezuesi-i-pronarit.pdf).
+
 ## 1. Serveri
 
 Duhet një kompjuter ose server me Docker.
