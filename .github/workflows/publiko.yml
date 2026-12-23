@@ -1,0 +1,29 @@
+# Publikon një instalues të ndërtuar tashmë si «Release», që të shkarkohet pa llogari. Nuk ndërton asgjë.
+name: Publiko instaluesin
+on:
+  workflow_dispatch:
+    inputs:
+      ndertimi: { description: Numri i gjatë i ndërtimit nga adresa e tij, required: true }
+      versioni: { description: Versioni p.sh. 1.3.0, required: true }
+      platforma: { description: Platforma, type: choice, default: windows, options: [windows, linux, android] }
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publiko:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.ndertimi }}
+      V: ${{ inputs.versioni }}
+      P: ${{ inputs.platforma }}
+    steps:
+      - run: |
+          [[ "$RUN" =~ ^[0-9]+$ && "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          IFS=$'\t' read -r sha result path < <(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '[.head_sha, .conclusion, .path] | @tsv')
+          # Vetëm një ndërtim i instaluesve që i kaloi të gjitha provat.
+          [[ "$result" == success && "$path" == .github/workflows/instaluesit.yml* ]]
+          gh run download "$RUN" -n "$P" -D dalja
+          cd dalja && ls -l && sha256sum *
+          gh release create "$P-$V" * --target "$sha" --title "MarketetOS $V për $P" --notes "Version prove. SHA-256: $(sha256sum * | cut -d' ' -f1 | paste -sd' ')"

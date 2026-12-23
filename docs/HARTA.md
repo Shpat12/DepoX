@@ -97,6 +97,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
+| Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
 | Kopjet rezervë | `deploy/kopje.sh`, `deploy/backup.Dockerfile` |
 
 ## Kur doni të ndryshoni diçka
