@@ -29,5 +29,11 @@ Name: desktopicon; Description: "Ikona në desktop"
 Name: "{autoprograms}\MarketetOS"; Filename: "{app}\marketetos.exe"
 Name: "{autodesktop}\MarketetOS"; Filename: "{app}\marketetos.exe"; Tasks: desktopicon
 
+; Pajisjet e marketit flasin mes vete (portat 47800-47803). Pa të drejta administratori Windows-i pyet vetë herën e parë.
 [Run]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MarketetOS"; Flags: runhidden; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MarketetOS dir=in action=allow profile=private,domain program=""{app}\marketetos.exe"""; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "{app}\marketetos.exe"; Description: "Hap MarketetOS"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MarketetOS"; Flags: runhidden; RunOnceId: "firewall"; Check: IsAdminInstallMode

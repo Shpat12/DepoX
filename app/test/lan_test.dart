@@ -257,6 +257,43 @@ void main() {
     await until(() => b.stock == 99, 'çelësi i vjetër: ${b.stock}');
   });
 
+  test('dikush në mes: mesazhi i përsëritur dhe i ndryshuar nuk ndryshon asgjë', () async {
+    final a = await device('A'), b = await device('B'), h = HttpClient(), seen = <List<int>>[];
+    // Ndërmjetësi i kalon mesazhet dhe i ruan.
+    final spy = await HttpServer.bind('127.0.0.1', 0);
+    spy.listen((r) async {
+      final body = await r.fold<List<int>>([], (x, y) => x..addAll(y));
+      seen.add(body);
+      final q = await h.post('127.0.0.1', b.lan.port, '/');
+      q.add(body);
+      r.response.add(await (await q.close()).fold<List<int>>([], (x, y) => x..addAll(y)));
+      await r.response.close();
+    });
+    a.lan.manual = ['127.0.0.1:${spy.port}'];
+    await srv.down();
+    await a.sell(4);
+    await until(() => b.stock == 96, 'B: ${b.stock}');
+    expect(seen.any((m) => latin1.decode(m).contains('sale')), isFalse, reason: 'asgjë e lexueshme');
+    Future<int> again(List<int> m) async {
+      final q = await h.post('127.0.0.1', b.lan.port, '/');
+      q.add(m);
+      return (await q.close()).fold<int>(0, (n, p) => n + p.length);
+    }
+
+    for (final m in [...seen]) {
+      await again(m);
+      expect(await again([...m]..[m.length ~/ 2] ^= 1), 0, reason: 'i ndryshuar: pa përgjigje');
+    }
+    expect(b.stock, 96);
+    try {
+      expect(await again(List.filled((4 << 20) + 10, 1)), 0);
+    } on Exception {
+      // Lidhja u mbyll para fundit: po aq mirë.
+    }
+    expect(b.lan.running, isTrue);
+    await spy.close(force: true);
+  });
+
   test('ndryshimet mbi një kopje', () {
     final c = {'products': [{'id': 'p', 'qty': 5.0, 'salePrice': 1.0}], 'customers': [{'id': 'c', 'balance': 1.1}], 'registers': [{'id': 'r', 'shiftId': null}]};
     final r = over('/pos/catalog?storeId=m', c, [{'s': {'m': {'p': -2}, 'x': {'p': -50}}, 'd': {'c': 2.2}}, {'c': {'m': {'p': 9}}}, {'s': {'m': {'p': -1}}}, {'p': {'p': 1.5}}, {'t': {'id': 'r', 'shift': 's', 'at': 'z', 'by': 'A'}}, {'n': {'id': 'q', 'name': 'I ri', 'salePrice': 2.0}, 's': {'m': {'q': 4}}}]) as Map;

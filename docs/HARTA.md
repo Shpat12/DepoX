@@ -20,7 +20,7 @@ flowchart TB
     CTRL --> DB
   end
   CADDY --> AUTH
-  DB --> PG[("PostgreSQL<br/>db/migration/V1…V6")]
+  DB --> PG[("PostgreSQL<br/>db/migration/V1…V8")]
   PG --> BK["deploy/kopje.sh<br/>kopjet rezervë"]
   SRV -.-> ATK["ATK · fiscal/"]
   SRV -.-> MAIL["Email · auth/MailService"]
@@ -78,6 +78,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Butonat, fushat, tabelat, dritaret | `app/lib/ui.dart` |
 | Ngjyrat | `app/lib/theme.dart` |
 | Radha e veprimeve pa internet | `app/lib/core/offline.dart` |
+| Pajisjet bashkë, pa server | `app/lib/core/lan.dart`, `copy/LanController.java` |
 | Databaza në pajisje dhe çelësi i saj | `app/lib/core/local.dart`, `app/lib/core/vault.dart` |
 | Skaneri USB, kamera, barkodi i peshores | `app/lib/pages/pos.dart`, `app/lib/scanner.dart`, `app/lib/core/barcode.dart` |
 | Skedarët dhe fotot e faturave | `app/lib/files.dart` |
@@ -96,7 +97,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
 | Testet e vogla të aplikacionit | `app/test/` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `drive.dart` mjetet |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
@@ -106,7 +107,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 ## Kur doni të ndryshoni diçka
 
-- **Një fushë e re te një faqe:** skedar i ri `V7__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
+- **Një fushë e re te një faqe:** skedar i ri `V9__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
 - **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
 - **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`.
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.
@@ -115,8 +116,4 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 ## Rregullat e pjesëve të reja
 
-- [IMPORTI.md](IMPORTI.md), [FURNIZIMI.md](FURNIZIMI.md), [FATURAT.md](FATURAT.md)
-
-## Planet që ende nuk janë ndërtuar
-
-- [RRJETI-LOKAL.md](RRJETI-LOKAL.md): pajisjet punojnë bashkë në rrjetin e marketit kur serveri nuk arrihet.
+- [IMPORTI.md](IMPORTI.md), [FURNIZIMI.md](FURNIZIMI.md), [FATURAT.md](FATURAT.md), [RRJETI-LOKAL.md](RRJETI-LOKAL.md)

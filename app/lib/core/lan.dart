@@ -131,6 +131,10 @@ class Lan extends ChangeNotifier {
   int port = 0;
 
   String get me => local.vault.id;
+
+  /// Kush punon tani këtu; telefonat nuk kanë emër të vetin.
+  String user = '';
+  String get name => '${Platform.isAndroid || Platform.isIOS || Platform.localHostname.isEmpty || Platform.localHostname == 'localhost' ? 'Telefoni' : Platform.localHostname}${user.isEmpty ? '' : ' ($user)'}';
   bool get running => _server != null;
   List<Peer> get near => [for (final p in peers.values) if (p.near) p]..sort((a, b) => a.name.compareTo(b.name));
   bool get on => !local.flag('lanOff');
@@ -234,7 +238,7 @@ class Lan extends ChangeNotifier {
   void _log(Map<String, dynamic> e) {
     if (_business.isEmpty) return;
     final seq = _last(me) + 1;
-    _write({...e, 'dev': me, 'seq': seq, 'name': Platform.localHostname, 'at': _now.toIso8601String()});
+    _write({...e, 'dev': me, 'seq': seq, 'name': name, 'at': _now.toIso8601String()});
     _saw(me, seq);
     _soon?.cancel();
     _soon = Timer(const Duration(milliseconds: 120), _round);
@@ -376,7 +380,7 @@ class Lan extends ChangeNotifier {
     return null;
   }
 
-  Map<String, dynamic> _hail() => {'v': _version, 'dev': me, 'name': Platform.localHostname, 'port': port, 'have': _have};
+  Map<String, dynamic> _hail() => {'v': _version, 'dev': me, 'name': name, 'port': port, 'have': _have};
 
   List<Map<String, dynamic>> _missing(Map<String, int> have) {
     final out = <Map<String, dynamic>>[];
@@ -506,7 +510,7 @@ class Lan extends ChangeNotifier {
   Future<void> _beacon() async {
     if (_radio == null || DateTime.now().difference(_called).inSeconds < 10) return;
     _called = DateTime.now();
-    final b = _seal({'v': _version, 'dev': me, 'name': Platform.localHostname, 'port': port}), to = <String>{'255.255.255.255'};
+    final b = _seal({'v': _version, 'dev': me, 'name': name, 'port': port}), to = <String>{'255.255.255.255'};
     try {
       for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
         for (final a in i.addresses) {

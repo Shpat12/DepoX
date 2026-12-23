@@ -25,7 +25,7 @@
 
 ## Çfarë u shtua mbi idenë fillestare
 
-Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi nga çdo tabelë (Excel, CSV, DBF…) · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim) · kyçja e ekranit me PIN · njoftimi për stokun nga çdo faqe · puna pa internet edhe jashtë arkës · PIN për secilin punëtor · kyçja me dy hapa · raporti i vitit me krahasim · skedari Excel për kontabilistin.
+Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për porosi sipas shitjes · barkodet e peshores · skanimi me kamerë · shporta në pritje · pagesa e ndarë · importi nga çdo tabelë (Excel, CSV, DBF…) · etiketat e rafteve · transferet mes pikave · malli që nuk lëviz · orët më të ngarkuara · disa arka për pikë · foto e faturës · abonimet me periudhë tolerance (7 ditë, pastaj vetëm-lexim) · kyçja e ekranit me PIN · njoftimi për stokun nga çdo faqe · puna pa internet edhe jashtë arkës · pajisjet punojnë bashkë pa server · leximi i faturës nga PDF dhe foto · PIN për secilin punëtor · kyçja me dy hapa · raporti i vitit me krahasim · skedari Excel për kontabilistin.
 
 ## Kufizimet e tanishme
 
@@ -33,7 +33,7 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 - Në Linux dhe telefon çelësi i databazës lokale ruhet në një skedar të përdoruesit; vetëm në Windows e mbyll sistemi.
 - Kopja e një marketi nuk ka fotot e faturave dhe fjalëkalimet.
 - Importi nuk është provuar me eksporte të vërteta nga programe të tjera.
-- Produktet e reja, çmimet, transferet, punëtorët dhe cilësimet duan internet.
+- Punëtorët, cilësimet, kategoritë dhe fshirjet duan serverin.
 - Çmimi i një produkti është i njëjtë në të gjitha pikat e një pronari.
 - Terminali i kartelave nuk është i lidhur: arkëtari e konfirmon pagesën me dorë.
 - Ndërfaqja është vetëm në shqip dhe monedha është euro.
@@ -47,4 +47,4 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 5. Oferta («2 për 1», çmim me orar), çmime të ndryshme sipas pikës, karta e besnikërisë.
 6. Gjuhë të tjera. Leximi i faturave është ndërtuar ([FATURAT.md](FATURAT.md)), por pret provën me fatura të vërteta.
 7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
-8. **Puna në rrjet lokal pa server**: pajisjet e marketit punojnë bashkë dhe e zgjedhin vetë kryesoren. Plani i plotë është te [RRJETI-LOKAL.md](RRJETI-LOKAL.md); ende nuk është ndërtuar, pret gjërat e tjera që shtohen para tij.
+8. **Prova me pajisje të vërteta në Wi-Fi** e punës pa server ([RRJETI-LOKAL.md](RRJETI-LOKAL.md)).

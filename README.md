@@ -99,7 +99,9 @@ Vetëm **kyçja e parë** në një pajisje do lidhje. Menjëherë pas saj aplika
 - lexohen faqet siç ishin herën e fundit, me orën e ruajtjes sipër tyre;
 - çdo veprim ruhet në pajisje dhe dërgohet vetë, një herë të vetme, kur kthehet lidhja. Ajo që pret shihet te Cilësimet.
 
-Duan lidhje: produktet e reja dhe çmimet, punëtorët, cilësimet, transferet, raportet për periudha që nuk janë hapur më parë.
+Kur ka pajisje të tjera të marketit në të njëjtin rrjet, ato punojnë bashkë: stoku, borxhet, arkat, çmimet dhe produktet e reja shihen te të gjitha, dhe lart del «Rrjeti lokal, 3 pajisje». Hollësitë: [docs/RRJETI-LOKAL.md](docs/RRJETI-LOKAL.md).
+
+Duan serverin: punëtorët, cilësimet, kategoritë, fshirjet, raportet për periudha që nuk janë hapur më parë.
 
 ### Disa punëtorë në një arkë
 
@@ -199,6 +201,7 @@ Pronari, te Cilësimet → Siguria e të dhënave, krijon kodin e vet dhe ruan t
 - **Të dhënat në pajisje:** databaza lokale është e enkriptuar. Në Windows çelësin e mbyll vetë sistemi, prandaj **Windows-i duhet të ketë fjalëkalim**; në Linux ruhet në një skedar të përdoruesit, prandaj ndizni edhe enkriptimin e diskut. Një kopje e çelësit ruhet te serveri: nëse humb, pronari e hap përsëri te Cilësimet. Pronari mund ta fikë enkriptimin, me fjalëkalim; kjo shënohet te «Historia».
 - **Shitjet pa internet:** gjenden vetëm në atë pajisje derisa të dërgohen. Te Cilësimet ndizet kopja e tyre në USB ose në një dosje të përbashkët të një arke tjetër. Pas 1 ore del paralajmërim.
 - **Telefon ose kompjuter i humbur:** ndryshoni fjalëkalimin e llogarisë, sesioni i tij mbyllet menjëherë.
+- **Mes pajisjeve:** kur serveri nuk arrihet, ato flasin vetëm me çelësin e marketit, që e jep serveri pas kyçjes. Bisedat janë të enkriptuara dhe nuk përmbajnë kosto.
 - **Prova e sulmit:** `security/sulmi.py` lexon çdo endpoint nga kodi dhe provon SQL injection, qasjen te marketi tjetër, të drejtat e secilit rol, sesionet, gjetjen e fjalëkalimit, skedarët dhe mbingarkesën. Ekzekutohet në çdo ndryshim, vetëm mbi një server prove. Nuk e zëvendëson kontrollin nga një ekspert i pavarur.
 - **Bibliotekat:** CI kontrollon në çdo ndryshim për dobësi të njohura.
 
@@ -226,7 +229,7 @@ cd backend && mvn test
 cd app && flutter analyze && flutter test
 ```
 
-Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të freskët: `full_test` (pronari, të gjitha modulet), `roles_test` (arkëtari, depoisti, pronari me internet që shkëputet), `errors_test` (gabimet njerëzore, siguria e të dhënave, menaxheri, financieri) `admin_test` (Super Admin-i) dhe `secure_test` (krijimi i serverit, email-i, dy hapat dhe rivendosja për secilin rol; kërkon një server pa Super Admin dhe `--dart-define=SETUP=<kodi i instalimit>`):
+Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të freskët: `full_test` (pronari, të gjitha modulet), `roles_test` (arkëtari, depoisti, pronari me internet që shkëputet), `errors_test` (gabimet njerëzore, siguria e të dhënave, menaxheri, financieri) `admin_test` (Super Admin-i) `camera_test`, `supply_test`, `import_test`, `invoice_test`, `lan_test` (pjesët me të njëjtin emër) dhe `secure_test` (krijimi i serverit, email-i, dy hapat dhe rivendosja për secilin rol; kërkon një server pa Super Admin dhe `--dart-define=SETUP=<kodi i instalimit>`):
 
 ```bash
 cd app && flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080

@@ -31,7 +31,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Për të bashkëngjitur foton e faturës.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Për t'u lidhur me serverin dhe printerin e marketit në rrjetin lokal.</string>
+	<string>Për t'u lidhur me serverin dhe printerin e marketit në rrjetin lokal, dhe për të punuar bashkë me pajisjet e tjera të marketit.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIApplicationSceneManifest</key>

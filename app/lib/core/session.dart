@@ -258,7 +258,10 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     if (stage != Stage.ready || _ticking) return;
     _ticking = true;
     try {
-      if (!superAdmin) await lan.start(businessId);
+      if (!superAdmin) {
+        lan.user = me.s('name');
+        await lan.start(businessId);
+      }
       if (!api.online.value) await refresh();
       if (stage == Stage.ready && !superAdmin) {
         if (offline.waiting(businessId) || offline.files(businessId) > 0) await offline.sync(businessId);

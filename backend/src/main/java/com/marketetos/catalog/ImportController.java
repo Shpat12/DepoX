@@ -142,8 +142,8 @@ public class ImportController {
     @PostMapping("/{id}/undo")
     public Map<String, Object> undo(@PathVariable UUID id) {
         return once.run(() -> {
-            Ctx.require(Perm.PRICES);
             var run = db.one("select * from imports where id = :id for update", "id", id);
+            Ctx.require(Perm.PRICES);
             UUID store = Ctx.store(run.id("storeId"));
             if (run.get("undoneAt") != null) throw ApiException.conflict("Ky import është kthyer tashmë.");
             if (run.time("createdAt").isBefore(java.time.Instant.now().minus(java.time.Duration.ofDays(7)))) throw ApiException.conflict("Importi kthehet mbrapsht vetëm brenda 7 ditësh.");
