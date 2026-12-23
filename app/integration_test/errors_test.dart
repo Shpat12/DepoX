@@ -8,6 +8,7 @@ import 'package:marketetos/core/dates.dart';
 import 'package:marketetos/core/json.dart';
 import 'package:marketetos/core/session.dart';
 import 'package:marketetos/files.dart';
+import 'package:marketetos/main.dart' show Logo;
 import 'package:marketetos/pages/safety.dart';
 import 'package:marketetos/ui.dart' hide fail;
 import 'package:material_ui/material_ui.dart';
@@ -359,7 +360,7 @@ void main() {
       final small = text('Menyja').evaluate().isNotEmpty;
       if (small) await d.tap(text('Menyja'));
       for (final h in hidden) {
-        expect(find.descendant(of: find.byType(small ? ListTile : ListView), matching: text(h)), findsNothing, reason: '$role: $h');
+        expect(find.descendant(of: small ? find.byType(ListTile) : find.ancestor(of: find.byType(Logo), matching: find.byType(ListView)), matching: text(h)), findsNothing, reason: '$role: $h');
       }
       if (find.byTooltip('Mbyll').evaluate().isNotEmpty) await d.tap(find.byTooltip('Mbyll'));
       for (final e in sees.entries) {

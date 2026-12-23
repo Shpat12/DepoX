@@ -72,7 +72,7 @@ jobs:
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/roles_test.dart -d linux --dart-define=SERVER=localhost:8081
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/errors_test.dart -d linux --dart-define=SERVER=localhost:8082
       - if: failure()
-        run: tail -50 server-*.log
+        run: tail -n 50 server-*.log
 
   docker:
     runs-on: ubuntu-latest
