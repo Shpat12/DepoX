@@ -113,3 +113,4 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 ## Planet që ende nuk janë ndërtuar
 
 - [RRJETI-LOKAL.md](RRJETI-LOKAL.md): pajisjet punojnë bashkë në rrjetin e marketit kur serveri nuk arrihet.
+- [FATURAT.md](FATURAT.md): fatura e furnizimit lexohet nga PDF ose foto dhe mbush pranimin e mallit.

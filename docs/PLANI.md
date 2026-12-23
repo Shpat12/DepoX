@@ -44,6 +44,6 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 3. **Llogaritë e dyqaneve**: Apple Developer dhe Google Play, çelësi i Android-it, certifikata e Windows-it.
 4. Zgjedhja e depos me qira për kopjet, njoftimi me email kur një kopje dështon, kontrolli i sigurisë nga një ekspert i pavarur; lidhja me terminalin e bankës; njoftimet push për stok, skadencë dhe diferenca.
 5. Oferta («2 për 1», çmim me orar), çmime të ndryshme sipas pikës, karta e besnikërisë.
-6. Leximi automatik i faturës së furnizimit nga fotoja, gjuhë të tjera.
+6. **Leximi i faturave nga PDF dhe foto.** Plani i plotë është te [FATURAT.md](FATURAT.md); ende nuk është ndërtuar. Gjuhë të tjera.
 7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
 8. **Puna në rrjet lokal pa server**: pajisjet e marketit punojnë bashkë dhe e zgjedhin vetë kryesoren. Plani i plotë është te [RRJETI-LOKAL.md](RRJETI-LOKAL.md); ende nuk është ndërtuar, pret gjërat e tjera që shtohen para tij.
