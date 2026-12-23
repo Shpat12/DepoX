@@ -107,3 +107,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.
 - **Stoku** ndryshohet vetëm përmes `stock/StockService.java`.
 - **Kur aplikacioni i ri kërkon server të ri:** rritni `LEVEL` te `core/InfoController.java` dhe `kLevel` te `app/lib/core/api.dart`.
+
+## Planet që ende nuk janë ndërtuar
+
+- [RRJETI-LOKAL.md](RRJETI-LOKAL.md): pajisjet punojnë bashkë në rrjetin e marketit kur serveri nuk arrihet.

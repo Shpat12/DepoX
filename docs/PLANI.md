@@ -46,3 +46,4 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 5. Oferta («2 për 1», çmim me orar), çmime të ndryshme sipas pikës, karta e besnikërisë.
 6. Leximi automatik i faturës së furnizimit nga fotoja, gjuhë të tjera.
 7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
+8. **Puna në rrjet lokal pa server**: pajisjet e marketit punojnë bashkë dhe e zgjedhin vetë kryesoren. Plani i plotë është te [RRJETI-LOKAL.md](RRJETI-LOKAL.md); ende nuk është ndërtuar, pret gjërat e tjera që shtohen para tij.
