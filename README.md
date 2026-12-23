@@ -225,4 +225,6 @@ Simulimi: pesë markete punojnë 42 ditë me orë të përshpejtuar (libfaketime
 python3 simulimi/simulo.py http://localhost:8100 /tmp/simclock 42
 ```
 
+Ku gjendet çka në kod, me skicë: [docs/HARTA.md](docs/HARTA.md).
+
 Arkitektura, rregullat e biznesit dhe hapat e ardhshëm: [docs/PLANI.md](docs/PLANI.md).

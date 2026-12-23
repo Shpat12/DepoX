@@ -1,0 +1,109 @@
+# Harta e kodit
+
+Ku gjendet çka. Kur shtoni ose zhvendosni një skedar, ndryshojeni edhe këtu.
+
+## Skica
+
+```mermaid
+flowchart TB
+  subgraph APP["Aplikacioni · app/lib (Flutter)"]
+    MAIN["main.dart<br/>nisja, serveri, hyrja"] --> SHELL["shell.dart<br/>menyja, njoftimet"] --> PAGES["pages/<br/>një skedar për çdo faqe"]
+    PAGES --> SESSION["core/session.dart<br/>përdoruesi, të drejtat"]
+    PAGES --> OFF["core/offline.dart<br/>radha pa internet"]
+    SESSION --> API["core/api.dart<br/>çdo kërkesë te serveri"]
+    OFF --> API
+    OFF --> LOCAL[("core/local.dart<br/>SQLite e enkriptuar")]
+  end
+  API -- "HTTPS /api/…" --> CADDY["Caddy<br/>deploy/Caddyfile"]
+  subgraph SRV["Serveri · backend (Java, Spring)"]
+    AUTH["core/AuthInterceptor<br/>kush lejohet"] --> CTRL["…Controller.java<br/>një për çdo modul"] --> SVC["…Service.java<br/>stoku, shitja, turni"] --> DB["core/Db<br/>SQL"]
+    CTRL --> DB
+  end
+  CADDY --> AUTH
+  DB --> PG[("PostgreSQL<br/>db/migration/V1…V4")]
+  PG --> BK["deploy/kopje.sh<br/>kopjet rezervë"]
+  SRV -.-> ATK["ATK · fiscal/"]
+  SRV -.-> MAIL["Email · auth/MailService"]
+```
+
+Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `app/lib/pages/`.
+
+## Sipas faqes: ekrani, serveri, tabelat
+
+| Faqja | Ekrani (`app/lib/pages/`) | Serveri (`com/marketetos/`) | Tabelat kryesore |
+|---|---|---|---|
+| Kryefaqja | `dashboard.dart` | `finance/ReportController.java` (`/dashboard`, `/alerts`) | lexon nga të gjitha |
+| Arka | `pos.dart` | `pos/SaleController.java`, `pos/SaleService.java` | `sales`, `sale_items`, `sale_payments` |
+| Hapja dhe mbyllja e arkës | `pos.dart`, `shifts.dart` | `pos/ShiftController.java`, `pos/ShiftService.java` | `shifts`, `cash_movements` |
+| Shitjet, anulimi, kthimi | `sales.dart` | `pos/SaleController.java`, `pos/SaleService.java` | `sales`, `returns`, `return_items` |
+| Produktet, importi CSV | `products.dart`; leximi i CSV te `app/lib/core/csv.dart` | `catalog/ProductController.java` | `products`, `product_barcodes`, `categories` |
+| Stoku, inventari, transferi | `stock.dart` | `stock/StockController.java`, `stock/StockService.java` | `stock`, `stock_movements` |
+| Furnizimi, porositë, distributorët | `supply.dart` | `supply/SupplyController.java` | `purchases`, `purchase_orders`, `suppliers`, `supplier_payments` |
+| Klientët dhe borxhet | `customers.dart` | `customers/CustomerController.java` | `customers`, `customer_ledger` |
+| Financat, shpenzimet | `finance.dart` | `finance/ExpenseController.java`, `finance/ReportController.java` | `expenses` |
+| Raportet, viti, Excel | `reports.dart` | `finance/ReportController.java`, `finance/Xlsx.java` | lexon nga shitjet |
+| Punëtorët dhe rolet | `staff.dart` | `staff/StaffController.java` | `users`, `roles`, `user_roles`, `user_stores` |
+| Historia | `audit.dart` | `core/Audit.java` shkruan, `finance/ReportController.java` (`/audit`) lexon | `audit_log` |
+| Cilësimet, pikat, arkat | `settings.dart` | `settings/SettingsController.java` | `businesses`, `stores`, `registers` |
+| Kuponi fiskal | `fiscal.dart`; nënshkrimi te `app/lib/core/fiscal.dart` | `fiscal/FiscalController.java`, `fiscal/FiscalService.java`; dërgimi te ATK-ja `fiscal/FiscalSender.java`, `fiscal/Atk.java` | `fiscal_coupons` |
+| Enkriptimi, USB, kopja e marketit | `safety.dart`; kopja te `app/lib/core/spare.dart` | `copy/DeviceController.java`, `copy/CopyController.java`, `copy/MarketCopy.java` | `devices` |
+| Super Admin: marketet, abonimet | `admin.dart` | `admin/AdminController.java`, `admin/BusinessSetup.java` | `businesses`, `subscription_payments` |
+
+## Hyrja dhe siguria
+
+| Çka | Aplikacioni | Serveri |
+|---|---|---|
+| Adresa e serverit, hyrja | `app/lib/main.dart` | `core/InfoController.java`, `auth/AuthController.java` |
+| Server i ri (kodi i instalimit) | `app/lib/pages/secure.dart` (`SetupPage`) | `auth/Setup.java`, `auth/SetupController.java` |
+| Fjalëkalimi i harruar | `app/lib/pages/secure.dart` (`ForgotForm`) | `auth/ResetController.java` |
+| Telefoni, kodet rezervë, email-i | `app/lib/pages/secure.dart` | `auth/Factors.java`, `auth/Totp.java`, `auth/AuthController.java` |
+| Dërgimi i email-eve | `app/lib/pages/secure.dart` (`MailForm`) | `auth/MailService.java`, `admin/MailController.java` |
+| Super Admin-i pa fjalëkalim | — | `admin/AdminRescue.java` (`rikthe-admin`) |
+| Sesionet dhe kush është i kyçur | `app/lib/core/session.dart` | `auth/SessionService.java`, `core/CurrentUser.java`, `core/Ctx.java` |
+| Fjalëkalimi përsëri për veprime të ndjeshme | — | `auth/Reauth.java` |
+| Bllokimi pas gabimeve | — | `auth/LoginGuard.java` |
+| Fjalëkalimet e dobëta | — | `auth/Passwords.java` |
+| Lista e të drejtave | `session.can('…')` | `core/Perm.java`; rolet e gatshme te `admin/BusinessSetup.java` |
+| Kush hyn te një endpoint | — | `@Access` mbi metodën, kontrolli te `core/AuthInterceptor.java` |
+| Ndarja e marketeve | — | `core/TenantTransactionManager.java` dhe RLS te `V1__schema.sql` |
+| PIN-i i ekranit | `app/lib/lock.dart` | — |
+
+## Pjesët e përbashkëta
+
+| Çka | Ku |
+|---|---|
+| Butonat, fushat, tabelat, dritaret | `app/lib/ui.dart` |
+| Ngjyrat | `app/lib/theme.dart` |
+| Radha e veprimeve pa internet | `app/lib/core/offline.dart` |
+| Databaza në pajisje dhe çelësi i saj | `app/lib/core/local.dart`, `app/lib/core/vault.dart` |
+| Skaneri USB, kamera, barkodi i peshores | `app/lib/pages/pos.dart`, `app/lib/scanner.dart`, `app/lib/core/barcode.dart` |
+| Skedarët dhe fotot e faturave | `app/lib/files.dart` |
+| Datat dhe leximi i JSON | `app/lib/core/dates.dart`, `app/lib/core/json.dart`; në server `core/Range.java`, `core/JsonConfig.java` |
+| Printeri dhe kuponi | `app/lib/core/print.dart` |
+| Llogaritja e parave | `app/lib/core/money.dart` dhe `core/Money.java`: duhet të japin të njëjtin rezultat |
+| Veprimi i dërguar dy herë | `core/Once.java` |
+| Gabimet që sheh përdoruesi | `core/ErrorHandler.java`, `core/ApiException.java` |
+| Marketi demo | `admin/Bootstrap.java` |
+| Struktura e databazës | `backend/src/main/resources/db/migration/` |
+| Cilësimet e serverit | `backend/src/main/resources/application.yml`, `compose.yml`, `.env.example` |
+
+## Provat dhe ndërtimi
+
+| Çka | Ku |
+|---|---|
+| Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
+| Testet e vogla të aplikacionit | `app/test/` |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `drive.dart` mjetet |
+| Sulmi | `security/sulmi.py` |
+| Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
+| Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
+| Kopjet rezervë | `deploy/kopje.sh`, `deploy/backup.Dockerfile` |
+
+## Kur doni të ndryshoni diçka
+
+- **Një fushë e re te një faqe:** skedar i ri `V5__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
+- **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
+- **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`.
+- **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.
+- **Stoku** ndryshohet vetëm përmes `stock/StockService.java`.
+- **Kur aplikacioni i ri kërkon server të ri:** rritni `LEVEL` te `core/InfoController.java` dhe `kLevel` te `app/lib/core/api.dart`.
