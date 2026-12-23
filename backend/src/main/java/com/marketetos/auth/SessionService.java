@@ -79,7 +79,7 @@ public class SessionService {
         String tz = business == null ? "UTC" : u.str("timezone");
         boolean expired = paid != null && LocalDate.now(ZoneId.of(tz)).isAfter(paid.plusDays(GRACE_DAYS));
         return new CurrentUser(id, business, u.str("kind"), u.str("fullName"), u.str("username"), perms, stores, tz,
-                u.bool("mustChangePassword"), expired);
+                u.bool("mustChangePassword"), u.str("totpSecret") == null && (business == null || u.bool("twoStepRequired")), expired);
     }
 
     public void delete(String token) { db.exec("delete from sessions where token_hash = :h", "h", hash(token)); }

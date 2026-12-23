@@ -23,7 +23,7 @@ public final class Totp {
     /** Kodet rezervë, për telefonin e humbur. */
     static List<String> spare() {
         var out = new ArrayList<String>();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 10; i++) {
             var b = new StringBuilder();
             for (int k = 0; k < 10; k++) b.append(ABC.charAt(RANDOM.nextInt(32)));
             out.add(b.insert(5, '-').toString());

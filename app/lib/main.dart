@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/api.dart';
 import 'core/fiscal.dart';
+import 'core/json.dart';
 import 'core/local.dart';
 import 'core/offline.dart';
 import 'core/print.dart';
@@ -12,6 +13,7 @@ import 'core/session.dart';
 import 'core/spare.dart';
 import 'files.dart';
 import 'lock.dart';
+import 'pages/secure.dart';
 import 'pages/settings.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -82,8 +84,9 @@ class _MarketetOSState extends State<MarketetOS> {
             builder: (_, _) => switch (session.stage) {
               Stage.opening => const Scaffold(body: Center(child: CircularProgressIndicator())),
               Stage.server => const ServerPage(),
+              Stage.setup => const SetupPage(),
               Stage.login => const LoginPage(),
-              Stage.ready => session.me.b('mustChangePassword') ? const Scaffold(body: SafeArea(child: _First())) : Shell(key: ValueKey(session.uid)),
+              Stage.ready => session.me.b('mustChangePassword') ? const Scaffold(body: SafeArea(child: _First())) : session.securing || session.me.b('twoStepDue') ? SecurePage(key: ValueKey('s${session.uid}')) : Shell(key: ValueKey(session.uid)),
             },
           ),
         ),
@@ -104,8 +107,8 @@ class Logo extends StatelessWidget {
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.shoppingBasket, color: Pal.tag, size: size), const SizedBox(width: 12), Text('MarketetOS', style: TextStyle(color: color, fontSize: size * .7, fontWeight: FontWeight.w700))]);
 }
 
-class _Gate extends StatelessWidget {
-  const _Gate(this.child);
+class Gate extends StatelessWidget {
+  const Gate(this.child, {super.key});
   final Widget child;
   @override
   Widget build(BuildContext context) {
@@ -151,7 +154,7 @@ class _ServerPageState extends State<ServerPage> {
   }
 
   @override
-  Widget build(BuildContext context) => _Gate(Gap([
+  Widget build(BuildContext context) => Gate(Gap([
         Text('Lidhu me serverin', style: Theme.of(context).textTheme.headlineSmall),
         const Muted('Shkruhet herën e parë dhe kur serveri ndërron adresë. Adresën jua jep administratori i MarketetOS.', small: false),
         FormBox(cancel: false, submit: 'Vazhdo', onSave: connect, children: [Txt('Adresa e serverit', address, required: true, auto: true, plain: true, keyboard: TextInputType.url, placeholder: 'market.shembull.com', hint: Platform.isAndroid || Platform.isIOS ? 'Ose adresa në rrjetin lokal, p.sh. 192.168.1.10' : 'Ose p.sh. 192.168.1.10, ose localhost në vetë serverin')]),
@@ -166,10 +169,22 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final u = TextEditingController(), p = TextEditingController(), code = TextEditingController();
-  bool second = false;
+  bool second = false, trust = false, forgot = false;
+  String? ticket;
+  @override
+  void initState() {
+    super.initState();
+    session.look().ignore();
+  }
+
+  Future<void> mail() async {
+    ticket = J.of(await api.call('/auth/login/email', body: {'username': u.text.trim(), 'password': p.text})).s('ticket');
+    toast('Kodi u dërgua në email-in tuaj.');
+  }
+
   Future<void> enter() async {
     try {
-      await session.login(u.text.trim(), p.text, code: second ? code.text.trim() : null);
+      await session.login(u.text.trim(), p.text, code: second ? code.text.trim() : null, ticket: ticket, trust: trust);
     } on ApiError catch (e) {
       if (e.code != 'code_required') rethrow;
       if (mounted) setState(() => second = true);
@@ -177,11 +192,13 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   @override
-  Widget build(BuildContext context) => _Gate(Gap([
+  Widget build(BuildContext context) => Gate(forgot ? ForgotForm(u.text.trim(), () => setState(() => forgot = false)) : Gap([
         Text('Kyçuni', style: Theme.of(context).textTheme.headlineSmall),
-        FormBox(cancel: false, submit: 'Kyçu', onSave: enter, children: [Txt('Përdoruesi', u, required: true, auto: true, plain: true), Txt('Fjalëkalimi', p, required: true, secret: true), if (second) Txt('Kodi nga telefoni', code, required: true, auto: true, plain: true, hint: 'Kodi 6-shifror i aplikacionit të kodeve, ose një nga kodet rezervë')]),
+        FormBox(cancel: false, submit: 'Kyçu', onSave: enter, children: [Txt('Përdoruesi', u, required: true, auto: true, plain: true, onChanged: (_) {
+                if (second) setState(() => second = false);
+              }), Txt('Fjalëkalimi', p, required: true, secret: true), if (second) Txt('Kodi nga telefoni', code, required: true, auto: true, plain: true, hint: 'Kodi 6-shifror i aplikacionit të kodeve, një kod rezervë, ose kodi nga email-i'), if (second) SendCode('Dërgo kod në email', mail), if (second) Check('Mos e kërko kodin në këtë pajisje për 30 ditë', trust, (v) => setState(() => trust = v))]),
         if (lock.people.isNotEmpty) Btn('Hyr me PIN (${lock.people.map((x) => x.$2).join(', ')})', lock.now, icon: LucideIcons.lock),
-        Btn('Kam harruar fjalëkalimin', () => toast('Kërkojini pronarit të marketit t\'ju vendosë fjalëkalim të ri te «Punëtorët».'), kind: K.ghost),
+        Btn('Kam harruar fjalëkalimin', () => setState(() => forgot = true), kind: K.ghost),
         Row(children: [Expanded(child: Muted('Serveri: ${Uri.parse(api.base).host}')), Btn('Ndërro', session.changeServer, kind: K.ghost, small: true)]),
       ]));
 }

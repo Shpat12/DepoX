@@ -5,11 +5,14 @@ me atë që thotë programi: paratë në arkë, stoku, kostoja, borxhet, TVSH-ja
     python3 simulimi/simulo.py http://localhost:8100 /tmp/simclock [ditë] [fara]
 
 Serveri dhe databaza duhet të punojnë me libfaketime dhe të lexojnë zhvendosjen nga skedari i dhënë. Vetëm mbi një server prove."""
-import collections, http.client, io, json, random, re, sys, threading, time, traceback, urllib.parse, uuid, zipfile
+import collections, http.client, io, json, os, random, re, sys, threading, time, traceback, urllib.parse, uuid, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal as D
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'security'))
+import telefoni
 
 BASE, CLOCK = urllib.parse.urlparse(sys.argv[1]), sys.argv[2]
 DAYS, SEED = int(sys.argv[3]) if len(sys.argv) > 3 else 40, int(sys.argv[4]) if len(sys.argv) > 4 else 1
@@ -654,7 +657,8 @@ def main():
     ]
     at = lambda d, h, m=0: datetime(d.year, d.month, d.day, h, m, tzinfo=TZ)
     CL.set(at(START, 6))
-    admin = json.loads(http_('POST', '/auth/login', dict(username='admin', password='prove-1234'))[1])['token']
+    global SPARE
+    admin, SPARE = telefoni.admin(lambda p, b, t: json.loads(http_('POST', p, b, t)[1]), now=at(START, 6).timestamp())
     for m in markets:
         m.create(admin)
         for who in m.tok:
@@ -705,7 +709,7 @@ def expiry(m):
         m.post('pronari', '/expenses', dict(id=uid(), storeId=m.stores[0], category='X', amount=1, method='cash'), ok=402)
         m.call('pronari', 'GET', '/dashboard')
         # Super Admin-i nuk është kyçur prej 39 ditësh: hyrja e vjetër nuk vlen më.
-        admin = json.loads(http_('POST', '/auth/login', dict(username='admin', password='prove-1234'))[1])['token']
+        admin = json.loads(http_('POST', '/auth/login', dict(username='admin', password='prove-1234', code=SPARE.pop()))[1])['token']
         s, raw = http_('POST', f"/admin/businesses/{m.ids['business']}/payments", dict(months=1, amount=20), admin)
         assert s == 200, raw
         m.log['abonimi u skadua dhe u pagua'] += 1

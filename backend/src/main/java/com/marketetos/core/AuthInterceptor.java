@@ -28,6 +28,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         CurrentUser u = sessions.authenticate(req).orElseThrow(ApiException::unauthorized);
         if (a.kind() != Access.Kind.SIGNED_IN) {
             if (u.mustChangePassword()) throw new ApiException(403, "must_change_password", "Ndryshoni fjalëkalimin para se të vazhdoni.");
+            if (u.twoStepDue()) throw new ApiException(403, "two_step_required", "Për këtë llogari kyçja me dy hapa është e detyrueshme. Ndizeni te Siguria.");
             if (u.superAdmin() != (a.kind() == Access.Kind.SUPER_ADMIN)) throw ApiException.forbidden("Nuk keni leje për këtë veprim.");
             if (u.subscriptionExpired() && !SAFE.contains(req.getMethod()))
                 throw new ApiException(402, "subscription_expired", "Abonimi ka skaduar. Të dhënat mund t'i shihni, por jo t'i ndryshoni.");

@@ -1,8 +1,6 @@
 // Dita e punës së çdo roli, me internetin që shkëputet në mes: arkëtarja, depoisti, pronari.
 import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:marketetos/core/dates.dart';
@@ -17,14 +15,6 @@ import 'package:material_ui/material_ui.dart';
 import 'drive.dart';
 
 /// Kodi 6-shifror, si ta llogariste telefoni.
-String phoneCode(String secret) {
-  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  final bits = secret.replaceAll('=', '').split('').map((c) => abc.indexOf(c).toRadixString(2).padLeft(5, '0')).join();
-  final key = [for (var i = 0; i + 8 <= bits.length; i += 8) int.parse(bits.substring(i, i + 8), radix: 2)];
-  final h = Hmac(sha1, key).convert((ByteData(8)..setUint64(0, DateTime.now().millisecondsSinceEpoch ~/ 30000)).buffer.asUint8List()).bytes, o = h.last & 15;
-  return '${(((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1000000}'.padLeft(6, '0');
-}
-
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('rolet dhe puna pa internet', (t) async {
@@ -350,7 +340,7 @@ void main() {
     await d.tap(two(find.widgetWithText(Btn, 'Ndize')));
     await d.see(text('I ruajta kodet'));
     final spare = t.widget<SelectableText>(find.byWidgetPredicate((w) => w is SelectableText && (w.data ?? '').contains('\n'))).data!.split('\n');
-    expect(spare.length, 8);
+    expect(spare.length, 10);
     await d.press('I ruajta kodet');
     await d.tap(find.byTooltip('Dil'));
     await d.login('pronari', 'demo1234');
@@ -363,9 +353,10 @@ void main() {
     await d.said('Mirë se erdhe');
     await d.go('settings');
     await d.see(text('Kyçja me dy hapa'));
-    await fill('Fjalëkalimi im', 'demo1234');
-    await fill('Kodi', spare[1]);
-    await d.tap(two(find.widgetWithText(Btn, 'Fike')));
+    await d.press('Fike');
+    await d.type('Fjalëkalimi im', 'demo1234');
+    await d.type('Kodi', spare[1]);
+    await d.press('Fike');
     await d.said('Kyçja me dy hapa u fik.');
     d.step('dy hapat: ndezja, kodi i gabuar, kodi rezervë, fikja');
     expect(jsonEncode(local.json('users')), isNot(contains('demo1234')));

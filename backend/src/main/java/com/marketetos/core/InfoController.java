@@ -12,9 +12,13 @@ public class InfoController {
     /** Rritet kur një ndryshim i serverit nuk punon më me aplikacionet e vjetra. */
     static final int API = 1;
     /** Rritet kur aplikacioni i ri ka nevojë për një server të ri. */
-    static final int LEVEL = 3;
+    static final int LEVEL = 4;
+
+    private final com.marketetos.auth.Setup setup;
+
+    public InfoController(com.marketetos.auth.Setup setup) { this.setup = setup; }
 
     @Access(kind = Kind.PUBLIC)
     @GetMapping
-    public Map<String, Object> info() { return Map.of("app", "marketetos", "api", API, "level", LEVEL); }
+    public Map<String, Object> info() { return Map.of("app", "marketetos", "api", API, "level", LEVEL, "setup", setup.open()); }
 }

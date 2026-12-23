@@ -20,10 +20,7 @@ void main() {
       await d.shot('10-certifikata');
       await d.press('Po, është serveri im');
     }
-    Future<void> admin() async {
-      await d.login('admin', pass);
-      await d.wait(find.text('Marketet'));
-    }
+    Future<void> admin() => d.admin(pass);
 
     Future<void> out() => d.tap(find.byTooltip('Dil'));
 
@@ -37,6 +34,8 @@ void main() {
     }
     await d.press('Krijo marketin');
     await d.said('Marketi u krijua.');
+    await d.said('Fjalëkalimi: fillestar-1');
+    await d.press('E ruajta');
     final until = (await market()).s('paidUntil');
     expect(until.compareTo(today(58)), greaterThan(0));
     await d.type('Marketi ose pronari', 'nuk ekziston');
@@ -67,6 +66,8 @@ void main() {
       await d.type('Fjalëkalimi i ri', to);
       await d.type('Përsërite', to);
       await d.press('Ndrysho fjalëkalimin');
+      await d.wait(find.text('Kyçja me dy hapa'));
+      await d.press('Më vonë');
       await d.said('Mirë se erdhe');
     }
 
@@ -81,6 +82,7 @@ void main() {
     await d.type('Fjalëkalimi i përkohshëm (së paku 8 shenja)', 'perkohsisht-7');
     await d.press('Vendos');
     await d.said('Fjalëkalimi u vendos.');
+    await d.press('E ruajta');
     await d.shut();
     await out();
     await d.login(user, 'dielli mbi mal');

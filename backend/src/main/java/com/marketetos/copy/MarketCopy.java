@@ -20,7 +20,7 @@ public class MarketCopy {
             "customers", "customer_ledger", "shifts", "cash_movements", "sales", "sale_items", "sale_payments", "returns", "return_items", "fiscal_coupons", "purchase_orders", "purchase_order_items",
             "purchases", "purchase_items", "supplier_payments", "expenses", "stock_movements", "audit_log");
     static final Set<String> LEFT_OUT = Set.of("sessions", "idempotency", "devices", "purchase_files", "subscription_payments");
-    private static final String SECRETS = " - array['password_hash','totp_secret','totp_pending','totp_codes','totp_step','failed_logins','locked_until']";
+    private static final String SECRETS = " - array['password_hash','totp_secret','totp_pending','totp_codes','totp_step','failed_logins','locked_until','temp_until']";
     private static final int FORMAT = 1, BATCH = 500;
 
     private final Db db;

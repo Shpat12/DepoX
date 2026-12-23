@@ -1,6 +1,7 @@
 // Mjetet e përbashkëta të provave: kablloja e rrjetit dhe prekja e ekranit si një njeri.
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marketetos/core/session.dart';
@@ -41,6 +42,14 @@ class Wire {
     }
     _open.clear();
   }
+}
+
+String phoneCode(String secret) {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  final bits = secret.replaceAll('=', '').split('').map((c) => abc.indexOf(c).toRadixString(2).padLeft(5, '0')).join();
+  final key = [for (var i = 0; i + 8 <= bits.length; i += 8) int.parse(bits.substring(i, i + 8), radix: 2)];
+  final h = Hmac(sha1, key).convert((ByteData(8)..setUint64(0, DateTime.now().millisecondsSinceEpoch ~/ 30000)).buffer.asUint8List()).bytes, o = h.last & 15;
+  return '${(((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1000000}'.padLeft(6, '0');
 }
 
 class Drive {
@@ -154,6 +163,46 @@ class Drive {
     await type('Përdoruesi', user);
     await type('Fjalëkalimi', pass);
     await press('Kyçu');
+  }
+
+  /// Super Admin-i: herën e parë lidh telefonin, herën tjetër hyn me kod rezervë dhe pajisja mbahet mend.
+  static List<String> _spare = [];
+  static bool _trusted = false;
+  Future<void> admin(String pass) async {
+    await login('admin', pass);
+    if (_trusted) return wait(find.text('Marketet'));
+    if (_spare.isEmpty) {
+      await wait(find.text('Shërbimi i email-it'));
+      await press('Më vonë');
+      await phone();
+    } else {
+      await type('Kodi nga telefoni', _spare.first);
+      await check('Mos e kërko kodin në këtë pajisje për 30 ditë');
+      await press('Kyçu');
+      _trusted = true;
+    }
+    await wait(find.text('Marketet'));
+  }
+
+  /// Hapi i telefonit: QR-ja, kodi, kodet rezervë. Kthen çelësin.
+  Future<(String, List<String>)> phone({String? pass}) async {
+    if (pass != null) await type('Fjalëkalimi im', pass);
+    await press('Vazhdo');
+    await see(find.textContaining('Ose shkruajeni me dorë'));
+    final secret = t.widget<SelectableText>(find.byWidgetPredicate((w) => w is SelectableText && (w.data ?? '').startsWith('Ose'))).data!.split(': ').last;
+    await type('2. Kodi 6-shifror që shfaqet', phoneCode(secret));
+    await press('Ndize');
+    final spare = await codes();
+    _spare = session.superAdmin ? spare : _spare;
+    return (secret, spare);
+  }
+
+  Future<List<String>> codes() async {
+    await see(find.text('I ruajta kodet'));
+    final l = t.widget<SelectableText>(find.byWidgetPredicate((w) => w is SelectableText && (w.data ?? '').contains('\n'))).data!.split('\n');
+    expect(l.length, 10);
+    await press('I ruajta kodet');
+    return l;
   }
 
   Future<void> pin(String v) async {

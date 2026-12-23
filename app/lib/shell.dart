@@ -17,6 +17,7 @@ import 'pages/pos.dart';
 import 'pages/products.dart';
 import 'pages/reports.dart';
 import 'pages/sales.dart';
+import 'pages/secure.dart';
 import 'pages/settings.dart';
 import 'pages/shifts.dart';
 import 'pages/staff.dart';
@@ -111,7 +112,7 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     if (session.superAdmin) {
       return Scaffold(body: SafeArea(child: Column(children: [
-        Container(color: const Color(0xff0d4f40), padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [const Logo(size: 22), const Spacer(), Text(session.me.s('name'), style: const TextStyle(color: Colors.white)), IconButton(tooltip: 'Siguria', color: Colors.white, icon: const Icon(LucideIcons.shieldCheck, size: 20), onPressed: () => modal<void>(context, 'Siguria', (_) => const Gap([TwoStepPanel(), PasswordPanel()]))), IconButton(tooltip: 'Dil', color: Colors.white, icon: const Icon(LucideIcons.logOut, size: 20), onPressed: () => _leave(context))])),
+        Container(color: const Color(0xff0d4f40), padding: const EdgeInsets.fromLTRB(18, 8, 8, 8), child: Row(children: [const Logo(size: 22), const Spacer(), Text(session.me.s('name'), style: const TextStyle(color: Colors.white)), IconButton(tooltip: 'Siguria', color: Colors.white, icon: const Icon(LucideIcons.shieldCheck, size: 20), onPressed: () => modal<void>(context, 'Siguria', (_) => const AdminSecurity(password: PasswordPanel()))), IconButton(tooltip: 'Dil', color: Colors.white, icon: const Icon(LucideIcons.logOut, size: 20), onPressed: () => _leave(context))])),
         const Expanded(child: AdminPage()),
       ])));
     }
@@ -157,6 +158,11 @@ class _ShellState extends State<Shell> {
       if (local.locked.isNotEmpty && at.id != 'settings') Note('Të dhënat e mëparshme të kësaj pajisjeje janë të kyçura. I hap pronari te Cilësimet.', bad: true, trailing: Btn('Cilësimet', () => page.value = 'settings', small: true)),
       if (spare.problem case final x? when at.id != 'settings') Note(x, bad: true),
       if (session.me.b('subscriptionExpired')) const Note('Abonimi ka skaduar. Të dhënat i shihni, por nuk mund të regjistroni shitje. Kontaktoni administratorin.', bad: true),
+      if (at.id == 'home' && session.me.s('kind') == 'owner' && !session.oldServer)
+        if (!session.me.b('twoStep'))
+          Note('Llogaria juaj mbrohet vetëm me fjalëkalim. Lidhni telefonin, që askush të mos hyjë në vendin tuaj.', trailing: Btn('Mbroje tani', session.secure, small: true))
+        else if (session.me.b('mailReady') && !session.me.has('email'))
+          Note('Shtoni email-in tuaj, që ta rivendosni vetë fjalëkalimin nëse e harroni.', trailing: Btn('Shto email-in', session.secure, small: true)),
       Expanded(child: stores.isEmpty ? const Empty('Nuk keni qasje në asnjë pikë shitjeje. Kontaktoni pronarin.') : KeyedSubtree(key: ValueKey('${at.id}:${session.storeId}'), child: at.page())),
     ]);
     return PopScope(

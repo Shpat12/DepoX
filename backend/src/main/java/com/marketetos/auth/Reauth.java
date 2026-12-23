@@ -34,4 +34,10 @@ public class Reauth {
         check(password, req);
         guard.success(req.getRemoteAddr(), "" + Ctx.user().id());
     }
+
+    /** Super Admin-i, me fjalëkalimin e tij. */
+    public void admin(String password, HttpServletRequest req) {
+        check(password, req);
+        guard.success(req.getRemoteAddr(), "" + Ctx.user().id());
+    }
 }

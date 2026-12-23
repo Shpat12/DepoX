@@ -5,8 +5,10 @@
 
 Endpoint-et lexohen nga vetë kodi Java, që asnjë i ri të mos mbetet pa u provuar.
 Kodi i daljes është 0 vetëm kur asnjë sulm nuk kaloi."""
-import collections, glob, http.client, json, os, re, socket, ssl, statistics, subprocess, sys, threading, time, urllib.parse, uuid
+import base64, collections, glob, http.client, json, os, re, socket, ssl, statistics, subprocess, sys, threading, time, urllib.parse, uuid
 from concurrent.futures import ThreadPoolExecutor
+
+import telefoni
 
 BASE = sys.argv[1].rstrip('/')
 PROXY = sys.argv[2].rstrip('/') if len(sys.argv) > 2 else ''
@@ -154,9 +156,138 @@ def fill(ep, ids):
     return re.sub(r'\{(\w+)}', lambda m: str(ids.get('product' if m[1] == 'productId' else kind.get(pre)) or uuid.uuid4()), ep['path'])
 
 
+class Mail:
+    """Shërbim email-i që pranon gjithçka; codes[adresa] janë kodet e dërguara."""
+    def __init__(self):
+        self.codes, self.count = collections.defaultdict(list), 0
+        self.s = socket.create_server(('127.0.0.1', 0))
+        threading.Thread(target=lambda: [threading.Thread(target=self.talk, args=(self.s.accept()[0],), daemon=True).start() for _ in iter(int, 1)], daemon=True).start()
+
+    def talk(self, c):
+        f, say = c.makefile('rb'), lambda x: c.sendall(x + b'\r\n')
+        say(b'220 prova')
+        to = ''
+        for l in f:
+            u = l.upper()
+            if u.startswith(b'RCPT'):
+                to = re.search(rb'<(.*)>', l)[1].decode()
+            if u.startswith(b'DATA'):
+                say(b'354 fol')
+                raw = b''.join(iter(f.readline, b'.\r\n'))
+                head, body = raw.split(b'\r\n\r\n', 1)
+                body = base64.b64decode(body) if b'base64' in head else body
+                self.count += 1
+                self.codes[to] += re.findall(r': (\d{6})', body.decode('utf8', 'replace'))
+            say(b'221 mirupafshim' if u.startswith(b'QUIT') else b'250 ok')
+
+    def code(self, to, n):
+        for _ in range(100):
+            if len(self.codes[to]) > n:
+                return self.codes[to][-1]
+            time.sleep(.05)
+        raise AssertionError('kodi nuk erdhi')
+
+
+def recovery(admin, owner):
+    """Rivendosja e fjalëkalimit dhe hapi i dytë: kodet gjenden me forcë, përdoren dy herë, ose kalojnë te një llogari tjetër."""
+    print('4b. rivendosja dhe hapi i dytë')
+    tag, mail = uuid.uuid4().hex[:8], Mail()
+    net = lambda: {'X-Forwarded-For': f'203.{uuid.uuid4().int % 250 + 1}.{uuid.uuid4().int % 250 + 1}.9'}
+    post = lambda p, b, t=None, h=None: call('POST', p, b, t, headers=h or net())
+    smtp = dict(host='127.0.0.1', port=mail.s.getsockname()[1], security='none', username='', secret='', sender='a@prova.test', password=ADMIN)
+    check('rivendosja', call('PUT', '/admin/mail', smtp, owner)[0] == 403 and call('GET', '/admin/mail', None, owner)[0] == 403, 'pronari prek shërbimin e email-it')
+    check('rivendosja', call('PUT', '/admin/mail', dict(smtp, host='8.8.8.8'), admin)[0] == 400, 'email pa enkriptim jashtë rrjetit')
+    s, r, _ = call('PUT', '/admin/mail', smtp, admin)
+    assert s == 200, r
+    who = {}
+    for u in ('za' + tag, 'zb' + tag):
+        assert post('/admin/businesses', dict(name=u, ownerName=u, username=u, password='fillestar-' + tag, trialMonths=1), admin)[0] == 200
+        t = login(u, 'fillestar-' + tag)
+        post('/auth/password', dict(current='fillestar-' + tag, next='dielli-' + tag), t)
+        e = f'{u}@prova.test'
+        ticket = post('/auth/email', dict(password='dielli-' + tag, email=e), t)[1]['ticket']
+        # Biletat e një llogarie ose të një qëllimi tjetër nuk vlejnë.
+        c = mail.code(e, 0)
+        check('rivendosja', post('/auth/email/confirm', dict(ticket=ticket, code=c), owner)[0] == 400, 'kodi i email-it u përdor nga një llogari tjetër')
+        check('rivendosja', post('/auth/reset/prove', dict(ticket=ticket, way='email', code=c))[0] == 400, 'bileta e email-it vlen për rivendosje')
+        s, r, _ = post('/auth/email/confirm', dict(ticket=ticket, code=c), t)
+        assert s == 200, r
+        secret, spare = telefoni.secure(lambda p, b, k: post(p, b, k)[1], t, 'dielli-' + tag)
+        who[u] = dict(token=t, email=e, secret=secret, spare=spare)
+    (a, A), (b, B) = who.items()
+
+    def ask(user):
+        n = len(mail.codes[who[user]['email']])
+        t = post('/auth/reset/start', dict(username=user))[1]['ticket']
+        post('/auth/reset/email', dict(ticket=t))
+        return t, mail.code(who[user]['email'], n)
+
+    # 200 tentime njëherësh mbi një biletë, pastaj kodi i vërtetë.
+    t, c = ask(a)
+    with ThreadPoolExecutor(20) as ex:
+        got = list(ex.map(lambda i: post('/auth/reset/prove', dict(ticket=t, way='email', code=f'{i:06d}'))[1], [i for i in range(200) if f'{i:06d}' != c]))
+    check('rivendosja', sum(r.get('code') == 'bad_code' for r in got) <= 6, 'më shumë se 6 tentime u krahasuan')
+    check('rivendosja', post('/auth/reset/prove', dict(ticket=t, way='email', code=c))[0] == 400, 'bileta e bllokuar pranon kodin')
+    # Kodi i A-së me biletën e B-së, dhe kodet rezervë të A-së te B.
+    (t, c), (t2, c2) = ask(a), ask(b)
+    check('rivendosja', c == c2 or post('/auth/reset/prove', dict(ticket=t2, way='email', code=c))[0] == 400, 'kodi i një tjetri u pranua')
+    check('rivendosja', post('/auth/reset/prove', dict(ticket=t2, way='spare', code=A['spare'][0]))[0] == 400, 'kodi rezervë i një tjetri u pranua')
+    # E njëjta mënyrë njëherësh 20 herë nuk numërohet dy herë, dhe vetëm një mënyrë nuk mjafton.
+    with ThreadPoolExecutor(20) as ex:
+        got = list(ex.map(lambda _: post('/auth/reset/prove', dict(ticket=t, way='email', code=c)), range(20)))
+    check('rivendosja', sum(g[0] == 200 for g in got) == 1 and not any(g[1].get('done') for g in got), f'kodi u përdor {sum(g[0] == 200 for g in got)} herë')
+    check('rivendosja', post('/auth/reset/finish', dict(ticket=t, password='hëna-' + tag))[0] == 403, 'fjalëkalimi u ndryshua vetëm me email')
+    # Tentimet e tepërta e mbyllën biletën; rivendosja e rregullt fillon nga e para.
+    t, c = ask(a)
+    check('rivendosja', not post('/auth/reset/prove', dict(ticket=t, way='email', code=c))[1].get('done', True), 'email-i i vetëm mjaftoi')
+    check('rivendosja', post('/auth/reset/prove', dict(ticket=t, way='spare', code=A['spare'][1]))[1].get('done'), 'dy mënyra të ndryshme nuk mjaftuan')
+    with ThreadPoolExecutor(20) as ex:
+        got = list(ex.map(lambda i: post('/auth/reset/finish', dict(ticket=t, password=f'hëna-{tag}-{i}')), range(20)))
+    check('rivendosja', sum(g[0] == 200 for g in got) == 1, 'bileta u përdor më shumë se një herë')
+    check('rivendosja', call('GET', '/auth/me', token=A['token'])[0] == 401, 'sesioni i vjetër mbeti pas rivendosjes')
+    # Një kod rezervë në 20 kyçje njëherësh.
+    with ThreadPoolExecutor(20) as ex:
+        got = list(ex.map(lambda _: post('/auth/login', dict(username=b, password='dielli-' + tag, code=B['spare'][3], trust=True)), range(20)))
+    check('dy hapat', sum(g[0] == 200 for g in got) == 1, f'kodi rezervë hapi {sum(g[0] == 200 for g in got)} sesione')
+    device = next(g[1]['device'] for g in got if g[0] == 200)
+    check('dy hapat', post('/auth/login', dict(username=b, password='dielli-' + tag, device=device))[0] == 200, 'pajisja e besuar nuk njihet')
+    for bad in (device[:-1], device.swapcase(), "' or 1=1 --"):
+        check('dy hapat', post('/auth/login', dict(username=b, password='dielli-' + tag, device=bad))[0] == 401, 'shenjë e rreme pajisjeje')
+    s = post('/auth/login', dict(username=b, password='gabim', device=device, code=B['spare'][4]))
+    check('dy hapat', s[0] == 401 and s[1]['code'] == 'bad_credentials', 'pa fjalëkalim tregohet hapi i dytë')
+    # Një sesion i vjedhur, pa fjalëkalim ose pa kod, nuk e ndryshon sigurinë.
+    for p in ('/auth/two-step/start', '/auth/two-step/codes', '/auth/two-step/off', '/auth/email'):
+        check('dy hapat', post(p, dict(password='dielli-' + tag, email='x@prova.test'), B['token'])[0] == 400, f'{p} pa kod')
+        check('dy hapat', post(p, dict(password='gabim', code=B['spare'][5], email='x@prova.test'), B['token'])[0] in (400, 429), f'{p} me fjalëkalim të gabuar')
+    # Koha dhe teksti i përgjigjes nuk tregojnë cili përdorues ekziston, dhe asnjë email nuk del për të tjerët.
+    n, known, unknown, answers = mail.count, [], [], set()
+    for i in range(8):
+        for user, times in ((a, known), (f'nuk-ka-{tag}-{i}', unknown)):
+            s, r, d = post('/auth/reset/start', dict(username=user))
+            s2, r2, d2 = post('/auth/reset/email', dict(ticket=r['ticket']))
+            times.append(d + d2)
+            answers.add((s, tuple(sorted(r)), s2, json.dumps(r2)))
+    x, y = statistics.median(known), statistics.median(unknown)
+    check('rivendosja', abs(x - y) < .03 and len(answers) == 1, f'rivendosja tregon cili përdorues ekziston: {x * 1000:.0f} kundrejt {y * 1000:.0f} ms, {answers}')
+    time.sleep(1)
+    check('rivendosja', mail.count - n == 8, f'{mail.count - n} email për 8 kërkesa të vërteta')
+    # Përmbytja me email: nga një vend i vetëm ndalet shpejt.
+    h, sent = net(), 0
+    while sent < 30 and post('/auth/reset/start', dict(username=b), None, h)[0] == 200:
+        sent += 1
+    check('rivendosja', sent <= 6, f'{sent} kërkesa nga një vend')
+    for bad in ('a@b.test\r\nBcc: x@y.test', 'a@b.test, x@y.test', '<a@b.test>', 'a b@c.test', '"a"@b.test'):
+        check('rivendosja', post('/auth/email', dict(password='dielli-' + tag, code=B['spare'][6], email=bad), B['token'])[0] == 400, f'email «{bad!r}» u pranua')
+    check('rivendosja', post('/auth/setup', dict(code='aaaa-bbbb-cccc', username='sulmues', password='dielli-' + tag))[0] == 409, 'serveri krijohet përsëri')
+    check('rivendosja', call('GET', '/info')[1]['setup'] is False, 'serveri duket i ri')
+
+
 def main():
     eps = endpoints()
-    owner, admin = login('pronari', DEMO), login('admin', ADMIN)
+    owner = login('pronari', DEMO)
+    fresh = login('admin', ADMIN)
+    check('dy hapat', all(call(e['method'], re.sub(r'\{\w+}', str(uuid.uuid4()), e['path']), {} if e['body'] is not None else None, fresh)[0] == 403 for e in eps if e['kind'] == 'SUPER_ADMIN'), 'Super Admin-i punon pa telefon')
+    admin, _ = telefoni.admin(lambda p, b, t: call('POST', p, b, t)[1], ADMIN)
     ids = ids_of(owner)
     print(f'{len(eps)} endpoint-e u lexuan nga kodi')
 
@@ -214,7 +345,7 @@ def main():
     print('2. SQL injection dhe vlera të prishura')
     jobs = []
     for ep in eps:
-        if ep['path'] in ('/auth/login', '/auth/password', '/auth/logout') or ep['path'].startswith('/auth/two-step') or 'reset-owner' in ep['path'] or ep['path'].endswith('/status') or ep['path'] in ('/devices/keys', '/devices/{id}/encryption'):  # fjalëkalimi: provohet më poshtë
+        if ep['path'].startswith('/auth/login') or ep['path'] in ('/auth/password', '/auth/logout') or ep['path'].startswith('/auth/two-step') or 'reset-owner' in ep['path'] or ep['path'].endswith('/status') or ep['path'] in ('/devices/keys', '/devices/{id}/encryption'):  # fjalëkalimi: provohet më poshtë
             continue
         token = admin if ep['kind'] == 'SUPER_ADMIN' else owner
         for bad in SQL + ODD[:6]:
@@ -298,6 +429,8 @@ def main():
         known.append(call('POST', '/auth/login', dict(username='v' + tag, password=f'gabim-{i}'))[2]) if i < 6 else unknown.append(call('POST', '/auth/login', dict(username=f'nuk-ka-{tag}-{i}', password='gabim'))[2])
     a, b = statistics.median(known), statistics.median(unknown)
     check('sesioni', abs(a - b) < .06, f'koha tregon cili përdorues ekziston: {a * 1000:.0f} kundrejt {b * 1000:.0f} ms')
+
+    recovery(admin, owner)
 
     # ── 5. Gjetja e fjalëkalimit, edhe duke gënjyer për adresën ──
     print('5. gjetja e fjalëkalimit')

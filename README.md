@@ -26,7 +26,25 @@ Te `.env` vendosni `DB_PASSWORD` (fjalëkalim i gjatë i rastit, p.sh. `openssl 
 docker compose up -d --build
 ```
 
-Super Admin është `admin`. Nëse `ADMIN_PASSWORD` është bosh, fjalëkalimi i përkohshëm shfaqet një herë te `docker compose logs app`.
+### Super Admin-i
+
+Kodi i instalimit shfaqet vetëm te serveri:
+
+```bash
+docker compose logs app
+```
+
+Hapni aplikacionin dhe shkruani adresën e serverit. Ai kërkon me radhë: kodin e instalimit, përdoruesin dhe fjalëkalimin, shërbimin që dërgon email-et, email-in tuaj me kod, dhe telefonin me një aplikacion kodesh (Google Authenticator, Microsoft Authenticator, Authy). Në fund ruani 10 kodet rezervë. Email-i mund të lihet për më vonë; telefoni jo.
+
+**Shërbimi i email-it:** me Gmail duhet një «App password» (jo fjalëkalimi i zakonshëm), që krijohet te llogaria Google pasi të jetë ndezur verifikimi me dy hapa. Për shumë markete zgjidhni «Tjetër (SMTP)» me domenin tuaj.
+
+Nëse te `.env` vendosni `ADMIN_PASSWORD`, llogaria krijohet vetë me atë fjalëkalim dhe telefoni lidhet në kyçjen e parë.
+
+Kur Super Admin-i ka humbur edhe fjalëkalimin edhe telefonin, serveri i jep një fjalëkalim për 24 orë:
+
+```bash
+docker compose exec app java -jar app.jar rikthe-admin
+```
 
 Me `APP_DEMO=true` krijohet një market shembull me llogaritë `pronari`, `arketari`, `depoisti` dhe me fjalëkalimin që vendosni te `DEMO_PASSWORD`. Nëse e lini bosh, krijohet një i rastit dhe shfaqet te `docker compose logs app`. **Vetëm për prova, kurrë në prodhim.**
 
@@ -162,7 +180,9 @@ Pronari, te Cilësimet → Siguria e të dhënave, krijon kodin e vet dhe ruan t
 - **Lidhja:** vetëm HTTPS. Aplikacioni refuzon çdo adresë pa të, përveç vetë kompjuterit të serverit.
 - **Kyçja:** 8 gabime për llogari nga e njëjta adresë, ose 40 nga një adresë për çdo llogari, e ndalin për 10 minuta. Bllokimi shënohet te «Historia». Fjalëkalimet që gjenden lehtë refuzohen.
 - **Ndarja e marketeve:** e bën vetë databaza (Row Level Security), jo vetëm programi. Serveri lidhet me përdorues pa të drejta administratori.
-- **Dy hapa:** te Cilësimet ndizet kodi nga telefoni (Google Authenticator e të ngjashme). Rekomandohet për Super Admin-in dhe pronarët.
+- **Dy hapa:** pas fjalëkalimit kërkohet kodi i aplikacionit në telefon, një kod rezervë, ose një kod me email. I detyrueshëm për Super Admin-in; pronari e ndez vetë dhe mund ta bëjë të detyrueshëm për një punëtor, p.sh. menaxherin.
+- **Fjalëkalimi i harruar:** pronari dhe Super Admin-i e rivendosin vetë. Me dy hapat e ndezur duhen **dy mënyra të ndryshme** nga tri: email, aplikacion, kod rezervë. Kush ka vetëm email-in ose vetëm telefonin nuk e merr llogarinë. Punëtorëve ua rivendos pronari.
+- **Rivendosja nga Super Admin-i:** fjalëkalim i përkohshëm për 3 ditë. Telefononi ju pronarin në numrin e regjistruar para se ta jepni. Pronarit i vjen njoftim me email, dhe ndryshimi shënohet te «Historia».
 - **Të dhënat në pajisje:** databaza lokale është e enkriptuar. Në Windows çelësin e mbyll vetë sistemi, prandaj **Windows-i duhet të ketë fjalëkalim**; në Linux ruhet në një skedar të përdoruesit, prandaj ndizni edhe enkriptimin e diskut. Një kopje e çelësit ruhet te serveri: nëse humb, pronari e hap përsëri te Cilësimet. Pronari mund ta fikë enkriptimin, me fjalëkalim; kjo shënohet te «Historia».
 - **Shitjet pa internet:** gjenden vetëm në atë pajisje derisa të dërgohen. Te Cilësimet ndizet kopja e tyre në USB ose në një dosje të përbashkët të një arke tjetër. Pas 1 ore del paralajmërim.
 - **Telefon ose kompjuter i humbur:** ndryshoni fjalëkalimin e llogarisë, sesioni i tij mbyllet menjëherë.
@@ -193,7 +213,7 @@ cd backend && mvn test
 cd app && flutter analyze && flutter test
 ```
 
-Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të freskët: `full_test` (pronari, të gjitha modulet), `roles_test` (arkëtari, depoisti, pronari me internet që shkëputet), `errors_test` (gabimet njerëzore, siguria e të dhënave, menaxheri, financieri) dhe `admin_test` (Super Admin-i):
+Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të freskët: `full_test` (pronari, të gjitha modulet), `roles_test` (arkëtari, depoisti, pronari me internet që shkëputet), `errors_test` (gabimet njerëzore, siguria e të dhënave, menaxheri, financieri) `admin_test` (Super Admin-i) dhe `secure_test` (krijimi i serverit, email-i, dy hapat dhe rivendosja për secilin rol; kërkon një server pa Super Admin dhe `--dart-define=SETUP=<kodi i instalimit>`):
 
 ```bash
 cd app && flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080

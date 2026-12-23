@@ -28,16 +28,25 @@ public class LoginGuard {
     }
 
     public void success(String ip, String account) {
-        String from = network(ip);
-        counts.remove(key(from, account));
-        counts.computeIfPresent(from, (k, c) -> c.n() <= 1 ? null : new Count(c.n() - 1, c.until()));
+        counts.remove(key(network(ip), account));
+        known(ip);
     }
+
+    /** Fjalëkalimi ishte i saktë, por mungon kodi: nuk numërohet si tentim i gabuar i gjithë rrjetit të marketit. */
+    void known(String ip) { counts.computeIfPresent(network(ip), (k, c) -> c.n() <= 1 ? null : new Count(c.n() - 1, c.until())); }
 
     public static ApiException locked() { return new ApiException(429, "locked", "Shumë tentime të gabuara. Provoni përsëri pas 10 minutash."); }
 
-    private int add(String key) {
+    /** Kufi i thjeshtë për një kërkesë që nuk ka «sukses», p.sh. dërgimi i email-eve. */
+    void limit(String key, int max, long window) {
+        if (add(key, window) > max) throw new ApiException(429, "locked", "Shumë kërkesa. Provoni përsëri më vonë.");
+    }
+
+    private int add(String key) { return add(key, WINDOW); }
+
+    private int add(String key, long window) {
         long now = System.currentTimeMillis();
-        return counts.merge(key, new Count(1, now + WINDOW), (old, one) -> old.until() < now ? one : new Count(old.n() + 1, old.until())).n();
+        return counts.merge(key, new Count(1, now + window), (old, one) -> old.until() < now ? one : new Count(old.n() + 1, old.until())).n();
     }
 
     private static String key(String from, String account) { return from + "|" + account.toLowerCase(); }

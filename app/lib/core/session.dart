@@ -12,7 +12,7 @@ import 'money.dart';
 import 'offline.dart';
 import 'spare.dart';
 
-enum Stage { opening, server, login, ready }
+enum Stage { opening, server, setup, login, ready }
 
 late final Local local;
 late final Api api;
@@ -24,6 +24,7 @@ late final Spare spare;
 class Session extends ChangeNotifier with WidgetsBindingObserver {
   Session() {
     api.onUnauthorized = _signedOut;
+    api.onTwoStep = () => refresh().ignore();
     offline.tokenOf = (id) => users[id]?.sn('token');
     offline.expired = (id) {
       _forget(id);
@@ -102,6 +103,8 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     api.user = '';
     switched = false;
     _warmed = null;
+    securing = false;
+    fresh = null;
   }
 
   /// Filtri i pikës; bosh = të gjitha pikat.
@@ -150,7 +153,48 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> connect(String address, {String? trust}) async {
     await api.connect(address, trust: trust);
-    _to(Stage.login);
+    _to(api.setup ? Stage.setup : Stage.login);
+  }
+
+  /// Serveri mund të jetë krijuar nga e para pasi kjo pajisje u lidh me të.
+  Future<void> look() async {
+    final d = await api.call('/info');
+    if (stage == Stage.login && d is Map && d['setup'] == true) _to(Stage.setup);
+  }
+
+  /// Po lidhen email-i dhe telefoni: paneli hapet pasi të mbarojnë.
+  bool securing = false;
+
+  /// Fjalëkalimi i sapo zgjedhur, vetëm në memorie, që hapat e parë të mos e kërkojnë përsëri.
+  String? fresh;
+
+  void secure() {
+    securing = true;
+    notifyListeners();
+  }
+
+  void secured() {
+    securing = false;
+    fresh = null;
+    notifyListeners();
+    unawaited(tick());
+  }
+
+  /// Pas fjalëkalimit të parë: pronari vazhdon me email-in dhe telefonin.
+  Future<void> chosen(String password) async {
+    fresh = password;
+    securing = superAdmin || me.s('kind') == 'owner';
+    await refresh();
+    if (!securing && !me.b('twoStepDue')) fresh = null;
+  }
+
+  /// Hyrja me sesionin që dha serveri pas krijimit ose rivendosjes.
+  Future<void> enter(String token, {String? fresh}) async {
+    api.setToken(token);
+    this.fresh = fresh;
+    securing = fresh != null;
+    await refresh();
+    unawaited(tick());
   }
 
   void changeServer() {
@@ -158,10 +202,14 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     _to(Stage.server);
   }
 
-  Future<void> login(String user, String password, {String? code}) async {
-    final r = await api.call('/auth/login', body: {'username': user, 'password': password, 'code': code}) as Map;
+  Future<void> login(String user, String password, {String? code, String? ticket, bool trust = false}) async {
+    final mark = 'trust:${user.toLowerCase()}';
+    final r = await api.call('/auth/login', body: {'username': user, 'password': password, 'code': code, 'ticket': ticket, 'device': local.get(mark), 'trust': trust}) as Map;
+    if (r['device'] case final String d) local.set(mark, d);
     api.setToken(r['token'] as String);
+    fresh = password;
     await refresh();
+    if (!me.b('twoStepDue')) fresh = null;
     unawaited(tick());
   }
 
@@ -224,7 +272,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   /// Merr që më parë gjithçka që i duhet këtij përdoruesi pa internet: katalogun e arkës, produktet dhe faqet e tij.
   /// Kështu arka hapet edhe në pajisjen ku nuk është hapur kurrë.
   Future<void> warm() async {
-    if (_warming || stage != Stage.ready || superAdmin || stores.isEmpty || !api.online.value || me.b('mustChangePassword')) return;
+    if (_warming || stage != Stage.ready || superAdmin || stores.isEmpty || !api.online.value || me.b('mustChangePassword') || me.b('twoStepDue')) return;
     _warming = true;
     final who = uid, business = businessId, sid = storeId, shop = store.s('id');
     final month = '${today().substring(0, 8)}01';

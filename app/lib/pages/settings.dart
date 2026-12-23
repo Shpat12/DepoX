@@ -1,4 +1,3 @@
-import 'package:barcode/barcode.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -15,6 +14,7 @@ import '../main.dart';
 import '../ui.dart';
 import 'fiscal.dart';
 import 'safety.dart';
+import 'secure.dart';
 
 final themeMode = ValueNotifier(ThemeMode.system);
 
@@ -22,7 +22,7 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
   @override
   Widget build(BuildContext context) => PageBody(title: 'Cilësimet', children: [
-        Cols(min: 380, [const _Device(), const _Lock(), const SafetyPanel(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places(), FiscalPanel()], const TwoStepPanel(), const PasswordPanel()]),
+        Cols(min: 380, [const _Device(), const _Lock(), const SafetyPanel(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places(), FiscalPanel()], const TwoStepPanel(), if (session.me.s('kind') == 'owner') const EmailPanel(), const PasswordPanel()]),
       ]);
 }
 
@@ -214,83 +214,11 @@ class _PasswordPanelState extends State<PasswordPanel> {
   Widget build(BuildContext context) => Panel(title: widget.first ? 'Zgjidhni fjalëkalimin tuaj' : 'Fjalëkalimi im', child: FormBox(cancel: false, submit: 'Ndrysho fjalëkalimin', onSave: () async {
         if (next.text != again.text) throw const Fail('Fjalëkalimet e reja nuk përputhen.');
         await api.call('/auth/password', body: {'current': current.text, 'next': next.text});
+        final chosen = next.text;
         for (final c in [current, next, again]) {
           c.clear();
         }
         toast('Fjalëkalimi u ndryshua.');
-        if (widget.first) await session.refresh();
+        if (widget.first) await session.chosen(chosen);
       }, children: [Txt('Fjalëkalimi aktual', current, required: true, secret: true), Txt('Fjalëkalimi i ri', next, required: true, secret: true, min: 8), Txt('Përsërite', again, required: true, secret: true, min: 8)]));
-}
-
-/// Kyçja me dy hapa: pas fjalëkalimit kërkohet edhe një kod nga telefoni.
-class TwoStepPanel extends StatefulWidget {
-  const TwoStepPanel({super.key});
-  @override
-  State<TwoStepPanel> createState() => _TwoStepPanelState();
-}
-
-class _TwoStepPanelState extends State<TwoStepPanel> {
-  final pass = ctl(), code = ctl();
-  J? start;
-  List<String> spare = [];
-  void clean() {
-    pass.clear();
-    code.clear();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final on = session.me.b('twoStep'), s = start;
-    return Panel(title: 'Kyçja me dy hapa', child: Gap([
-      if (spare.isNotEmpty) ...[
-        const Text('U ndez. Shkruajini këto kode në letër: secili vlen një herë, nëse humbni telefonin. Nuk shfaqen më.'),
-        SelectableText(spare.join('\n'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.5)),
-        Btn('I ruajta kodet', () => setState(() => spare = []), kind: K.primary),
-      ] else if (on) ...[
-        const Text('E ndezur: në çdo kyçje me fjalëkalim kërkohet edhe kodi nga telefoni.'),
-        FormBox(cancel: false, submit: 'Fike', onSave: () async {
-          await api.call('/auth/two-step/off', body: {'password': pass.text, 'code': code.text.trim()});
-          await session.refresh();
-          clean();
-          setState(() {});
-          toast('Kyçja me dy hapa u fik.');
-        }, children: [Half(Txt('Fjalëkalimi im', pass, required: true, secret: true)), Half(Txt('Kodi', code, required: true, plain: true))]),
-      ] else if (s == null) ...[
-        const Text('Edhe nëse dikush e mëson fjalëkalimin tuaj, nuk hyn dot pa telefonin tuaj. Ju duhet një aplikacion kodesh, p.sh. Google Authenticator ose Microsoft Authenticator.'),
-        FormBox(cancel: false, submit: 'Vazhdo', onSave: () async {
-          final r = J.of(await api.call('/auth/two-step/start', body: {'password': pass.text}));
-          clean();
-          setState(() => start = r);
-        }, children: [Txt('Fjalëkalimi im', pass, required: true, secret: true)]),
-      ] else ...[
-        const Text('1. Hapni aplikacionin e kodeve në telefon dhe skanoni këtë kod.'),
-        Center(child: Container(color: Colors.white, padding: const EdgeInsets.all(12), child: SizedBox.square(dimension: 190, child: CustomPaint(painter: QrPainter(s.s('uri')))))),
-        SelectableText('Ose shkruajeni me dorë: ${s.s('secret')}'),
-        FormBox(cancel: false, submit: 'Ndize', extra: Btn('Anulo', () => setState(() => start = null)), onSave: () async {
-          final r = J.of(await api.call('/auth/two-step/confirm', body: {'code': code.text.trim()}));
-          await session.refresh();
-          clean();
-          setState(() {
-            start = null;
-            spare = r.ss('codes');
-          });
-        }, children: [Txt('2. Kodi 6-shifror që shfaqet', code, required: true, auto: true, plain: true, keyboard: TextInputType.number)]),
-      ],
-    ]));
-  }
-}
-
-class QrPainter extends CustomPainter {
-  const QrPainter(this.text);
-  final String text;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final ink = Paint()..color = Colors.black;
-    for (final b in Barcode.qrCode().make(text, width: size.width, height: size.height)) {
-      if (b is BarcodeBar && b.black) canvas.drawRect(Rect.fromLTWH(b.left, b.top, b.width + .3, b.height + .3), ink);
-    }
-  }
-
-  @override
-  bool shouldRepaint(QrPainter old) => old.text != text;
 }

@@ -29,7 +29,7 @@ public class StaffController {
 
     public record User(@NotBlank @Size(max = 120) String fullName, @NotNull @Pattern(regexp = "[A-Za-z0-9._@-]{3,60}", message = "3–60 shkronja, numra ose . _ @ -") String username,
                        String phone, @Size(min = 8, max = 72, message = "duhet të ketë së paku 8 shenja") String password, boolean active, boolean allStores,
-                       @NotNull List<UUID> storeIds, @NotNull List<UUID> roleIds, @NotNull List<String> granted, @NotNull List<String> denied) {}
+                       @NotNull List<UUID> storeIds, @NotNull List<UUID> roleIds, @NotNull List<String> granted, @NotNull List<String> denied, Boolean twoStepRequired) {}
     public record Role(@NotBlank @Size(max = 60) String name, @NotNull List<String> permissions) {}
 
     @Access(Perm.STAFF)
@@ -46,7 +46,7 @@ public class StaffController {
     @GetMapping
     public List<Db.Row> list() {
         return db.list("""
-                select u.id, u.kind, u.full_name, u.username, u.phone, u.active, u.all_stores, u.granted, u.denied, u.last_login_at,
+                select u.id, u.kind, u.full_name, u.username, u.phone, u.active, u.all_stores, u.granted, u.denied, u.last_login_at, u.two_step_required, u.totp_secret is not null as two_step,
                   coalesce((select array_agg(role_id) from user_roles r where r.user_id = u.id), '{}') as role_ids,
                   coalesce((select array_agg(store_id) from user_stores s where s.user_id = u.id), '{}') as store_ids
                 from users u order by u.kind, u.active desc, u.full_name""");
@@ -83,9 +83,9 @@ public class StaffController {
         if (in.password() == null) throw ApiException.bad("Vendosni një fjalëkalim fillestar.");
         checkInput(in);
         UUID id = db.one("""
-                insert into users (kind, username, full_name, phone, password_hash, must_change_password, active, all_stores, granted, denied)
-                values ('staff', :u, :n, :p, :h, true, :a, :all, :g, :d) returning id""", "u", in.username(), "n", in.fullName().trim(), "p", in.phone(),
-                "h", passwords.hash(in.password(), in.username()), "a", in.active(), "all", in.allStores(), "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new)).id("id");
+                insert into users (kind, username, full_name, phone, password_hash, must_change_password, active, all_stores, granted, denied, two_step_required)
+                values ('staff', :u, :n, :p, :h, true, :a, :all, :g, :d, :two) returning id""", "u", in.username(), "n", in.fullName().trim(), "p", in.phone(),
+                "h", passwords.hash(in.password(), in.username()), "a", in.active(), "all", in.allStores(), "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new), "two", Boolean.TRUE.equals(in.twoStepRequired())).id("id");
         links(id, in);
         audit.log("staff.create", null, id, "Regjistroi punëtorin " + in.fullName());
         return Map.of("id", id);
@@ -107,9 +107,9 @@ public class StaffController {
         List<UUID> oldRoles = db.list("select role_id from user_roles where user_id = :u", "u", id).stream().map(r -> r.id("roleId")).toList();
         checkGrant(effective(oldRoles, old.strings("granted"), old.strings("denied")));
         checkInput(in);
-        db.exec("update users set full_name = :n, username = :u, phone = :p, active = :a, all_stores = :all, granted = :g, denied = :d where id = :id",
+        db.exec("update users set full_name = :n, username = :u, phone = :p, active = :a, all_stores = :all, granted = :g, denied = :d, two_step_required = coalesce(:two::boolean, two_step_required) where id = :id",
                 "n", in.fullName().trim(), "u", in.username(), "p", in.phone(), "a", in.active(), "all", in.allStores(),
-                "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new), "id", id);
+                "g", in.granted().toArray(String[]::new), "d", in.denied().toArray(String[]::new), "two", in.twoStepRequired(), "id", id);
         links(id, in);
         if (in.password() != null) {
             db.exec("update users set password_hash = :h, must_change_password = true, failed_logins = 0, locked_until = null, totp_secret = null, totp_pending = null, totp_codes = '{}' where id = :id", "h", passwords.hash(in.password(), in.username()), "id", id);

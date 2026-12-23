@@ -63,6 +63,7 @@ class ApiTest {
                 var b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path)).header("Content-Type", "application/json")
                         .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
                 if (token != null) b.header("Authorization", "Bearer " + token);
+                if (from != null) b.header("X-Forwarded-For", from);
                 if (key != null) b.header("Idempotency-Key", key);
                 if (at != null) b.header("Happened-At", at);
                 var r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
@@ -115,7 +116,24 @@ class ApiTest {
         }
     }
 
-    private Client admin() { return new Client().login("admin", "admin-test-1"); }
+    /** Çdo test me shumë kyçje vjen nga një rrjet i vetin, që kufiri i njërit të mos e ndalë tjetrin. */
+    private static String from;
+    private static String adminToken, adminSecret;
+    /** Super Admin-i punon vetëm me dy hapat e ndezur; kodi i telefonit vlen një herë, prandaj testet ndajnë një kyçje. */
+    private synchronized Client admin() {
+        Client c = new Client();
+        if (adminToken == null) {
+            c.login("admin", "admin-test-1");
+            assertEquals("two_step_required", c.get("/admin/businesses").fails(403).body().get("code").asString());
+            adminSecret = c.post("/auth/two-step/start", Map.of("password", "admin-test-1")).ok().get("secret").asString();
+            c.post("/auth/two-step/confirm", Map.of("code", code(adminSecret, 0))).ok();
+            adminToken = c.token;
+        }
+        c.token = adminToken;
+        return c;
+    }
+    /** Kodi i telefonit; plus = sa hapa 30-sekondësh përpara. */
+    static String code(String secret, int plus) { return com.marketetos.auth.Totp.code(secret, System.currentTimeMillis() / 30_000 + plus); }
 
     static void eq(String expected, BigDecimal actual) { assertEquals(0, new BigDecimal(expected).compareTo(actual), () -> "pritej " + expected + ", erdhi " + actual); }
 
@@ -631,7 +649,7 @@ class ApiTest {
         long step = System.currentTimeMillis() / 30_000;
         m.owner.post("/auth/two-step/confirm", Map.of("code", "000000".equals(com.marketetos.auth.Totp.code(secret, step)) ? "111111" : "000000")).fails(400);
         var spare = m.owner.post("/auth/two-step/confirm", Map.of("code", com.marketetos.auth.Totp.code(secret, step))).ok().get("codes");
-        assertEquals(8, spare.size());
+        assertEquals(10, spare.size());
         assertTrue(m.owner.get("/auth/me").ok().toString().contains("\"twoStep\":true"));
 
         var login = new HashMap<String, Object>(Map.of("username", "own" + m.tag, "password", "fjalekalim1-ri"));
@@ -648,6 +666,257 @@ class ApiTest {
         assertNotEquals("code_required", c.post("/auth/login", Map.of("username", "own" + m.tag, "password", "gabim-gabim")).fails(401).body().get("code").asString());
         m.owner.post("/auth/two-step/off", Map.of("password", "fjalekalim1-ri", "code", spare.get(1).asString())).ok();
         c.post("/auth/login", Map.of("username", "own" + m.tag, "password", "fjalekalim1-ri")).ok();
+    }
+
+    /** Shërbim email-i për prova: pranon gjithçka dhe mban mend letrat. */
+    static class Post implements AutoCloseable {
+        final java.net.ServerSocket s;
+        final java.util.concurrent.LinkedBlockingQueue<String> box = new java.util.concurrent.LinkedBlockingQueue<>();
+        Post() throws Exception {
+            s = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress());
+            Thread.startVirtualThread(() -> { try { while (true) { var c = s.accept(); Thread.startVirtualThread(() -> talk(c)); } } catch (Exception e) { /* u mbyll */ } });
+        }
+        private void talk(java.net.Socket c) {
+            try (c; var in = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), java.nio.charset.StandardCharsets.UTF_8)); var out = c.getOutputStream()) {
+                java.util.function.Consumer<String> say = x -> { try { out.write((x + "\r\n").getBytes()); out.flush(); } catch (Exception e) { throw new RuntimeException(e); } };
+                say.accept("220 prova");
+                String l;
+                while ((l = in.readLine()) != null) {
+                    String u = l.toUpperCase();
+                    if (u.startsWith("EHLO")) { say.accept("250-prova"); say.accept("250 AUTH PLAIN"); }
+                    else if (u.startsWith("AUTH")) say.accept(new String(Base64.getDecoder().decode(l.split(" ")[2])).endsWith("\0sekret") ? "235 ok" : "535 jo");
+                    else if (u.startsWith("DATA")) {
+                        say.accept("354 fol");
+                        var b = new StringBuilder();
+                        while (!(l = in.readLine()).equals(".")) b.append(l).append('\n');
+                        box.add(b.toString());
+                        say.accept("250 ok");
+                    } else if (u.startsWith("QUIT")) { say.accept("221 mirupafshim"); return; }
+                    else say.accept("250 ok");
+                }
+            } catch (Exception e) { /* lidhja ra */ }
+        }
+        /** Letra e radhës për këtë adresë, e çkoduar. */
+        String letter(String to) throws Exception {
+            for (String raw; (raw = box.poll(8, java.util.concurrent.TimeUnit.SECONDS)) != null; ) {
+                var m = new jakarta.mail.internet.MimeMessage(null, new java.io.ByteArrayInputStream(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                if (m.getAllRecipients()[0].toString().equals(to)) return m.getSubject() + "\n" + m.getContent();
+            }
+            throw new AssertionError("Asnjë letër për " + to);
+        }
+        String code(String to) throws Exception {
+            for (int i = 0; i < 9; i++) { var m = java.util.regex.Pattern.compile("është: (\\d{6})").matcher(letter(to)); if (m.find()) return m.group(1); }
+            throw new AssertionError();
+        }
+        @Override public void close() throws Exception { from = null; s.close(); }
+    }
+
+    private Post post() throws Exception {
+        from = "203.0." + (1 + (int) (Math.random() * 250)) + "." + (1 + (int) (Math.random() * 250));
+        Post p = new Post();
+        admin().put("/admin/mail", mailBody(p, "sekret")).ok();
+        return p;
+    }
+    private static Map<String, Object> mailBody(Post p, String secret) {
+        return Map.of("host", "127.0.0.1", "port", p.s.getLocalPort(), "security", "none", "username", "dergues", "secret", secret, "sender", "noreply@prova.test", "password", "admin-test-1");
+    }
+    private static String wrong(String code) { return code.equals("123456") ? "654321" : "123456"; }
+
+    /** Lidh email-in dhe telefonin e pronarit; kthen çelësin e telefonit dhe kodet rezervë. */
+    record Phone(String secret, List<String> spare) {}
+    private Phone secure(Market m, Post p, String mail) throws Exception {
+        String t = m.owner.post("/auth/email", Map.of("password", "fjalekalim1-ri", "email", mail)).ok().get("ticket").asString();
+        assertTrue(m.owner.get("/auth/me").ok().get("email").isNull(), "pa kod email-i nuk ruhet");
+        String c = p.code(mail);
+        m.owner.post("/auth/email/confirm", Map.of("ticket", t, "code", wrong(c))).fails(400);
+        m.owner.post("/auth/email/confirm", Map.of("ticket", t, "code", c)).ok();
+        assertEquals(mail, m.owner.get("/auth/me").ok().get("email").asString());
+        String secret = m.owner.post("/auth/two-step/start", Map.of("password", "fjalekalim1-ri")).ok().get("secret").asString();
+        var spare = new ArrayList<String>();
+        m.owner.post("/auth/two-step/confirm", Map.of("code", code(secret, -1))).ok().get("codes").forEach(x -> spare.add(x.asString()));
+        return new Phone(secret, spare);
+    }
+
+    @Test
+    void theMailServiceIsCheckedBeforeItIsSaved() throws Exception {
+        try (Post p = post()) {
+            assertTrue(admin().put("/admin/mail", mailBody(p, "gabim")).fails(400).body().toString().contains("nuk e pranoi"));
+            var b = new HashMap<>(mailBody(p, "sekret"));
+            b.put("password", "gabim-gabim");
+            admin().put("/admin/mail", b).fails(400);
+            b = new HashMap<>(mailBody(p, ""));
+            admin().put("/admin/mail", b).ok(); // fjalëkalimi i ruajtur mbetet
+            try (Post other = new Post()) {
+                b.put("port", other.s.getLocalPort());
+                admin().put("/admin/mail", b).fails(400); // por nuk i jepet një serveri tjetër
+            }
+            b = new HashMap<>(mailBody(p, "sekret"));
+            b.put("host", "8.8.8.8");
+            admin().put("/admin/mail", b).fails(400); // pa enkriptim vetëm brenda rrjetit
+            assertFalse(admin().get("/admin/mail").ok().toString().contains("sekret"));
+            Market m = new Market();
+            m.owner.get("/admin/mail").fails(403);
+            m.owner.put("/admin/mail", mailBody(p, "sekret")).fails(403);
+            m.owner.post("/auth/email", Map.of("password", "fjalekalim1-ri", "email", "a@b.test\r\nBcc: x@y.test")).fails(400);
+            m.staff("mail", List.of("pos.sell")).post("/auth/email", Map.of("password", "fjalekalim1-ri", "email", "a@b.test")).fails(403);
+        }
+    }
+
+    @Test
+    void theOwnerResetsThePasswordOnlyWithTwoDifferentWays() throws Exception {
+        try (Post p = post()) {
+            Market m = new Market();
+            String user = "own" + m.tag, mail = m.tag + "@prova.test";
+            Phone phone = secure(m, p, mail);
+            Client x = new Client();
+
+            // Vetëm email-i nuk mjafton, dhe nuk vlen as dy herë.
+            String t = x.post("/auth/reset/start", Map.of("username", user)).ok().get("ticket").asString();
+            x.post("/auth/reset/email", Map.of("ticket", t)).ok();
+            String c = p.code(mail);
+            x.post("/auth/reset/prove", Map.of("ticket", t, "way", "email", "code", wrong(c))).fails(400);
+            x.post("/auth/reset/finish", Map.of("ticket", t, "password", "dielli mbi mal")).fails(403);
+            assertFalse(x.post("/auth/reset/prove", Map.of("ticket", t, "way", "email", "code", c)).ok().get("done").asBoolean());
+            x.post("/auth/reset/finish", Map.of("ticket", t, "password", "dielli mbi mal")).fails(403);
+            x.post("/auth/reset/email", Map.of("ticket", t)).ok();
+            x.post("/auth/reset/prove", Map.of("ticket", t, "way", "email", "code", p.code(mail))).fails(400);
+            assertTrue(x.post("/auth/reset/prove", Map.of("ticket", t, "way", "app", "code", code(phone.secret, 0))).ok().get("done").asBoolean());
+            x.post("/auth/reset/finish", Map.of("ticket", t, "password", "12345678")).fails(400); // i dobët; kërkesa mbetet
+            x.token = x.post("/auth/reset/finish", Map.of("ticket", t, "password", "dielli mbi mal")).ok().get("token").asString();
+            assertTrue(x.get("/auth/me").ok().get("twoStep").asBoolean(), "rivendosja nuk e fik hapin e dytë");
+            m.owner.get("/auth/me").fails(401); // pajisjet e tjera dolën
+            new Client().post("/auth/login", Map.of("username", user, "password", "fjalekalim1-ri")).fails(401);
+            new Client().post("/auth/reset/finish", Map.of("ticket", t, "password", "tjetër fjalë")).fails(400);
+            assertTrue(p.letter(mail).contains("ndryshua"));
+            assertTrue(x.get("/audit").ok().toString().contains("Rivendosi fjalëkalimin"));
+
+            // Kod rezervë + aplikacion nuk varen nga email-i; i njëjti kod rezervë nuk vlen dy herë.
+            Client y = new Client();
+            t = y.post("/auth/reset/start", Map.of("username", user)).ok().get("ticket").asString();
+            y.post("/auth/reset/prove", Map.of("ticket", t, "way", "spare", "code", phone.spare.get(0).toLowerCase())).ok();
+            y.post("/auth/reset/prove", Map.of("ticket", t, "way", "spare", "code", phone.spare.get(1))).fails(400);
+            y.post("/auth/reset/prove", Map.of("ticket", t, "way", "app", "code", code(phone.secret, 1))).ok();
+            y.post("/auth/reset/finish", Map.of("ticket", t, "password", "hëna mbi det")).ok();
+            t = y.post("/auth/reset/start", Map.of("username", user)).ok().get("ticket").asString();
+            y.post("/auth/reset/prove", Map.of("ticket", t, "way", "spare", "code", phone.spare.get(0))).fails(400);
+
+            // Pas gjashtë tentimeve bileta mbyllet, edhe për kodin e saktë.
+            for (int i = 0; i < 5; i++) y.post("/auth/reset/prove", Map.of("ticket", t, "way", "spare", "code", "ABCDE-FGHJK")).fails(400);
+            assertEquals("reset_over", y.post("/auth/reset/prove", Map.of("ticket", t, "way", "spare", "code", phone.spare.get(2))).fails(400).body().get("code").asString());
+        }
+    }
+
+    @Test
+    void resetSaysNothingAboutWhichAccountsExist() throws Exception {
+        try (Post p = post()) {
+            Market m = new Market();
+            m.staff("arka", List.of("pos.sell"));
+            for (String user : List.of("nuk-ekziston-" + m.tag, "arka" + m.tag, "own" + m.tag)) {
+                Client x = new Client();
+                var a = x.post("/auth/reset/start", Map.of("username", user)).ok();
+                String t = a.get("ticket").asString();
+                assertEquals(43, t.length());
+                x.post("/auth/reset/email", Map.of("ticket", t)).ok();
+                for (String way : List.of("email", "app", "spare")) assertEquals("bad_code", x.post("/auth/reset/prove", Map.of("ticket", t, "way", way, "code", "123456")).fails(400).body().get("code").asString());
+                x.post("/auth/reset/finish", Map.of("ticket", t, "password", "dielli mbi mal")).fails(403);
+            }
+            assertNull(p.box.poll(1, java.util.concurrent.TimeUnit.SECONDS));
+            // Një biletë tjetër nuk e përdor dot kodin e dikujt tjetër.
+            Client x = new Client();
+            for (int i = 0; i < 6; i++) x.post("/auth/reset/start", Map.of("username", "shume" + m.tag)).ok();
+            x.post("/auth/reset/start", Map.of("username", "shume" + m.tag)).fails(429);
+        }
+    }
+
+    @Test
+    void theSecondStepTakesEmailSpareOrATrustedDevice() throws Exception {
+        try (Post p = post()) {
+            Market m = new Market();
+            String user = "own" + m.tag, mail = m.tag + "@prova.test";
+            Phone phone = secure(m, p, mail);
+            var in = new HashMap<String, Object>(Map.of("username", user, "password", "fjalekalim1-ri"));
+            Client x = new Client();
+            x.post("/auth/login/email", Map.of("username", user, "password", "gabim-gabim")).fails(401);
+            in.put("ticket", x.post("/auth/login/email", in).ok().get("ticket").asString());
+            String c = p.code(mail);
+            in.put("code", wrong(c));
+            x.post("/auth/login", in).fails(401);
+            in.put("code", c);
+            in.put("trust", true);
+            String device = x.post("/auth/login", in).ok().get("device").asString();
+            x.post("/auth/login", in).fails(401); // kodi vlen një herë
+            var known = new HashMap<String, Object>(Map.of("username", user, "password", "fjalekalim1-ri", "device", device));
+            m.owner.token = x.post("/auth/login", known).ok().get("token").asString();
+            Market other = new Market();
+            Phone o2 = secure(other, p, other.tag + "@prova.test");
+            x.post("/auth/login", Map.of("username", "own" + other.tag, "password", "fjalekalim1-ri", "device", device)).fails(401); // shenja është e një llogarie
+
+            // Veprimet e ndjeshme duan edhe kod; telefoni i ri e zëvendëson të vjetrin dhe besimin.
+            var pass = Map.of("password", "fjalekalim1-ri");
+            assertEquals("code_required", m.owner.post("/auth/two-step/start", pass).fails(400).body().get("code").asString());
+            m.owner.post("/auth/two-step/codes", pass).fails(400);
+            m.owner.post("/auth/email", Map.of("password", "fjalekalim1-ri", "email", "tjeter@prova.test")).fails(400);
+            var spare = m.owner.post("/auth/two-step/codes", Map.of("password", "fjalekalim1-ri", "code", phone.spare.get(0))).ok().get("codes");
+            m.owner.post("/auth/two-step/codes", Map.of("password", "fjalekalim1-ri", "code", phone.spare.get(1))).fails(400);
+            String t = m.owner.post("/auth/code", null).ok().get("ticket").asString();
+            String fresh = m.owner.post("/auth/two-step/start", Map.of("password", "fjalekalim1-ri", "ticket", t, "code", p.code(mail))).ok().get("secret").asString();
+            x.post("/auth/login", known).ok(); // i vjetri vlen derisa i riu konfirmohet
+            m.owner.post("/auth/two-step/confirm", Map.of("code", code(fresh, 0))).ok();
+            x.post("/auth/login", known).fails(401);
+            known.put("code", spare.get(0).asString());
+            x.post("/auth/login", known).fails(401);
+        }
+    }
+
+    @Test
+    void theAdminResetKeepsTheSecondStepUnlessAsked() throws Exception {
+        try (Post p = post()) {
+            Market m = new Market();
+            String user = "own" + m.tag, mail = m.tag + "@prova.test";
+            Phone phone = secure(m, p, mail);
+            String url = "/admin/businesses/" + m.businessId + "/reset-owner";
+            admin().post(url, Map.of("password", "perkohsisht-7")).ok();
+            for (String l = p.letter(mail); !l.contains("Administratori rivendosi"); ) l = p.letter(mail);
+            assertEquals("code_required", new Client().post("/auth/login", Map.of("username", user, "password", "perkohsisht-7")).fails(401).body().get("code").asString());
+            admin().post(url, Map.of("password", "perkohsisht-8", "dropTwoStep", true)).ok();
+            Client c = new Client().login(user, "perkohsisht-8");
+            assertTrue(c.get("/auth/me").ok().get("mustChangePassword").asBoolean());
+            c.get("/products").fails(403);
+            // I përkohshmi skadon pas tri ditësh; i zgjedhuri nga pronari jo.
+            db.exec("update users set temp_until = now() - interval '1 minute' where username = :u", "u", user);
+            assertTrue(new Client().post("/auth/login", Map.of("username", user, "password", "perkohsisht-8")).fails(403).body().toString().contains("skaduar"));
+            c.post("/auth/password", Map.of("current", "perkohsisht-8", "next", "dielli mbi mal")).ok();
+            new Client().login(user, "dielli mbi mal").get("/products").ok();
+            assertTrue(c.get("/audit").ok().toString().contains("Super Admin"));
+        }
+    }
+
+    @Test
+    void theOwnerCanRequireTheSecondStep() {
+        Market m = new Market();
+        Client man = m.staff("menaxher", List.of("products.manage"));
+        var body = new HashMap<String, Object>(Map.of("fullName", "Menaxher", "username", "menaxher" + m.tag, "active", true, "allStores", true, "storeIds", List.of(), "roleIds", List.of(), "granted", List.of("products.manage"), "denied", List.of(), "twoStepRequired", true));
+        String id = m.staffId("menaxher");
+        m.owner.put("/staff/" + id, body).ok();
+        assertEquals("two_step_required", man.get("/products").fails(403).body().get("code").asString());
+        assertTrue(man.get("/auth/me").ok().get("twoStepDue").asBoolean());
+        String secret = man.post("/auth/two-step/start", Map.of("password", "fjalekalim1-ri")).ok().get("secret").asString();
+        man.post("/auth/two-step/confirm", Map.of("code", code(secret, 0))).ok();
+        man.get("/products").ok();
+        man.post("/auth/two-step/off", Map.of("password", "fjalekalim1-ri", "code", code(secret, 1))).fails(403);
+        body.remove("twoStepRequired"); // aplikacioni i vjetër nuk e dërgon: mbetet siç ishte
+        m.owner.put("/staff/" + id, body).ok();
+        man.post("/auth/two-step/off", Map.of("password", "fjalekalim1-ri", "code", code(secret, 1))).fails(403);
+        body.put("twoStepRequired", false);
+        m.owner.put("/staff/" + id, body).ok();
+        man.post("/auth/two-step/off", Map.of("password", "fjalekalim1-ri", "code", code(secret, 1))).ok();
+    }
+
+    @Test
+    void aFinishedServerCannotBeSetUpAgain() {
+        assertFalse(new Client().get("/info").ok().get("setup").asBoolean());
+        new Client().post("/auth/setup", Map.of("code", "aaaa-bbbb-cccc", "username", "tjeter", "password", "dielli mbi mal")).fails(409);
+        admin().post("/auth/two-step/off", Map.of("password", "admin-test-1", "code", "123456")).fails(403);
     }
 
     @Test

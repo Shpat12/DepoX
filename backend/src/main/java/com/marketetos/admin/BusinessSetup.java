@@ -29,8 +29,8 @@ public class BusinessSetup {
         UUID b = db.one("insert into businesses (name, phone, address, plan, paid_until) values (:n, :p, :a, :l, :u) returning id",
                 "n", name, "p", phone, "a", address, "l", plan, "u", paidUntil).id("id");
         db.exec("""
-                insert into users (business_id, kind, username, full_name, phone, password_hash, must_change_password, all_stores)
-                values (:b, 'owner', :u, :n, :p, :h, :m, true)""", "b", b, "u", username, "n", ownerName, "p", phone, "h", passwordHash, "m", mustChange);
+                insert into users (business_id, kind, username, full_name, phone, password_hash, must_change_password, all_stores, temp_until)
+                values (:b, 'owner', :u, :n, :p, :h, :m, true, case when :m then now() + interval '3 days' end)""", "b", b, "u", username, "n", ownerName, "p", phone, "h", passwordHash, "m", mustChange);
         UUID s = db.one("insert into stores (business_id, name, address, phone) values (:b, :n, :a, :p) returning id",
                 "b", b, "n", name, "a", address, "p", phone).id("id");
         db.exec("insert into registers (business_id, store_id, name) values (:b, :s, 'Arka 1')", "b", b, "s", s);

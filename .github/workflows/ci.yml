@@ -71,6 +71,7 @@ jobs:
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/admin_test.dart -d linux --dart-define=SERVER=localhost:8080
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/roles_test.dart -d linux --dart-define=SERVER=localhost:8081
       - run: xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/errors_test.dart -d linux --dart-define=SERVER=localhost:8082
+      - run: NEW=1 bash packaging/server.sh ../server/marketetos.jar 8083 && xvfb-run -s "-screen 0 1360x850x24" flutter test integration_test/secure_test.dart -d linux --dart-define=SERVER=localhost:8083 --dart-define=SETUP=$(grep -o 'kod instalimi: .*' server-8083.log | cut -d' ' -f3)
       - if: failure()
         run: tail -n 50 server-*.log
 

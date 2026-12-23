@@ -159,7 +159,7 @@ class Offline extends ChangeNotifier {
           expired(it.userId);
           continue;
         }
-        if (const {401, 402, 429}.contains(e.status) || e.status >= 500 || e.code == 'must_change_password') break;
+        if (const {401, 402, 429}.contains(e.status) || e.status >= 500 || e.code == 'must_change_password' || e.code == 'two_step_required') break;
         local.db.execute('update queue set error = ? where seq = ?', [e.message, it.seq]);
       }
     }

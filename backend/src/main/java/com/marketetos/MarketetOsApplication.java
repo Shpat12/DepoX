@@ -11,6 +11,10 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 public class MarketetOsApplication {
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].equals("rikthe-admin")) {
+            com.marketetos.admin.AdminRescue.run();
+            return;
+        }
         SpringApplication.run(MarketetOsApplication.class, args);
     }
 }

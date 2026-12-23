@@ -2,7 +2,7 @@
 """Sa markete i mban serveri: 30 markete me 3 arka shesin njëkohësisht, gjithnjë e më shpejt, ndërsa pronarët hapin raportet.
 
     python3 simulimi/ngarkesa.py http://localhost:8110"""
-import http.client, json, random, sys, threading, time, urllib.parse, uuid
+import http.client, json, os, random, sys, threading, time, urllib.parse, uuid
 from concurrent.futures import ThreadPoolExecutor
 
 U, MARKETS, TILLS = urllib.parse.urlparse(sys.argv[1]), 30, 3
@@ -23,7 +23,10 @@ def call(method, path, body=None, token=None):
     return r.status, json.loads(raw) if raw[:1] in b'{[' else raw, time.time() - t
 
 
-admin = call('POST', '/auth/login', dict(username='admin', password='prove-1234'))[1]['token']
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'security'))
+import telefoni
+
+admin, _ = telefoni.admin(lambda p, b, t: call('POST', p, b, t)[1])
 
 
 def market(i):

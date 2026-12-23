@@ -24,6 +24,15 @@ public class Passwords {
         return encoder.encode(password);
     }
 
+    /** I përkohshëm, p.sh. «k7mp-x3dn-w9ta»: lehtë për ta shkruar, pa shenja që ngatërrohen (0/o, 1/l). */
+    public static String random() {
+        String abc = "abcdefghjkmnpqrstuvwxyz23456789";
+        var rnd = new java.security.SecureRandom();
+        var s = new StringBuilder();
+        for (int i = 0; i < 12; i++) s.append(i > 0 && i % 4 == 0 ? "-" : "").append(abc.charAt(rnd.nextInt(abc.length())));
+        return s.toString();
+    }
+
     public static boolean weak(String password, String username) {
         String p = password.toLowerCase();
         return p.length() < 8 || COMMON.contains(p) || p.chars().distinct().count() < 4 || username != null && p.replaceAll("[^\\p{L}]", "").equals(username.toLowerCase().replaceAll("[^\\p{L}]", "")) && !p.replaceAll("[^\\p{L}]", "").isEmpty();

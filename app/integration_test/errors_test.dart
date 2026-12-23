@@ -396,8 +396,7 @@ void main() {
 
     /* ── Super Admin-i: kopjet dhe rikthimi ── */
     await d.tap(find.byTooltip('Dil'));
-    await d.login('admin', 'prove-1234');
-    await d.wait(text('Marketet'));
+    await d.admin('prove-1234');
     await d.see(text('Kopjet rezervë të serverit'));
     pickDoc = (_) async => (name: 'k.kopje', bytes: market);
     await d.press('Rikthe nga kopja');

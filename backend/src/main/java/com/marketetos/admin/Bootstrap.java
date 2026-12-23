@@ -30,16 +30,18 @@ public class Bootstrap implements ApplicationRunner {
     private final AppProps props;
     private final PasswordEncoder encoder;
     private final BusinessSetup setup;
+    private final com.marketetos.auth.Setup first;
     private final StockService stock;
     private final ShiftService shifts;
     private final SaleService sales;
     private final TransactionTemplate tx;
 
-    public Bootstrap(Db db, AppProps props, PasswordEncoder encoder, BusinessSetup setup, StockService stock, ShiftService shifts, SaleService sales, PlatformTransactionManager tm) {
+    public Bootstrap(Db db, AppProps props, PasswordEncoder encoder, BusinessSetup setup, com.marketetos.auth.Setup first, StockService stock, ShiftService shifts, SaleService sales, PlatformTransactionManager tm) {
         this.db = db;
         this.props = props;
         this.encoder = encoder;
         this.setup = setup;
+        this.first = first;
         this.stock = stock;
         this.shifts = shifts;
         this.sales = sales;
@@ -49,19 +51,17 @@ public class Bootstrap implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         if (db.find("select id from users where kind = 'super_admin'").isEmpty()) {
-            boolean given = props.adminPassword() != null && !props.adminPassword().isBlank();
-            String password = given ? props.adminPassword() : UUID.randomUUID().toString().replace("-", "").substring(0, 14);
-            // Fjalëkalimi i dhënë te .env që gjendet lehtë vlen vetëm për kyçjen e parë.
-            boolean change = !given || com.marketetos.auth.Passwords.weak(password, props.adminUsername());
-            db.exec("insert into users (kind, username, full_name, password_hash, must_change_password) values ('super_admin', :u, 'Super Admin', :h, :m)",
-                    "u", props.adminUsername(), "h", encoder.encode(password), "m", change);
-            if (given) log.info("U krijua Super Admin «{}»", props.adminUsername());
-            else log.warn("U krijua Super Admin «{}» me fjalëkalimin e përkohshëm: {} (ndryshojeni në kyçjen e parë)", props.adminUsername(), password);
+            if (props.adminPassword() != null && !props.adminPassword().isBlank()) {
+                // Fjalëkalimi i dhënë te .env që gjendet lehtë vlen vetëm për kyçjen e parë.
+                db.exec("insert into users (kind, username, full_name, password_hash, must_change_password) values ('super_admin', :u, 'Super Admin', :h, :m)",
+                        "u", props.adminUsername(), "h", encoder.encode(props.adminPassword()), "m", com.marketetos.auth.Passwords.weak(props.adminPassword(), props.adminUsername()));
+                log.info("U krijua Super Admin «{}»", props.adminUsername());
+            } else log.warn("Serveri është i ri. Hapni aplikacionin, shkruani adresën e serverit dhe këtë kod instalimi: {}", first.start());
         }
         if (!props.demo()) return;
         log.warn("APP_DEMO=true: market demo për prova. Mos e përdorni në serverin e vërtetë.");
         boolean given = props.demoPassword() != null && !props.demoPassword().isBlank();
-        String password = given ? props.demoPassword() : random();
+        String password = given ? props.demoPassword() : com.marketetos.auth.Passwords.random();
         if (db.find("select id from users where lower(username) = 'pronari'").isEmpty()) {
             demo(password);
             log.warn("U krijua marketi demo: pronari / arketari / depoisti, fjalëkalimi «{}»", password);
@@ -80,15 +80,6 @@ public class Bootstrap implements ApplicationRunner {
         if (changed > 0) log.warn("Llogaritë demo morën fjalëkalim të ri: «{}»", password);
     }
 
-    /** P.sh. «k7mp-x3dn-w9ta»: lehtë për ta shkruar, pa shenja që ngatërrohen (0/o, 1/l). */
-    private static String random() {
-        String abc = "abcdefghjkmnpqrstuvwxyz23456789";
-        var rnd = new java.security.SecureRandom();
-        var s = new StringBuilder();
-        for (int i = 0; i < 12; i++) s.append(i > 0 && i % 4 == 0 ? "-" : "").append(abc.charAt(rnd.nextInt(abc.length())));
-        return s.toString();
-    }
-
     private void demo(String password) {
         String hash = encoder.encode(password);
         UUID business = setup.create("Market Demo", "+383 44 000 000", "Rr. e Dëshmorëve 12", "standard", LocalDate.now().plusYears(1), "Pronari Demo", "pronari", hash, false);
@@ -96,7 +87,7 @@ public class Bootstrap implements ApplicationRunner {
         UUID store = db.one("select id from stores where business_id = :b", "b", business).id("id");
         UUID register = db.one("select id from registers where store_id = :s", "s", store).id("id");
         try {
-            Ctx.set(new CurrentUser(owner, business, "owner", "Pronari Demo", "pronari", Perm.ALL, Set.of(store), "Europe/Belgrade", false, false));
+            Ctx.set(new CurrentUser(owner, business, "owner", "Pronari Demo", "pronari", Perm.ALL, Set.of(store), "Europe/Belgrade", false, false, false));
             tx.executeWithoutResult(t -> seed(store, register, hash));
         } finally {
             Ctx.clear();

@@ -13,8 +13,8 @@ import 'local.dart';
 /// Versioni i API-t që njeh ky aplikacion. Serveri tregon të vetin te /api/info.
 const kApi = 1;
 
-/// Aftësitë që i duhen këtij aplikacioni nga serveri (raporti vjetor, dy hapat, veprimet pa internet, fiskalizimi).
-const kLevel = 3;
+/// Aftësitë që i duhen këtij aplikacioni nga serveri (raporti vjetor, dy hapat, veprimet pa internet, fiskalizimi, email-i).
+const kLevel = 4;
 
 /// Rrjeti mungon ose serveri nuk u përgjigj: veprimi mund të ruhet dhe të dërgohet më vonë.
 class NetworkError implements Exception {
@@ -64,6 +64,9 @@ class Api {
   late http.Client _client;
   void Function() onUnauthorized = () {};
 
+  /// Kyçja me dy hapa u bë e detyrueshme ndërkohë.
+  void Function() onTwoStep = () {};
+
   static http.Client _make(String? ca) {
     final ctx = SecurityContext(withTrustedRoots: true);
     if (ca != null) ctx.setTrustedCertificatesBytes(utf8.encode(ca));
@@ -84,6 +87,9 @@ class Api {
     return [if (!explicit && _loopback(root.host)) root.replace(scheme: 'http'), root];
   }
 
+  /// Serveri i ri pret ende të krijohet Super Admin-i.
+  bool setup = false;
+
   /// Kontrollon adresën dhe e ruan. Hedh [NeedsTrust] kur serveri lokal ka certifikatë të vetën.
   Future<void> connect(String input, {String? trust}) async {
     final list = candidates(input);
@@ -103,6 +109,7 @@ class Api {
         if (r.statusCode != 200 || d is! Map || d['app'] != 'marketetos') throw const Fail('Në këtë adresë nuk ka server MarketetOS.');
         if ((d['api'] as num) > kApi) throw const Fail('Serveri është më i ri. Instaloni versionin e fundit të aplikacionit.');
         if (((d['level'] as num?) ?? 1) < kLevel) throw const Fail('Serveri është më i vjetër se aplikacioni. Përditësoni fillimisht serverin.');
+        setup = d['setup'] == true;
         base = '$u';
         local.set('server', base);
         local.set('ca', trust);
@@ -182,6 +189,7 @@ class Api {
       final code = '${m['code'] ?? 'error'}';
       // Një përgjigje e vonuar e sesionit të vjetër nuk duhet ta nxjerrë përdoruesin e ri.
       if (r.statusCode == 401 && code == 'unauthorized' && sent == token) onUnauthorized();
+      if (code == 'two_step_required' && sent == token) onTwoStep();
       throw ApiError(r.statusCode, code, '${m['message'] ?? 'Ndodhi një gabim.'}');
     }
     return r;

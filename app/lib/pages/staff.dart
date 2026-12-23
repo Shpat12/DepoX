@@ -51,14 +51,14 @@ class _StaffPageState extends State<StaffPage> with Queries {
     final stores = session.stores, all = roles.list;
     final name = ctl(u?.s('fullName')), login = ctl(u?.s('username')), phone = ctl(u?.s('phone')), pass = ctl();
     final roleIds = {...?u?.ss('roleIds')}, storeIds = {...?u?.ss('storeIds')}, granted = {...?u?.ss('granted')}, denied = {...?u?.ss('denied')};
-    var active = u?.b('active') ?? true, everywhere = u?.b('allStores') ?? stores.length == 1;
+    var active = u?.b('active') ?? true, two = u?.b('twoStepRequired') ?? false, everywhere = u?.b('allStores') ?? stores.length == 1;
     void put(Set<String> s, String k, bool on) => on ? s.add(k) : s.remove(k);
     modal<void>(context, u?.s('fullName') ?? 'Punëtor i ri', wide: true, (m) => Live(builder: (_, set) {
           final base = {for (final r in all) if (roleIds.contains(r.s('id'))) ...r.ss('permissions')};
           return FormBox(onSave: () async {
             if (!RegExp(r'^[A-Za-z0-9._@\-]{3,60}$').hasMatch(login.text.trim())) throw const Fail('Përdoruesi: 3–60 shkronja pa ë/ç, numra ose . _ @ -');
             await api.call('/staff${u == null ? '' : '/${u.s('id')}'}', method: u == null ? 'POST' : 'PUT', body: {
-              'fullName': name.text.trim(), 'username': login.text.trim(), 'phone': orNull(phone), 'password': pass.text.isEmpty ? null : pass.text, 'active': active, 'allStores': everywhere, 'storeIds': [...storeIds], 'roleIds': [...roleIds],
+              'fullName': name.text.trim(), 'username': login.text.trim(), 'phone': orNull(phone), 'password': pass.text.isEmpty ? null : pass.text, 'active': active, 'twoStepRequired': two, 'allStores': everywhere, 'storeIds': [...storeIds], 'roleIds': [...roleIds],
               'granted': [for (final k in granted) if (!base.contains(k)) k], 'denied': [for (final k in denied) if (base.contains(k)) k],
             });
             toast('U ruajt.');
@@ -78,6 +78,8 @@ class _StaffPageState extends State<StaffPage> with Queries {
                   put(granted, k, on && !base.contains(k));
                   put(denied, k, !on && base.contains(k));
                 }), (k) => denied.contains(k) && base.contains(k) ? 'hequr' : granted.contains(k) && !base.contains(k) ? 'shtuar' : ''),
+            Check('Kërko edhe kod nga telefoni në kyçje', two, (v) => set(() => two = v)),
+            const Muted('Rekomandohet për menaxherin dhe financierin, që shohin paratë. Për arkëtarin dhe depoistin nuk duhet.'),
             Check('Llogaria është aktive', active, (v) => set(() => active = v)),
           ]);
         }));
