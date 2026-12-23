@@ -660,9 +660,9 @@ def main():
             day = START + timedelta(i)
             for part, h in (('hapja', 7), ('mëngjesi', 10), ('dreka', 13), ('pasdite', 17), ('mbyllja', 21)):
                 CL.set(at(day, h))
+                if part == 'hapja':
+                    guard(markets[0], lambda: expiry(markets[0]))
                 list(ex.map(lambda m: m.block(part, day), markets))
-                if part == 'mëngjesi':
-                    expiry(markets[0], admin, i)
             nights = [m for m in markets if m.night]
             list(ex.map(lambda m: guard(m, m.evening, day), [m for m in markets if not m.night]))
             # Marketi i natës shet edhe pas mesnatës: ajo shitje i takon ditës tjetër, por i njëjti turn mbyllet.
@@ -692,12 +692,14 @@ def guard(m, f, *a):
         m.bad(f'kontrolli: {type(e).__name__} {e}'[:600])
 
 
-def expiry(m, admin, i):
+def expiry(m):
     """Marketi 1 ka paguar një muaj: pas 7 ditësh tolerancë mund të lexojë, por jo të shesë, derisa të paguajë."""
     paid = date(2027, 1, 15)
     if m.today() == paid + timedelta(8):
         m.post('pronari', '/expenses', dict(id=uid(), storeId=m.stores[0], category='X', amount=1, method='cash'), ok=402)
         m.call('pronari', 'GET', '/dashboard')
+        # Super Admin-i nuk është kyçur prej 39 ditësh: hyrja e vjetër nuk vlen më.
+        admin = json.loads(http_('POST', '/auth/login', dict(username='admin', password='prove-1234'))[1])['token']
         s, raw = http_('POST', f"/admin/businesses/{m.ids['business']}/payments", dict(months=1, amount=20), admin)
         assert s == 200, raw
         m.log['abonimi u skadua dhe u pagua'] += 1
