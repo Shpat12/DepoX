@@ -104,6 +104,10 @@ jobs:
         with: { flutter-version: "${{ env.FLUTTER }}", cache: true }
       - uses: actions/download-artifact@v4
         with: { name: server, path: server }
+      - name: Liro diskun për ndërtimin dhe emulatorin
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Çelësi i nënshkrimit (nëse është vendosur te Secrets)
         env: { KEY: "${{ secrets.ANDROID_KEYSTORE_BASE64 }}", PASS: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
         run: |
@@ -119,16 +123,13 @@ jobs:
         with: { name: android, path: app/build/installers/* }
       - name: Ndërtimi i provës para emulatorit (së bashku nuk i zë memoria)
         run: |
+          rm -rf build/app/intermediates && df -h /
           flutter build apk --debug --target-platform android-x64 --target integration_test/full_test.dart --dart-define=SERVER=10.0.2.2:8080
           (cd android && ./gradlew --stop) ; pkill -f GradleDaemon || true
       - run: |
           bash packaging/server.sh ../server/marketetos.jar
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Liro diskun për emulatorin
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
-          df -h /
       - name: Prova e plotë në emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
