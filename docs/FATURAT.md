@@ -1,6 +1,18 @@
-# Plani: leximi i faturave nga PDF dhe foto
+# Leximi i faturave nga PDF dhe foto
 
-**Gjendja: vetëm plan, i shkruar më 23 dhjetor 2026. Asgjë nga ky dokument nuk është ndërtuar.** Ndërtimi nis kur ta thotë pronari i projektit.
+**Gjendja, 23 dhjetor 2026: i ndërtuar.** Punon në vetë pajisjen (Windows, Linux, Android, iPhone), pa internet dhe pa server. **Nuk është provuar me asnjë faturë të vërtetë**; provat janë me fatura të shpikura.
+
+| Pjesa | Ku |
+|---|---|
+| PDF me tekst → fjalë | `app/lib/core/pdf.dart` (PDFium, pa model) |
+| Foto ose PDF e skanuar → fjalë | `app/lib/core/ocr.dart`, modeli te `app/assets/ocr/` (6 MB) |
+| Fjalët → rreshta, matematika, lidhja me produktet | `app/lib/core/invoice.dart` |
+| Kontrolli nga njeriu | `app/lib/pages/invoice.dart` |
+| Emrat dhe paketimi për secilin distributor | tabela `supplier_names`, `/supply/names` te `SupplyController.java` |
+| Fotoja që pret internetin | tabela `files` në pajisje, `keep` te `core/offline.dart` |
+| Provat | `app/test/invoice_test.dart`, `app/integration_test/invoice_test.dart`; matja: `app/test/fatura_masa.dart` |
+
+**Ndryshimi nga plani:** modeli që fitoi është aq i vogël sa punon edhe në telefon. Prandaj fotoja nuk i dërgohet askujt: as serverit, as një PC-je. Pjesa «Ku punon» më poshtë mbetet vetëm si ide për telefona shumë të dobët.
 
 ## Qëllimi
 
@@ -63,17 +75,29 @@ Radha: barkodi, kodi i distributorit (`supplier_products.supplier_code` ekziston
 
 ## Zgjedhja e modelit
 
-### Çfarë dihet
+### Çfarë doli
 
-Një provë e parë me PP-OCRv6 (i vogli, 31 MB) dhe një skript prove, mbi 3 formate faturash **të shpikura**, nga 24 rreshta secila:
+30 foto të gjashtë formateve të shpikura (e pastër, e mirë, e rrudhur, 1080 pika, e turbullt me hije), një bërthamë procesori:
 
-| Lloji | Rreshta me shifra të sakta | Gabime që nuk u vërejtën |
-|---|---|---|
-| E pastër | 71 nga 72 | 0 |
-| Foto mesatare, e simuluar | 70 nga 72 | 0 |
-| Foto e keqe, e simuluar | 46 nga 72 | 0 |
+| Kandidati | Madhësia | Numra të saktë, foto e mirë | Foto e keqe | Sekonda | RAM |
+|---|---|---|---|---|---|
+| **PP-OCRv6 tiny** | **6 MB** | **99,3%** | 42% | **5,1** | 676 MB |
+| PP-OCRv6 small | 31 MB | 99,5% | 54% | 11,3 | 925 MB |
+| tiny për gjetje, small për lexim | 23 MB | 99,5% | 51% | 12,2 | 716 MB |
+| PP-OCRv5 | 21 MB | 98,8% | 39% | 23,0 | 902 MB |
+| PP-OCRv4 | 16 MB | 99,7%, por pa ë dhe ç | 50% | 24,2 | 894 MB |
+| Tesseract me shqip | 6 MB | 66% | 21% | 4,9 | 91 MB |
 
-6–11 sekonda për faturë vetëm me procesor, rreth 1 GB RAM. Dobësia: shifrat e vogla të vetmuara. **Kjo tregon se rruga punon; nuk e zgjedh modelin**, sepse nuk janë provuar të tjerët dhe as fatura të vërteta.
+Fitoi **PP-OCRv6 tiny**: më i lehti që i kalon kufijtë. PaddleOCR-VL, docTR, EasyOCR dhe lexuesi i vetë telefonit nuk u provuan: modelet e tyre nuk shkarkohen nga rrjeti ku u bë prova, dhe nuk ishin më të nevojshme.
+
+I ndërtuar në aplikacion, me skriptin dhe kontrollin, mbi tri formate që skripti **nuk i kishte parë** (15 foto, 360 rreshta):
+
+| Lloji | Rreshta të saktë | Të kuq ose që mungojnë | Shifra gabim pa u vërejtur |
+|---|---|---|---|
+| E pastër, e mirë, e rrudhur, e vogël | 287 nga 288 | 1 | 0 |
+| E turbullt me hije | 32 nga 72 | 40 | 0 |
+
+3–6 sekonda për faturë, rreth 670 MB gjithsej me vetë aplikacionin e provës. Fotoja shumë e keqe refuzohet dhe kërkohet një tjetër.
 
 ### Kandidatët
 
@@ -165,8 +189,9 @@ Skripti duhet të punojë edhe në server, edhe në PC pa server. Gjuha dhe vend
 - **Sulmi:** PDF e prishur, tepër e madhe ose me shumë faqe; fotoja e marketit tjetër.
 - **Nga përdoruesi:** telefoni i vërtetë në depo, me dritën që ka depoja.
 
-## Për t'u vendosur para ndërtimit
+## Mbetet
 
-1. A përdoren fatura të shkruara me dorë? Ato nuk mbulohen nga ky plan.
-2. A i sheh depoisti çmimet e blerjes në tabelën e leximit, apo vetëm sasitë, kurse çmimet i konfirmon menaxheri?
-3. Sa kohë ruhen fotot e faturave.
+1. **Prova me 20–30 fatura të vërteta.** Pa to nuk dihet sa mirë punon me letrën, printerët dhe formatet e Kosovës.
+2. Faturat e shkruara me dorë nuk mbulohen.
+3. Depoisti i sheh çmimet e blerjes te fatura, sepse i sheh edhe në letër. Nëse nuk duhet, vendoset nga pronari.
+4. Sa kohë ruhen fotot e faturave: tani pa kufi.

@@ -47,6 +47,7 @@ class _DeviceState extends State<_Device> with Busy {
             local.set('register:${store.s('id')}', null);
             toast('Arka zgjidhet përsëri kur ta hapni faqen «Arka».');
           }),
+          if (session.can('supply.manage')) Check('Lexo faturat nga foto në këtë pajisje', local.flag('ocr'), (v) => setState(() => local.setFlag('ocr', v))),
           Head2('Veprime të padërguara: ${q.length}'),
           for (final i in q)
             Row(children: [

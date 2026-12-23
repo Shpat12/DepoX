@@ -116,6 +116,32 @@ public class SupplyController {
         return Map.of("ok", true);
     }
 
+    public record InvoiceName(@NotBlank @Size(max = 200) String name, @NotNull UUID productId, @NotNull @Positive @Digits(integer = 6, fraction = 3) BigDecimal factor, @Size(max = 60) String code) {}
+    public record InvoiceNames(@NotNull UUID supplierId, @NotEmpty @Size(max = 500) List<@Valid InvoiceName> rows) {}
+
+    /** Emrat që përdor ky distributor në faturat e tij, për leximin e faturës tjetër. */
+    @Access(Perm.SUPPLY)
+    @GetMapping("/names")
+    public List<Db.Row> names(@RequestParam UUID supplierId) {
+        return db.list("select n.name, n.product_id, n.factor from supplier_names n join products p on p.id = n.product_id where n.supplier_id = :s and p.active", "s", supplierId);
+    }
+
+    @Access(Perm.SUPPLY)
+    @PostMapping("/names")
+    public Map<String, Object> learn(@Valid @RequestBody InvoiceNames in) {
+        return once.run(() -> {
+            db.one("select id from suppliers where id = :id", "id", in.supplierId());
+            for (var r : in.rows()) {
+                db.exec("""
+                        insert into supplier_names (supplier_id, name, product_id, factor) values (:s, :n, :p, :f)
+                        on conflict (business_id, supplier_id, name) do update set product_id = excluded.product_id, factor = excluded.factor, updated_at = now()""",
+                        "s", in.supplierId(), "n", r.name().trim(), "p", r.productId(), "f", r.factor());
+                if (r.code() != null && !r.code().isBlank()) db.exec("update supplier_products set supplier_code = :c where supplier_id = :s and product_id = :p", "c", r.code().trim(), "s", in.supplierId(), "p", r.productId());
+            }
+            return Map.of("ok", true);
+        });
+    }
+
     private void catalogPrice(UUID supplier, UUID product, BigDecimal price, String code) {
         db.exec("""
                 insert into supplier_products (supplier_id, product_id, price, supplier_code) values (:s, :p, :c, :k)

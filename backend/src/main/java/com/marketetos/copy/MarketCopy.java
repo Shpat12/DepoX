@@ -16,7 +16,7 @@ import java.util.zip.*;
 @Service
 public class MarketCopy {
     /** Sipas varësive: çdo tabelë vjen pas atyre që u referohet. */
-    static final List<String> TABLES = List.of("stores", "registers", "users", "roles", "user_roles", "user_stores", "categories", "products", "product_barcodes", "stock", "suppliers", "supplier_products",
+    static final List<String> TABLES = List.of("stores", "registers", "users", "roles", "user_roles", "user_stores", "categories", "products", "product_barcodes", "stock", "suppliers", "supplier_products", "supplier_names",
             "customers", "customer_ledger", "shifts", "cash_movements", "sales", "sale_items", "sale_payments", "returns", "return_items", "fiscal_coupons", "purchase_orders", "purchase_order_items",
             "purchases", "purchase_items", "supplier_payments", "expenses", "stock_movements", "audit_log");
     static final Set<String> LEFT_OUT = Set.of("sessions", "idempotency", "devices", "purchase_files", "subscription_payments", "imports", "import_rows");

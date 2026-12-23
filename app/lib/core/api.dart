@@ -325,7 +325,7 @@ class Api {
     }
   }
 
-  Future<void> upload(String path, String name, Uint8List bytes) async {
+  Future<void> upload(String path, String name, Uint8List bytes, {String? as}) async {
     if (bytes.length > 5500000) throw const Fail('Skedari është më i madh se 5 MB.');
     final type = switch (name.toLowerCase().split('.').last) {
       'jpg' || 'jpeg' => MediaType('image', 'jpeg'),
@@ -334,7 +334,7 @@ class Api {
       'pdf' => MediaType('application', 'pdf'),
       _ => throw const Fail('Lejohen vetëm foto (JPG, PNG, WEBP) ose PDF.'),
     };
-    await _send((base) => http.MultipartRequest('POST', Uri.parse('$base/api$path'))..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: type)), const Duration(seconds: 60));
+    await _send((base) => http.MultipartRequest('POST', Uri.parse('$base/api$path'))..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: type)), const Duration(seconds: 60), as: as);
   }
 
   Future<Uint8List> download(String path, {Duration limit = const Duration(seconds: 60)}) async => (await _send((base) => http.Request('GET', Uri.parse('$base/api$path')), limit, again: true)).bodyBytes;

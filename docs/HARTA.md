@@ -20,7 +20,7 @@ flowchart TB
     CTRL --> DB
   end
   CADDY --> AUTH
-  DB --> PG[("PostgreSQL<br/>db/migration/V1…V5")]
+  DB --> PG[("PostgreSQL<br/>db/migration/V1…V6")]
   PG --> BK["deploy/kopje.sh<br/>kopjet rezervë"]
   SRV -.-> ATK["ATK · fiscal/"]
   SRV -.-> MAIL["Email · auth/MailService"]
@@ -40,6 +40,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Importi nga Excel dhe programe të tjera | `import.dart`; skedari te `app/lib/core/table.dart`, kolonat te `app/lib/core/import.dart` | `catalog/ImportController.java` | `imports`, `import_rows` |
 | Stoku, inventari, transferi | `stock.dart` | `stock/StockController.java`, `stock/StockService.java` | `stock`, `stock_movements` |
 | Furnizimi, porositë, distributorët | `supply.dart` | `supply/SupplyController.java` | `purchases`, `purchase_orders`, `suppliers`, `supplier_payments` |
+| Leximi i faturës nga PDF ose foto | `invoice.dart`; `core/pdf.dart`, `core/ocr.dart`, `core/invoice.dart` | `supply/SupplyController.java` (`/names`) | `supplier_names` |
 | Klientët dhe borxhet | `customers.dart` | `customers/CustomerController.java` | `customers`, `customer_ledger` |
 | Financat, shpenzimet | `finance.dart` | `finance/ExpenseController.java`, `finance/ReportController.java` | `expenses` |
 | Raportet, viti, Excel | `reports.dart` | `finance/ReportController.java`, `finance/Xlsx.java` | lexon nga shitjet |
@@ -95,7 +96,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
 | Testet e vogla të aplikacionit | `app/test/` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `drive.dart` mjetet |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
@@ -105,7 +106,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 ## Kur doni të ndryshoni diçka
 
-- **Një fushë e re te një faqe:** skedar i ri `V6__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
+- **Një fushë e re te një faqe:** skedar i ri `V7__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
 - **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
 - **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`.
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.
@@ -114,9 +115,8 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 ## Rregullat e pjesëve të reja
 
-- [IMPORTI.md](IMPORTI.md), [FURNIZIMI.md](FURNIZIMI.md)
+- [IMPORTI.md](IMPORTI.md), [FURNIZIMI.md](FURNIZIMI.md), [FATURAT.md](FATURAT.md)
 
 ## Planet që ende nuk janë ndërtuar
 
 - [RRJETI-LOKAL.md](RRJETI-LOKAL.md): pajisjet punojnë bashkë në rrjetin e marketit kur serveri nuk arrihet.
-- [FATURAT.md](FATURAT.md): fatura e furnizimit lexohet nga PDF ose foto dhe mbush pranimin e mallit.

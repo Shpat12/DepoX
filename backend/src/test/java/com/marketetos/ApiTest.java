@@ -459,6 +459,23 @@ class ApiTest {
     }
 
     @Test
+    void invoiceNamesAreRemembered() {
+        Market m = new Market();
+        String s = m.owner.post("/supply/suppliers", Map.of("name", "D")).ok().get("id").asString();
+        var in = Map.of("supplierId", s, "rows", List.of(Map.of("name", "coca cola 1p5l", "productId", m.product, "factor", 6, "code", "K-7")));
+        m.owner.post("/supply/names", in).ok();
+        m.owner.post("/supply/names", in).ok();
+        var l = m.owner.get("/supply/names?supplierId=" + s).ok();
+        assertEquals(1, l.size());
+        assertEquals(6, l.get(0).get("factor").decimalValue().intValue());
+        Market other = new Market();
+        other.owner.post("/supply/names", in).fails(404);
+        assertEquals(0, other.owner.get("/supply/names?supplierId=" + s).ok().size());
+        m.owner.post("/supply/names", Map.of("supplierId", s, "rows", List.of(Map.of("name", "x", "productId", other.product, "factor", 1)))).fails(400);
+        m.owner.post("/supply/names", Map.of("supplierId", s, "rows", List.of(Map.of("name", "x", "productId", m.product, "factor", 0)))).fails(400);
+    }
+
+    @Test
     void addressesKnowTheLocalNetwork() {
         var a = new com.marketetos.core.AddressController("market.shembull.com", "192.168.1.10", "", "");
         assertEquals("market.shembull.com", a.addresses().get("public"));

@@ -1,0 +1,2 @@
+det.onnx dhe rec.onnx: PP-OCRv6 tiny nga PaddleOCR (github.com/PaddlePaddle/PaddleOCR), Apache License 2.0.
+E kthyer në ONNX nga projekti OnnxOCR, Apache License 2.0. shkronjat.txt është alfabeti i modelit.

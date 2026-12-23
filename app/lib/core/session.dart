@@ -257,7 +257,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     try {
       if (!api.online.value) await refresh();
       if (stage == Stage.ready && !superAdmin) {
-        if (offline.waiting(businessId)) await offline.sync(businessId);
+        if (offline.waiting(businessId) || offline.files(businessId) > 0) await offline.sync(businessId);
         // Pajisja mund të jetë kthyer në rrjetin e marketit.
         if (_ticks++ % 4 == 0) await api.prefer();
         if (_warmed == null || DateTime.now().difference(_warmed!).inMinutes >= 15) await warm();

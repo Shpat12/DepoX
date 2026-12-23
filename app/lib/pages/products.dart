@@ -106,13 +106,13 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
 
 /// [code] është barkodi i skanuar që nuk u gjet. [created] merr id-në e produktit të ri kur ai krijohet gjatë pranimit:
 /// atje stoku hyn me pranimin, prandaj stoku fillestar nuk pyetet.
-void productForm(BuildContext context, J? p, List<J> cats, void Function() done, {String? code, void Function(String id)? created}) {
+Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function() done, {String? code, String? title, void Function(String id)? created}) {
   final store = session.store, priced = session.can('products.price');
-  final name = ctl(p?.s('name')), codes = ctl(p?.ss('barcodes').join(', ') ?? code), newCat = ctl(), sale = ctl(numText(p?.nn('salePrice'))), cost = ctl(numText(p?.nn('costPrice')));
+  final name = ctl(p?.s('name') ?? title), codes = ctl(p?.ss('barcodes').join(', ') ?? code), newCat = ctl(), sale = ctl(numText(p?.nn('salePrice'))), cost = ctl(numText(p?.nn('costPrice')));
   final vat = ctl(numText(p?.nn('vatRate') ?? session.business.n('defaultVat'))), min = ctl(numText(p?.nn('minStock') ?? 0)), scale = ctl(p?.s('scaleCode')), stock = ctl();
   final key = newId();
   var cat = p?.s('categoryId') ?? '', unit = p?.s('unit') ?? 'copë', quick = p?.b('quick') ?? false;
-  modal<void>(context, p?.s('name') ?? 'Produkt i ri', (m) => Live(builder: (_, set) {
+  return modal<void>(context, p?.s('name') ?? 'Produkt i ri', (m) => Live(builder: (_, set) {
         final s = parseNum(sale.text), c = parseNum(cost.text);
         return FormBox(onSave: () async {
           final s = parseNum(sale.text);

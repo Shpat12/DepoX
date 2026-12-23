@@ -163,7 +163,34 @@ class Offline extends ChangeNotifier {
         local.db.execute('update queue set error = ? where seq = ?', [e.message, it.seq]);
       }
     }
+    if (await _files(businessId)) done = true;
     if (done) sent.value++;
+  }
+
+  /// Ruan një foto ose PDF derisa të kthehet interneti; ngarkohet pasi të jetë dërguar veprimi të cilit i takon.
+  void keep(String path, String name, Uint8List bytes, {required String businessId, required String userId}) =>
+      local.db.execute('insert into files (id, business_id, user_id, path, name, bytes) values (?, ?, ?, ?, ?, ?)', [const Uuid().v4(), businessId, userId, path, name, bytes]);
+
+  int files(String businessId) => local.db.select('select count(*) as n from files where business_id = ?', [businessId]).first['n'] as int;
+
+  Future<bool> _files(String businessId) async {
+    var any = false;
+    for (final f in local.db.select('select id, user_id, path, name, bytes from files where business_id = ?', [businessId])) {
+      final path = f['path'] as String, user = f['user_id'] as String, as = user == api.user ? null : tokenOf(user);
+      if (user != api.user && as == null || local.db.select('select 1 from queue where payload like ?', ['%${path.split('/')[3]}%']).isNotEmpty) continue;
+      try {
+        await api.upload(path, f['name'] as String, f['bytes'] as Uint8List, as: as);
+        any = true;
+      } on NetworkError {
+        break;
+      } on ApiError catch (e) {
+        if (const {401, 402, 429}.contains(e.status) || e.status >= 500) break;
+      } on Fail {
+        // I papranueshëm: nuk provohet përsëri.
+      }
+      local.db.execute('delete from files where id = ?', [f['id']]);
+    }
+    return any;
   }
 
   void _delete(String id) => local.db.execute('delete from queue where id = ?', [id]);

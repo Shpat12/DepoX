@@ -98,6 +98,10 @@ class Local {
       ''');
       db.userVersion = 2;
     }
+    if (db.userVersion < 3) {
+      db.execute('create table files (id text primary key, business_id text not null, user_id text not null, path text not null, name text not null, bytes blob not null);');
+      db.userVersion = 3;
+    }
     // Një dërgim i ndërprerë (p.sh. u mbyll aplikacioni) provohet përsëri; id-ja e njëjtë nuk e dyfishon.
     db.execute('update queue set sending = 0');
     return Local._(db, vault, file);

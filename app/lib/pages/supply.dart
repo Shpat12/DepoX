@@ -12,6 +12,7 @@ import '../core/session.dart';
 import '../files.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'invoice.dart';
 import 'pos.dart' show byWeight, newId;
 import 'products.dart';
 import 'sales.dart';
@@ -31,6 +32,9 @@ class _Item {
   _Item(this.p, {this.q = '1', required this.c, this.sale = ''});
   final J p;
   String q, c, sale, exp = '';
+
+  /// Sasia që thotë fatura; dallimi nga ajo që erdhi shënohet te pranimi.
+  double? billed;
   int get total => costLine(parseNum(q) ?? 0, parseNum(c) ?? 0);
 }
 
@@ -82,7 +86,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
   /// Distributorët e krijuar nga lista, derisa të vijë lista e re nga serveri.
   final _added = <(String, String)>[];
   List<(String, String)> get names => [for (final s in sup.list) (s.s('id'), s.s('name')), for (final a in _added) if (!sup.list.any((s) => s.s('id') == a.$1)) a];
-  (String, Future<String?> Function()) get _addSupplier => ('+ Distributor i ri', () => supplierForm(null));
+  (String, Future<String?> Function()) get _addSupplier => ('+ Distributor i ri', supplierForm);
 
   /* ── Pranimet ── */
   List<Widget> _buys() => [
@@ -146,6 +150,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     final id = newId(), invoice = ctl(), note = ctl(), paid = ctl(), reg = TillRef(), priced = session.can('products.price'), sid = store.s('id');
     var supplier = order?.s('supplierId') ?? '', date = today(), due = '', method = 'cash';
     Doc? file;
+    var learned = <Map<String, dynamic>>[];
     _Item item(J x, {String q = '1', double? c}) => _Item(x, q: q, c: _known(c ?? x.nn('costPrice')), sale: numText(x.n('salePrice')));
     final items = [if (order != null) for (final i in order.l('items')) for (final x in list) if (x.s('id') == i.s('productId')) item(x, q: numText(i.n('qty')), c: i.n('unitCost'))];
     _Item? row(J x) => items.where((i) => i.p.s('id') == x.s('id')).lastOrNull;
@@ -164,15 +169,40 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     }
 
     await modal<void>(context, 'Prano mall në ${store.s('name')}', wide: true, (m) => Live(builder: (_, set) {
-          Future<void> create([String? code]) async {
+          /// Produkti i ri, ose null kur dritarja mbyllet.
+          Future<J?> fresh({String? code, String? name}) async {
             final cats = await api.call('/categories').catchError((_) => []);
-            if (!m.mounted) return;
-            productForm(m, null, J.list(cats), () {}, code: code, created: (pid) async {
-              try {
-                final l = J.list(await api.call('/products?storeId=$sid'));
-                if (m.mounted) set(() => (list = l).where((x) => x.s('id') == pid).forEach((x) => step(x, 1)));
-              } catch (e) {
-                fail(e);
+            if (!m.mounted) return null;
+            String? made;
+            await productForm(m, null, J.list(cats), () {}, code: code, title: name, created: (id) => made = id);
+            if (made == null) return null;
+            try {
+              final l = J.list(await api.call('/products?storeId=$sid'));
+              if (m.mounted) set(() => list = l);
+              return l.where((x) => x.s('id') == made).firstOrNull;
+            } catch (e) {
+              fail(e);
+              return null;
+            }
+          }
+
+          Future<void> create([String? code]) async {
+            final x = await fresh(code: code);
+            if (x != null && m.mounted) set(() => step(x, 1));
+          }
+
+          Future<void> scan() async {
+            final r = await readInvoiceFile(m, products: list, suppliers: [...sup.list, for (final a in _added) if (!sup.list.any((s) => s.s('id') == a.$1)) J({'id': a.$1, 'name': a.$2})], supplier: supplier, addSupplier: (n, t) => supplierForm(null, n, t),
+                addProduct: session.can('products.manage') ? (n, b) => fresh(code: b.isEmpty ? null : b, name: n) : null);
+            if (r == null || !m.mounted) return;
+            set(() {
+              supplier = r.supplier;
+              invoice.text = r.number;
+              (date, due) = (r.date, r.due);
+              file = r.doc;
+              learned = r.names;
+              for (final x in r.rows) {
+                items.add(item(x.product, q: numText(x.qty), c: x.cost)..billed = x.qty);
               }
             });
           }
@@ -200,7 +230,9 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
             }
             final pay = parseNum(paid.text) ?? 0, firm = names.where((x) => x.$1 == supplier).firstOrNull?.$2 ?? '';
             if (pay < 0 || cents(pay) > total) throw const Fail('Pagesa nuk mund të jetë më e madhe se fatura.');
-            Future<Map<String, dynamic>?> send(bool confirmed) => session.act('Pranim malli nga $firm', '/supply/purchases', {'id': id, 'confirmed': confirmed, 'storeId': sid, 'supplierId': supplier, 'orderId': order?.s('id'), 'invoiceNumber': orNull(invoice), 'invoiceDate': date, 'dueDate': due.isEmpty ? null : due, 'note': orNull(note), 'items': rows, 'paidNow': parseNum(paid.text) ?? 0, 'payMethod': method, 'registerId': method == 'till' && now > 0 ? reg.id : null}, key: id, total: euro(total), queued: () {
+            // Dallimi mes faturës dhe mallit që erdhi mbetet i shkruar te pranimi.
+            final short = [for (final i in items) if (i.billed case final b? when b != parseNum(i.q)) '${i.p.s('name')}: fatura ${qty(b)}, erdhën ${qty(parseNum(i.q))}'], told = [if (note.text.trim().isNotEmpty) note.text.trim(), ...short].join('. ');
+            Future<Map<String, dynamic>?> send(bool confirmed) => session.act('Pranim malli nga $firm', '/supply/purchases', {'id': id, 'confirmed': confirmed, 'storeId': sid, 'supplierId': supplier, 'orderId': order?.s('id'), 'invoiceNumber': orNull(invoice), 'invoiceDate': date, 'dueDate': due.isEmpty ? null : due, 'note': told.isEmpty ? null : told, 'items': rows, 'paidNow': parseNum(paid.text) ?? 0, 'payMethod': method, 'registerId': method == 'till' && now > 0 ? reg.id : null}, key: id, total: euro(total), queued: () {
               final by = <String, double>{};
               for (final x in rows) {
                 by['${x['productId']}'] = (by['${x['productId']}'] ?? 0) + (x['qty'] as double);
@@ -220,12 +252,15 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
               if (!await sure(m, ['${e.message} Nëse e pranoni përsëri, stoku dhe borxhi shtohen dy herë.'], title: 'Fatura duket e përsëritur', submit: 'Prano përsëri')) return;
               r = await send(true);
             }
-            if (r == null && file != null) toast('Fatura e fotografuar nuk u ruajt. Bashkëngjiteni te pranimi kur të kthehet interneti.', bad: true);
+            // Pa internet fatura pret në pajisje dhe ngarkohet pas pranimit.
+            if (r == null && file != null) offline.keep('/supply/purchases/$id/file', file!.name, file!.bytes, businessId: session.businessId, userId: session.uid);
+            if (learned.isNotEmpty && supplier.isNotEmpty) await session.act('Emrat e faturës', '/supply/names', {'supplierId': supplier, 'rows': learned}).then((_) {}, onError: (_) {});
             if (r != null && file != null) await api.upload('/supply/purchases/$id/file', file!.name, file!.bytes).catchError((Object e) => toast('Malli u pranua, por fatura nuk u ngarkua: $e', bad: true));
             toast(said(r, 'Malli u fut në stok.'));
             if (m.mounted) Navigator.pop(m);
             reload();
           }, children: [
+            if (order == null) Btn('Lexo nga fatura (PDF ose foto)', scan, icon: LucideIcons.scanText, kind: items.isEmpty ? K.primary : K.plain),
             Sel('Distributori', supplier, names, order != null ? null : (v) => set(() => supplier = v), required: true, add: order == null ? _addSupplier : null),
             Half(Txt('Nr. i faturës', invoice, plain: true)), Half(DateField('Data e faturës', date, (v) => set(() => date = v), last: today(1))),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -363,7 +398,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
     double sum(String k) => l.fold(0.0, (a, s) => a + s.n(k));
     return [
       Stats([Stat('Borxhi gjithsej', money(sum('debt'))), Stat('Me vonesë', money(sum('overdue')), bad: sum('overdue') > 0), Stat('Distributorë', l.length)]),
-      if (manage) Align(alignment: Alignment.centerLeft, child: Btn('Distributor i ri', () => supplierForm(null), icon: LucideIcons.plus)),
+      if (manage) Align(alignment: Alignment.centerLeft, child: Btn('Distributor i ri', supplierForm, icon: LucideIcons.plus)),
       Load(sup, () => Panel(flush: true, child: Tbl<J>(l, [
             Col('Distributori', (s) => two(s.s('name'), [s.s('contact'), s.s('phone')].where((x) => x.isNotEmpty).join(', '))), Col('Blerja e fundit', (s) => fmtDate(s.sn('lastPurchase')), hide: true),
             Col('Me vonesë', (s) => s.n('overdue') > 0 ? Amount(money(s.n('overdue')), color: context.p.bad) : '—', right: true, hide: true), Col('Borxhi', (s) => Amount(money(s.n('debt')), bold: true), right: true),
@@ -372,10 +407,10 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
   }
 
   /// Kthen id-në e distributorit të ri, ose null kur dritarja mbyllet pa ruajtur.
-  Future<String?> supplierForm(J? s) async {
+  Future<String?> supplierForm([J? s, String name = '', String tax = '']) async {
     final key = newId();
     const fields = [('name', 'Emri', true), ('contact', 'Personi kontaktues', false), ('phone', 'Telefoni', false), ('email', 'Email', false), ('taxNumber', 'Nr. fiskal (NUI)', false), ('address', 'Adresa', true), ('note', 'Shënim', true)];
-    final c = {for (final f in fields) f.$1: ctl(s?.s(f.$1))};
+    final c = {for (final f in fields) f.$1: ctl(s?.s(f.$1) ?? (f.$1 == 'name' ? name : f.$1 == 'taxNumber' ? tax : null))};
     String? made;
     await modal<void>(context, s?.s('name') ?? 'Distributor i ri', (m) => FormBox(onSave: () async {
           final tax = c['taxNumber']!.text.trim(), same = tax.isEmpty ? null : sup.list.where((x) => x.s('id') != s?.s('id') && x.s('taxNumber') == tax).firstOrNull;
