@@ -59,7 +59,7 @@ class _DeviceState extends State<_Device> with Busy {
                 final left = offline.of(session.businessId).length;
                 toast(left > 0 ? '$left ende të padërguara.' : 'Të gjitha u dërguan.', bad: left > 0);
               }), busy: busy),
-          FutureBuilder(future: info, builder: (_, s) => Muted('Serveri ${Uri.parse(api.base).host}, versioni ${s.data?.version ?? ''}')),
+          FutureBuilder(future: info, builder: (_, s) => Muted('Serveri ${Uri.parse(api.base).host}${api.inside ? ' (rrjeti lokal)' : ''}, versioni ${s.data?.version ?? ''}')),
         ]));
       });
 }

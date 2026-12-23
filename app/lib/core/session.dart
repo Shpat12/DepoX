@@ -250,6 +250,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _ticking = false;
+  int _ticks = 0;
   Future<void> tick() async {
     if (stage != Stage.ready || _ticking) return;
     _ticking = true;
@@ -257,6 +258,8 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
       if (!api.online.value) await refresh();
       if (stage == Stage.ready && !superAdmin) {
         if (offline.waiting(businessId)) await offline.sync(businessId);
+        // Pajisja mund të jetë kthyer në rrjetin e marketit.
+        if (_ticks++ % 4 == 0) await api.prefer();
         if (_warmed == null || DateTime.now().difference(_warmed!).inMinutes >= 15) await warm();
       }
     } catch (_) {
@@ -313,6 +316,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         if (canAny(perms)) await api.call(path).then((_) {}, onError: (Object e) => e is ApiError ? null : throw e);
       }
       local.pruneCached();
+      await api.learn().onError<ApiError>((_, _) {}); // serveri i vjetër nuk e ka
       await saveDevice();
       if (me.s('kind') == 'owner') await spare.daily(api, business, session.business.s('name'));
       if (uid == who) _warmed = DateTime.now();

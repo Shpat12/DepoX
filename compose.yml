@@ -37,6 +37,10 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       APP_DEMO: ${APP_DEMO:-false}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      DOMAIN: ${DOMAIN:-localhost}
+      LAN_ADDRESS: ${LAN_ADDRESS:-}
+      PUBLIC_ADDRESS: ${PUBLIC_ADDRESS:-}
+      LAN_CA_URL: http://proxy/ca.crt
 
   proxy:
     image: caddy:2-alpine
@@ -49,6 +53,9 @@ services:
     ports: ["80:80", "443:443"]
     environment:
       DOMAIN: ${DOMAIN:-localhost}
+      LAN_ADDRESS: ${LAN_ADDRESS:-marketetos.localhost}
+      # Kush lidhet me IP nuk e tregon emrin: i jepet certifikata e adresës lokale.
+      NO_NAME: ${LAN_ADDRESS:-${DOMAIN:-localhost}}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data

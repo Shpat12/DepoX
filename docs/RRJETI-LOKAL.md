@@ -1,6 +1,6 @@
 # Plani: puna në rrjet lokal pa server
 
-**Gjendja: vetëm plan, i shkruar më 23 dhjetor 2026. Asgjë nga ky dokument nuk është ndërtuar.** Ndërtimi nis kur ta thotë pronari i projektit, sepse para tij shtohen gjëra të tjera. Para se të niset, krahasojeni planin me kodin e asaj dite.
+**Gjendja, 23 dhjetor 2026:** hapi 1 (adresa e dytë) është ndërtuar; të tjerët jo ende.
 
 ## Qëllimi
 
@@ -46,7 +46,9 @@ flowchart TB
 
 ## Si ndërtohet
 
-### 1. Adresa e dytë e serverit
+### 1. Adresa e dytë e serverit (e ndërtuar)
+
+`core/AddressController.java`, `deploy/Caddyfile`, `ways` te `app/lib/core/api.dart`. Provat: `core_test.dart` («dy adresa»), `tls_test.dart` me Caddy të vërtetë.
 
 - `.env` merr `LAN_ADDRESS`; Caddy hap edhe atë adresë, me certifikatë të vetën (`tls internal`).
 - Aplikacioni e merr adresën lokale dhe certifikatën **nga serveri, përmes lidhjes që tashmë është e besuar**. Përdoruesi nuk konfirmon asgjë. Te adresa lokale pranohet vetëm ajo certifikatë, prandaj një kompjuter i huaj me të njëjtën IP nuk e merr sesionin.

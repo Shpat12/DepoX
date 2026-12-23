@@ -68,6 +68,17 @@ Herën e parë aplikacioni kërkon **adresën e serverit**, të njëjtën që ë
 docker compose exec proxy sha256sum /data/caddy/pki/authorities/local/root.crt
 ```
 
+### Dy adresa: në market dhe nga interneti
+
+Kur serveri është në market dhe pajisjet lidhen me domen, Tailscale ose tunel, vendosni te `.env` edhe adresën lokale:
+
+```bash
+LAN_ADDRESS=192.168.1.10
+PUBLIC_ADDRESS=kompjuteri.xxxx.ts.net
+```
+
+`PUBLIC_ADDRESS` duhet vetëm kur adresa nga interneti nuk është `DOMAIN`. Pas `docker compose up -d --build` çdo aplikacion i mëson vetë të dyja, brenda disa minutash pasi të hapet me internet. Në rrjetin e marketit punon me adresën lokale edhe kur bie interneti; jashtë tij kalon te tjetra. Te Cilësimet shihet «(rrjeti lokal)». Porta 443 e serverit duhet të jetë e hapur për rrjetin privat.
+
 ### Përditësimi
 
 Serveri i ri punon edhe me aplikacionin e vjetër, por aplikacioni i ri kërkon serverin e ri: **përditësoni së pari serverin**. Kodin e ri e vendosni mbi të vjetrin, duke ruajtur `.env` dhe `backups`, pastaj:

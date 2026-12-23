@@ -54,6 +54,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 | Çka | Aplikacioni | Serveri |
 |---|---|---|
+| Dy adresat e serverit (rrjeti lokal, interneti) | `app/lib/core/api.dart` (`ways`) | `core/AddressController.java`, `deploy/Caddyfile` |
 | Adresa e serverit, hyrja | `app/lib/main.dart` | `core/InfoController.java`, `auth/AuthController.java` |
 | Server i ri (kodi i instalimit) | `app/lib/pages/secure.dart` (`SetupPage`) | `auth/Setup.java`, `auth/SetupController.java` |
 | Fjalëkalimi i harruar | `app/lib/pages/secure.dart` (`ForgotForm`) | `auth/ResetController.java` |

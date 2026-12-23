@@ -48,6 +48,11 @@ app:
   # Vetëm për zhvillim/prova: krijon një market demo. Pa fjalëkalim të dhënë, krijohet një i rastit dhe shfaqet në log.
   demo: ${APP_DEMO:false}
   demo-password: ${DEMO_PASSWORD:}
+  # Adresat që u jepen pajisjeve; shihni AddressController.
+  domain: ${DOMAIN:}
+  lan-address: ${LAN_ADDRESS:}
+  public-address: ${PUBLIC_ADDRESS:}
+  lan-ca-url: ${LAN_CA_URL:}
   # Shërbimi i fiskalizimit të ATK-së (Kosovë).
   fiscal-live-url: ${FISCAL_LIVE_URL:https://fiskalizimi.atk-ks.org}
   fiscal-test-url: ${FISCAL_TEST_URL:https://fiskalizimi-test.atk-ks.org}

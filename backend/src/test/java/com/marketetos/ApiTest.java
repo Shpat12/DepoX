@@ -458,6 +458,17 @@ class ApiTest {
         assertEquals(1, m.owner.get("/sales?q=1").ok().get("rows").size());
     }
 
+    @Test
+    void addressesKnowTheLocalNetwork() {
+        var a = new com.marketetos.core.AddressController("market.shembull.com", "192.168.1.10", "", "");
+        assertEquals("market.shembull.com", a.addresses().get("public"));
+        assertNull(a.addresses().get("local"), "pa certifikatën nuk jepet");
+        assertNull(new com.marketetos.core.AddressController("192.168.1.10", "", "", "").addresses().get("public"));
+        assertEquals("pc.ts.net", new com.marketetos.core.AddressController("localhost", "10.0.0.5", "https://pc.ts.net/", "").addresses().get("public"));
+        assertEquals("10.shembull.com", new com.marketetos.core.AddressController("10.shembull.com", "", "", "").addresses().get("public"));
+        new Market().owner.get("/addresses").ok();
+    }
+
     /** Importi: njohja e produktit, stoku sipas zgjedhjes, dhe kthimi mbrapsht që nuk prek atë që ndryshoi ndërkohë. */
     @Test
     void importsMatchAndUndo() {

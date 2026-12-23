@@ -14,7 +14,7 @@ import 'local.dart';
 const kApi = 1;
 
 /// Aftësitë që i duhen këtij aplikacioni nga serveri (raporti vjetor, dy hapat, veprimet pa internet, fiskalizimi, email-i).
-const kLevel = 4;
+const kLevel = 5;
 
 /// Rrjeti mungon ose serveri nuk u përgjigj: veprimi mund të ruhet dhe të dërgohet më vonë.
 class NetworkError implements Exception {
@@ -50,6 +50,8 @@ class Api {
     base = local.get('server') ?? '';
     token = local.get('token');
     _client = _make(local.get('ca'));
+    // Fillohet nga adresa që punoi e fundit.
+    if (ways.where((w) => w.url == local.get('way')).firstOrNull case final w?) _take(w);
   }
   final Local local;
   final online = ValueNotifier(true);
@@ -67,10 +69,78 @@ class Api {
   /// Kyçja me dy hapa u bë e detyrueshme ndërkohë.
   void Function() onTwoStep = () {};
 
-  static http.Client _make(String? ca) {
-    final ctx = SecurityContext(withTrustedRoots: true);
+  /* ── Dy adresat e serverit ── */
+
+  /// E para është adresa në rrjetin e marketit: atje punohet edhe kur bie interneti.
+  List<({String url, String? ca, bool lan})> get ways {
+    final main = local.get('server'), lan = local.json('lan'), wan = local.get('wan');
+    return [
+      if (lan is Map) (url: '${lan['url']}', ca: lan['ca'] as String?, lan: true),
+      if (main != null) (url: main, ca: local.get('ca'), lan: false),
+      if (wan != null && wan != main) (url: wan, ca: null, lan: false),
+    ];
+  }
+
+  void _take(({String url, String? ca, bool lan}) w) {
+    base = w.url;
+    _client = _clients[w.url] ??= _make(w.ca, only: w.lan);
+    local.set('way', w.url);
+  }
+
+  final _clients = <String, http.Client>{};
+
+  /// A flet pajisja me serverin brenda rrjetit të marketit?
+  bool get inside => switch (local.json('lan')) { final Map l => l['url'] == base, _ => false };
+
+  Future<bool> _answers(({String url, String? ca, bool lan}) w, Duration limit) async {
+    try {
+      final r = await (_clients[w.url] ??= _make(w.ca, only: w.lan)).get(Uri.parse('${w.url}/api/info')).timeout(limit);
+      final d = r.statusCode == 200 ? jsonDecode(r.body) : null;
+      return d is Map && d['app'] == 'marketetos';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool>? _looking;
+
+  /// Gjen një adresë tjetër që përgjigjet.
+  Future<bool> _other(String dead) => _looking ??= () async {
+        final all = [for (final w in ways) if (w.url != dead) w];
+        final ok = await Future.wait([for (final w in all) _answers(w, Duration(milliseconds: w.lan ? 1500 : 5000))]);
+        final i = ok.indexOf(true);
+        if (i >= 0 && base == dead) _take(all[i]);
+        return i >= 0;
+      }().whenComplete(() => _looking = null);
+
+  /// Kthehet te rrjeti lokal sapo ai të jetë aty.
+  Future<void> prefer() async {
+    final w = ways.where((w) => w.lan).firstOrNull;
+    if (w != null && base != w.url && await _answers(w, const Duration(milliseconds: 1500))) _take(w);
+  }
+
+  /// Merr nga serveri adresat e tij. Vjen përmes lidhjes së besuar, prandaj certifikata lokale nuk kërkon konfirmim.
+  Future<void> learn() async {
+    final d = await call('/addresses');
+    if (d is! Map) return;
+    final main = local.get('server'), lan = d['local'] is String && d['authority'] is String ? 'https://${d['local']}' : null, wan = d['public'] is String ? 'https://${d['public']}' : null;
+    final before = local.get('lan');
+    local
+      ..setJson('lan', lan == null || lan == main ? null : {'url': lan, 'ca': d['authority']})
+      ..set('wan', wan == main ? null : wan);
+    if (before != local.get('lan')) _clients.remove(lan);
+    if (!ways.any((w) => w.url == base)) _take(ways.first);
+    await prefer();
+  }
+
+  /// [only]: pranohet vetëm kjo certifikatë, jo edhe ato të sistemit.
+  static http.Client _make(String? ca, {bool only = false}) {
+    final ctx = SecurityContext(withTrustedRoots: !only);
     if (ca != null) ctx.setTrustedCertificatesBytes(utf8.encode(ca));
-    return IOClient(HttpClient(context: ctx)..connectionTimeout = const Duration(seconds: 6));
+    final c = HttpClient(context: ctx)..connectionTimeout = Duration(seconds: only ? 2 : 6);
+    // Brenda rrjetit lidhja është e drejtpërdrejtë, edhe kur kompjuteri ka proxy për internetin.
+    if (only) c.findProxy = (_) => 'DIRECT';
+    return IOClient(c);
   }
 
   static bool _loopback(String host) => const {'localhost', '127.0.0.1', '10.0.2.2'}.contains(host);
@@ -113,6 +183,10 @@ class Api {
         base = '$u';
         local.set('server', base);
         local.set('ca', trust);
+        for (final k in ['lan', 'wan', 'way']) {
+          local.set(k, null);
+        }
+        _clients.clear();
         _client.close();
         _client = _make(trust);
         online.value = true;
@@ -147,7 +221,8 @@ class Api {
 
   void forget() {
     base = '';
-    for (final k in ['server', 'ca']) {
+    _clients.clear();
+    for (final k in ['server', 'ca', 'lan', 'wan', 'way']) {
       local.set(k, null);
     }
   }
@@ -157,19 +232,34 @@ class Api {
     local.set('token', t);
   }
 
-  Future<http.Response> _send(http.BaseRequest q, Duration limit, {String? as}) async {
-    final sent = as ?? token;
-    if (sent != null) q.headers['Authorization'] = 'Bearer $sent';
-    final http.Response r;
+  /// [again]: kërkesa mund të dërgohet edhe te adresa tjetër pa rrezik që të kryhet dy herë.
+  Future<http.Response> _send(http.BaseRequest Function(String base) make, Duration limit, {String? as, bool again = false}) async {
+    final sent = as ?? token, from = base;
+    Future<http.Response> go() async {
+      final q = make(base);
+      if (sent != null) q.headers['Authorization'] = 'Bearer $sent';
+      return await http.Response.fromStream(await _client.send(q)).timeout(limit);
+    }
+
+    http.Response r;
     try {
-      r = await http.Response.fromStream(await _client.send(q)).timeout(limit);
+      r = await go();
     } catch (_) {
-      online.value = false;
-      throw const NetworkError();
+      final found = ways.length > 1 && await _other(from);
+      if (!found || !again) {
+        online.value = found;
+        throw const NetworkError();
+      }
+      try {
+        r = await go();
+      } catch (_) {
+        online.value = false;
+        throw const NetworkError();
+      }
     }
     // 520 e lart: Cloudflare përgjigjet vetë kur serveri ose tuneli pas tij nuk punon.
     if (const {502, 503, 504}.contains(r.statusCode) || r.statusCode >= 520) {
-      online.value = false;
+      online.value = ways.length > 1 && await _other(from);
       throw const NetworkError();
     }
     online.value = true;
@@ -197,19 +287,24 @@ class Api {
 
   /// [key] e bën veprimin të pandashëm: i njëjti çelës nuk kryhet dy herë. [at] është koha kur ndodhi, për veprimet pa internet.
   Future<dynamic> call(String path, {String? method, Object? body, String? key, String? at, String? as}) async {
-    final q = http.Request(method ?? (body == null ? 'GET' : 'POST'), Uri.parse('$base/api$path'));
-    if (body != null) {
-      q.headers['Content-Type'] = 'application/json';
-      q.body = jsonEncode(body);
+    final how = method ?? (body == null ? 'GET' : 'POST'), sending = body == null ? null : jsonEncode(body);
+    http.Request make(String base) {
+      final q = http.Request(how, Uri.parse('$base/api$path'));
+      if (sending != null) {
+        q.headers['Content-Type'] = 'application/json';
+        q.body = sending;
+      }
+      if (key != null) q.headers['Idempotency-Key'] = key;
+      if (at != null) q.headers['Happened-At'] = at;
+      return q;
     }
-    if (key != null) q.headers['Idempotency-Key'] = key;
-    if (at != null) q.headers['Happened-At'] = at;
+
     final who = user;
     // Një raport i gjatë nuk është mungesë interneti.
-    final r = await _send(q, Duration(seconds: path.startsWith('/products/import') ? 180 : path.startsWith('/reports') ? 60 : 12), as: as);
+    final r = await _send(make, Duration(seconds: path.startsWith('/products/import') ? 180 : path.startsWith('/reports') ? 60 : 12), as: as, again: how == 'GET' || key != null || path == '/sales' || path == '/shifts/open');
     if (r.bodyBytes.isEmpty) return null;
     final text = utf8.decode(r.bodyBytes), data = jsonDecode(text);
-    if (q.method == 'GET' && who.isNotEmpty && who == user && !_live(path)) local.setCached(who, path, text);
+    if (how == 'GET' && who.isNotEmpty && who == user && !_live(path)) local.setCached(who, path, text);
     return data;
   }
 
@@ -239,15 +334,14 @@ class Api {
       'pdf' => MediaType('application', 'pdf'),
       _ => throw const Fail('Lejohen vetëm foto (JPG, PNG, WEBP) ose PDF.'),
     };
-    final q = http.MultipartRequest('POST', Uri.parse('$base/api$path'))..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: type));
-    await _send(q, const Duration(seconds: 60));
+    await _send((base) => http.MultipartRequest('POST', Uri.parse('$base/api$path'))..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: type)), const Duration(seconds: 60));
   }
 
-  Future<Uint8List> download(String path, {Duration limit = const Duration(seconds: 60)}) async => (await _send(http.Request('GET', Uri.parse('$base/api$path')), limit)).bodyBytes;
+  Future<Uint8List> download(String path, {Duration limit = const Duration(seconds: 60)}) async => (await _send((base) => http.Request('GET', Uri.parse('$base/api$path')), limit, again: true)).bodyBytes;
 
   /// Dërgon bajtë ashtu siç janë, p.sh. kopjen e një marketi.
   Future<dynamic> send(String path, Uint8List bytes) async {
-    final r = await _send(http.Request('POST', Uri.parse('$base/api$path'))
+    final r = await _send((base) => http.Request('POST', Uri.parse('$base/api$path'))
       ..headers['Content-Type'] = 'application/octet-stream'
       ..bodyBytes = bytes, const Duration(minutes: 10));
     return jsonDecode(utf8.decode(r.bodyBytes));

@@ -1,6 +1,6 @@
 {
 	# Aplikacioni lidhet edhe me adresë IP (p.sh. 192.168.1.10), ku klienti nuk e tregon emrin e serverit.
-	default_sni {$DOMAIN}
+	default_sni {$NO_NAME}
 	skip_install_trust
 	auto_https disable_redirects
 	servers {
@@ -12,7 +12,8 @@
 }
 
 # Me domen të vërtetë certifikata merret vetë nga Let's Encrypt; me IP ose emër lokal krijohet këtu.
-{$DOMAIN} {
+# Adresa e dytë, LAN_ADDRESS, është e njëjta punë brenda rrjetit të marketit, kur bie interneti.
+{$DOMAIN}, {$LAN_ADDRESS} {
 	header Strict-Transport-Security "max-age=31536000"
 	# Vetëm kopja e një marketi është e madhe; e pranon vetëm Super Admin-i.
 	@kopje path /api/admin/restore
@@ -29,7 +30,7 @@
 :80 {
 	# Certifikata e serverit lokal: aplikacioni e merr herën e parë dhe përdoruesi e konfirmon kodin e saj.
 	handle /ca.crt {
-		root {$XDG_DATA_HOME:/data}/caddy/pki/authorities/local
+		root * {$XDG_DATA_HOME:/data}/caddy/pki/authorities/local
 		rewrite * /root.crt
 		file_server
 	}

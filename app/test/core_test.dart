@@ -19,6 +19,10 @@ class Fake {
   (int, Object) Function(String path, Map<String, dynamic> body) reply = (_, _) => (200, {'number': 7});
   Future<void> start() async {
     s = await HttpServer.bind('127.0.0.1', 0);
+    listen();
+  }
+
+  void listen() {
     s.listen((r) async {
       final body = jsonDecode(await utf8.decodeStream(r).then((t) => t.isEmpty ? '{}' : t)) as Map<String, dynamic>;
       calls.add((r.uri.path, body));
@@ -82,6 +86,42 @@ void main() {
     for (final x in ['', 'http://192.168.1.10', 'https://a:b@c.com']) {
       expect(() => Api.candidates(x), throwsA(isA<Fail>()), reason: x);
     }
+  });
+
+  test('dy adresa: rrjeti lokal kur bie interneti, dhe anasjelltas', () async {
+    HttpOverrides.global = null;
+    final wan = Fake(), lan = Fake(), db = await Local.open(':memory:');
+    await wan.start();
+    await lan.start();
+    const both = <String, Object?>{};
+    for (final f in [wan, lan]) {
+      f.reply = (path, _) => path.endsWith('/info') ? (200, {'app': 'marketetos', 'api': 1, 'level': kLevel}) : (200, both);
+    }
+    final w = 'http://127.0.0.1:${wan.s.port}', l = 'http://127.0.0.1:${lan.s.port}';
+    db.set('server', w);
+    final api = Api(db);
+    await api.learn();
+    expect(api.ways.length, 1, reason: 'serveri nuk ka adresë lokale');
+    db.setJson('lan', {'url': l});
+    await api.prefer();
+    expect((api.base, api.inside), (l, true));
+    // Pajisja del nga marketi.
+    final port = lan.s.port;
+    await lan.s.close(force: true);
+    await api.call('/products');
+    expect((api.base, api.online.value), (w, true));
+    // Bie interneti, por pajisja është në market.
+    lan.s = await HttpServer.bind('127.0.0.1', port);
+    lan.listen();
+    await wan.s.close(force: true);
+    await expectLater(api.call('/customers', body: {}), throwsA(isA<NetworkError>()), reason: 'pa çelës nuk dërgohet dy herë');
+    expect((api.base, api.online.value), (l, true));
+    await api.call('/customers', body: {}, key: 'k');
+    expect(lan.calls.where((c) => c.$1 == '/api/customers').length, 1);
+    expect(Api(db).base, l, reason: 'mbahet mend pas rihapjes');
+    await lan.s.close(force: true);
+    await expectLater(api.call('/products'), throwsA(isA<NetworkError>()));
+    expect(api.online.value, isFalse);
   });
 
   group('radha pa internet', () {
