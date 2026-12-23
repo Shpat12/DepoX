@@ -47,3 +47,4 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 6. **Leximi i faturave nga PDF dhe foto.** Plani i plotë është te [FATURAT.md](FATURAT.md); ende nuk është ndërtuar. Gjuhë të tjera.
 7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
 8. **Puna në rrjet lokal pa server**: pajisjet e marketit punojnë bashkë dhe e zgjedhin vetë kryesoren. Plani i plotë është te [RRJETI-LOKAL.md](RRJETI-LOKAL.md); ende nuk është ndërtuar, pret gjërat e tjera që shtohen para tij.
+9. **Skanimi me kamerë dhe distributori i ri te «Prano mallin».** Plani është te [FURNIZIMI.md](FURNIZIMI.md); ende nuk është ndërtuar.

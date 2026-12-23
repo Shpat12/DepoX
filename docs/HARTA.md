@@ -93,7 +93,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
 | Testet e vogla të aplikacionit | `app/test/` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `drive.dart` mjetet |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` skanimi me kamerë (kamerë e rreme), `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
@@ -114,3 +114,4 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 - [RRJETI-LOKAL.md](RRJETI-LOKAL.md): pajisjet punojnë bashkë në rrjetin e marketit kur serveri nuk arrihet.
 - [FATURAT.md](FATURAT.md): fatura e furnizimit lexohet nga PDF ose foto dhe mbush pranimin e mallit.
+- [FURNIZIMI.md](FURNIZIMI.md): kamera dhe distributori i ri gjatë pranimit të mallit.
