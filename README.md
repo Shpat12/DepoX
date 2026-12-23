@@ -199,4 +199,10 @@ Provat e plota hapin aplikacionin e vërtetë, secila mbi një server demo të f
 cd app && flutter test integration_test/full_test.dart -d linux --dart-define=SERVER=localhost:8080
 ```
 
+Simulimi: pesë markete punojnë 42 ditë me orë të përshpejtuar (libfaketime) dhe çdo mbrëmje një llogari e pavarur krahasohet me programin deri në cent. `ngarkesa.py` mat sa shitje në sekondë përballon serveri. Vetëm mbi një server prove:
+
+```bash
+python3 simulimi/simulo.py http://localhost:8100 /tmp/simclock 42
+```
+
 Arkitektura, rregullat e biznesit dhe hapat e ardhshëm: [docs/PLANI.md](docs/PLANI.md).
