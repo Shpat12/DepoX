@@ -51,10 +51,13 @@ class Clock:
             open(CLOCK, 'w').write('%+d' % round(t.timestamp() - time.time()))
             for _ in range(40):
                 time.sleep(.2)
-                c = http.client.HTTPConnection(BASE.hostname, BASE.port, timeout=10)
-                c.request('GET', '/api/info')
-                r = c.getresponse()
-                r.read()
+                try:
+                    c = http.client.HTTPConnection(BASE.hostname, BASE.port, timeout=10)
+                    c.request('GET', '/api/info')
+                    r = c.getresponse()
+                    r.read()
+                except (http.client.HTTPException, OSError):
+                    continue  # kur ora kërcen, serveri e mbyll lidhjen si të vjetër
                 seen = datetime.strptime(r.getheader('Date'), '%a, %d %b %Y %H:%M:%S GMT').replace(tzinfo=timezone.utc)
                 if abs((seen - t).total_seconds()) < 20:
                     time.sleep(1.2)  # edhe databaza ta lexojë
@@ -85,8 +88,11 @@ class Market:
     # ── lidhja ──
     def call(self, who, method, path, body=None, ok=True, key=None, at=None):
         s, raw = http_(method, path, body, self.tok[who], key, at)
+        # Skedari Excel hapet para kontrollit: në bajtët e ngjeshur tri shkronja dalin edhe rastësisht.
+        z = zipfile.ZipFile(io.BytesIO(raw)) if raw[:2] == b'PK' else None
+        seen = b''.join(z.read(x) for x in z.namelist()) if z else raw
         for other in range(1, 6):
-            if other != self.n and f'M{other}Q'.encode() in raw:
+            if other != self.n and f'M{other}Q'.encode() in seen:
                 self.bad(f'{path} tregon të dhënat e marketit {other}')
         r = json.loads(raw) if raw[:1] in b'{["' and raw else raw
         if ok is True and s != 200:
