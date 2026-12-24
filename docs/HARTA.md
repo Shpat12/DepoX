@@ -82,6 +82,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Databaza në pajisje dhe çelësi i saj | `app/lib/core/local.dart`, `app/lib/core/vault.dart` |
 | Skaneri USB, kamera, barkodi i peshores | `app/lib/pages/pos.dart`, `app/lib/scanner.dart`, `app/lib/core/barcode.dart` |
 | Skedarët dhe fotot e faturave | `app/lib/files.dart` |
+| Përditësimi i aplikacionit | `app/lib/core/update.dart`, `app/lib/pages/update.dart`; Android `MainActivity.kt`, Windows `app/packaging/windows.iss`; publikimi `.github/workflows/publiko.yml`; prova e vërtetë `perditesimi.yml` me `app/packaging/perditesimi/` |
 | Datat dhe leximi i JSON | `app/lib/core/dates.dart`, `app/lib/core/json.dart`; në server `core/Range.java`, `core/JsonConfig.java` |
 | Printeri dhe kuponi | `app/lib/core/print.dart` |
 | Llogaritja e parave | `app/lib/core/money.dart` dhe `core/Money.java`: duhet të japin të njëjtin rezultat |

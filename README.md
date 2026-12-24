@@ -52,7 +52,7 @@ Me `APP_DEMO=true` krijohet një market shembull me llogaritë `pronari`, `arket
 
 ## 2. Aplikacioni
 
-Instaluesit krijohen te GitHub: **Actions → Instaluesit → Run workflow**, dhe shkarkohen në fund të faqes së atij ekzekutimi.
+Instaluesit krijohen te GitHub: **Actions → Instaluesit → Run workflow**, dhe shkarkohen në fund të faqes së atij ekzekutimi. Me **Publiko instaluesin** dalin te «Releases», prej nga i marrin aplikacionet e instaluara. Para çdo versioni të ri rritet `version` te `app/pubspec.yaml`, edhe numri pas `+`.
 
 | Pajisja | Skedari |
 |---|---|
@@ -89,6 +89,8 @@ docker compose up -d --build
 
 Të dhënat mbeten; databaza përditësohet vetë. Dosja duhet të ketë të njëjtin emër si më parë, ose te `.env` të jetë i njëjti `COMPOSE_PROJECT_NAME`, përndryshe Docker nis një databazë të re bosh.
 
+**Aplikacioni** (nga 1.4.0, Windows dhe Android) e gjen vetë versionin e ri një herë në ditë dhe instalohet me «Përditëso», ose te Cilësimet → «Shiko për version të ri». Të dhënat në pajisje mbeten. Nuk fillon me arkë të hapur, me punë pa dërguar, ose kur serveri është më i vjetër se ç'duhet. Instaluesit merren nga «Releases» e këtij projekti dhe kontrollohen me SHA-256; prandaj mbroni llogarinë GitHub me dy hapa. iPhone përditësohet vetëm nga App Store ose TestFlight.
+
 Kur serveri ndërron adresë, prekni «Pa internet» lart ose «Dil», pastaj **Ndërro adresën**. Shitjet e padërguara mbeten në pajisje dhe dërgohen pas kyçjes.
 
 ### Pa internet
@@ -121,7 +123,12 @@ Te **Cilësimet → Kuponi fiskal** ka tri gjendje: i fikur, provë dhe i vërte
 
 ### Nënshkrimi
 
-- **Android:** pa çelës, APK-ja është vetëm për provë dhe nuk përditësohet dot me një version tjetër. Krijoni një çelës me alias `marketetos`, **ruajeni në dy vende**, dhe vendosni te GitHub Secrets `ANDROID_KEYSTORE_BASE64` dhe `ANDROID_KEYSTORE_PASSWORD`.
+- **Android:** pa çelës, APK-ja është vetëm për provë dhe nuk përditësohet dot me një version tjetër. Krijoni një çelës me alias `marketetos` (fjalëkalimi vetëm me shkronja dhe numra), **ruajeni në dy vende jashtë kësaj dosjeje**, dhe vendosni te GitHub Secrets `ANDROID_KEYSTORE_BASE64` dhe `ANDROID_KEYSTORE_PASSWORD`. Pa këtë çelës «Publiko instaluesin» e refuzon APK-në.
+
+```bash
+docker run --rm -it -v "${PWD}:/k" eclipse-temurin:21-jre keytool -genkeypair -v -keystore /k/marketetos.jks -alias marketetos -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=MarketetOS"
+```
+
 - **iPhone:** duhet llogari Apple Developer. Pa të, skedari i ndërtuar nuk instalohet dot në telefon.
 - **Windows:** pa certifikatë nënshkrimi, Windows paralajmëron në instalim: «More info → Run anyway».
 

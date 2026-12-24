@@ -224,6 +224,7 @@ class Updater extends ChangeNotifier {
     try {
       await _android.invokeMethod<void>('install', f.path);
     } on PlatformException catch (e) {
+      debugPrint('Instalimi: ${e.code} ${e.message}');
       throw Fail(switch (e.code) {
         'cancelled' => 'Përditësimi u anulua. Versioni i tanishëm vazhdon të punojë.',
         'key' => 'Ky version është nënshkruar me një çelës tjetër, prandaj Android-i nuk e vendos mbi të tanishmin. Dërgoni punën te serveri, çinstaloni aplikacionin dhe instalojeni të riun nga faqja e shkarkimit.',

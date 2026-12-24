@@ -14,7 +14,7 @@ def adb(*a, ok=True):
 
 
 def log():
-    return adb('logcat', '-d', '-s', 'flutter:*', 'AndroidRuntime:E')
+    return adb('logcat', '-d', '-s', 'flutter:*', 'AndroidRuntime:E', 'PackageManager:*', 'PackageInstaller:*', 'PackageInstallerSession:*')
 
 
 def wait(text, s=120):
