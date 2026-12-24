@@ -30,11 +30,10 @@ class Reading {
 
 /// Leximi nga foto është opsion i pajisjes: modeli punon këtu, pa internet, dhe zë memorie vetëm gjatë leximit.
 bool get photoReading => local.flag('ocr');
-OcrModel? _model;
 
 typedef _Page = ({List<Word> words, ui.Image? picture});
 
-Future<List<_Page>> _read(BuildContext context, Doc d) async {
+Future<List<_Page>> _read(BuildContext context, Doc d, void Function(String) say) async {
   final photos = <Uint8List>[];
   if (d.name.toLowerCase().endsWith('.pdf')) {
     final words = await pdfWords(d.bytes);
@@ -44,24 +43,24 @@ Future<List<_Page>> _read(BuildContext context, Doc d) async {
     photos.add(d.bytes);
   }
   if (!photoReading) {
-    if (!context.mounted || !await ask(context, 'Leximi nga foto', text: 'Fatura lexohet në këtë pajisje, pa internet. Zgjat disa sekonda dhe përdor deri 1 GB memorie, vetëm gjatë leximit. Mund ta fikni te Cilësimet.', submit: 'Ndize', onOk: (_) async {})) throw const Fail('Leximi nga foto është i fikur.');
+    if (!context.mounted || !await ask(context, 'Leximi nga foto', text: 'Fatura lexohet në këtë pajisje, pa internet. Zgjat disa sekonda dhe përdor deri 1 GB memorie, vetëm gjatë leximit. Kur pajisja nuk mundet, fatura i dërgohet një pajisjeje tjetër të marketit, ose serverit tuaj; ata nuk e ruajnë. Mund ta fikni te Cilësimet.', submit: 'Ndize', onOk: (_) async {})) throw const Fail('Leximi nga foto është i fikur.');
     local.setFlag('ocr', true);
   }
-  _model ??= OcrModel(
-    (await rootBundle.load('assets/ocr/det.onnx')).buffer.asUint8List(), (await rootBundle.load('assets/ocr/rec.onnx')).buffer.asUint8List(), await rootBundle.loadString('assets/ocr/shkronjat.txt'),
-  );
   final out = <_Page>[];
+  var helper = '';
   for (final p in photos) {
     final OcrPage r;
     try {
-      r = await readPhoto(_model!, p);
+      final x = await photoReader(p, say);
+      r = x.page;
+      if (x.by.isNotEmpty) helper = x.by;
     } on FormatException {
       throw const Fail('Fotoja nuk u hap. Provoni një tjetër.');
     }
     if (r.words.length < 12 || r.sure < .75) throw const Fail('Fotoja nuk lexohet mirë. Vendoseni faturën në dritë, drejt dhe tërë brenda pamjes, dhe fotografojeni përsëri.');
     out.add((words: r.words, picture: await decodeImageFromList(r.picture)));
   }
-  _model = null;
+  if (helper.isNotEmpty) toast('Faturën e lexoi ${helper == 'serveri' ? helper : '«$helper»'}.');
   return out;
 }
 
@@ -69,17 +68,18 @@ Future<List<_Page>> _read(BuildContext context, Doc d) async {
 Future<Reading?> readInvoiceFile(BuildContext context, {required List<J> products, required List<J> suppliers, required String supplier, required Future<String?> Function(String name, String tax) addSupplier, Future<J?> Function(String name, String barcode)? addProduct}) async {
   final d = await pickInvoice(context);
   if (d == null || !context.mounted) return null;
-  final pages = await _waiting(context, () => _read(context, d));
+  final pages = await _waiting(context, (say) => _read(context, d, say));
   if (pages == null || !context.mounted) return null;
   return modal<Reading>(context, 'Kontrolloni faturën', wide: true, (m) => _Review(d, pages, products, suppliers, supplier, addSupplier, addProduct));
 }
 
-Future<T?> _waiting<T>(BuildContext context, Future<T> Function() f) async {
+Future<T?> _waiting<T>(BuildContext context, Future<T> Function(void Function(String) say) f) async {
   final nav = Navigator.of(context, rootNavigator: true);
+  final text = ValueNotifier('Po lexohet fatura…');
   var open = true;
-  showDialog<void>(context: context, barrierDismissible: false, builder: (_) => PopScope(canPop: false, child: Dialog(child: Padding(padding: const EdgeInsets.all(26), child: Row(mainAxisSize: MainAxisSize.min, children: const [SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3)), SizedBox(width: 16), Flexible(child: Text('Po lexohet fatura…'))]))))).then((_) => open = false).ignore();
+  showDialog<void>(context: context, barrierDismissible: false, builder: (_) => PopScope(canPop: false, child: Dialog(child: Padding(padding: const EdgeInsets.all(26), child: Row(mainAxisSize: MainAxisSize.min, children: [const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3)), const SizedBox(width: 16), Flexible(child: ValueListenableBuilder(valueListenable: text, builder: (_, s, _) => Text(s)))]))))).then((_) => open = false).ignore();
   try {
-    return await f();
+    return await f((s) => text.value = s);
   } on Exception catch (e) {
     fail(e);
     return null;
@@ -254,7 +254,7 @@ class _ReviewState extends State<_Review> {
       if (pages.any((p) => p.picture != null)) Btn('Shto faqen tjetër', () async {
         final d = await pickInvoice(context);
         if (d == null || !context.mounted) return;
-        final more = await _waiting(context, () => _read(context, d));
+        final more = await _waiting(context, (say) => _read(context, d, say));
         if (more == null || !mounted) return;
         setState(() {
           pages.addAll(more);

@@ -149,6 +149,12 @@ class ApiTest {
                 assertNotNull(a, "Pa @Access: " + m);
                 business |= a.kind() == Access.Kind.BUSINESS;
             }
+            // Pa transaksion lejohet vetëm kur klasa nuk ka si ta prekë databazën: asnjë varësi nga jashtë.
+            if (c == com.marketetos.supply.ReadController.class) {
+                for (var k : c.getDeclaredConstructors()) assertEquals(0, k.getParameterCount(), "Kjo klasë punon pa RLS dhe nuk guxon të marrë shërbime");
+                for (var f : c.getDeclaredFields()) assertNull(f.getAnnotation(org.springframework.beans.factory.annotation.Autowired.class), "" + f);
+                continue;
+            }
             if (business) assertNotNull(c.getAnnotation(Transactional.class), "Pa @Transactional (pa RLS): " + c);
         }
     }
@@ -435,6 +441,31 @@ class ApiTest {
         assertEquals(400, upload(m.owner, id, "MZ\u0090 program"));
         assertEquals(200, upload(m.owner, id, "%PDF-1.7 fatura"));
         m.owner.get("/supply/purchases/" + id).ok();
+    }
+
+    /** Fotoja lexohet vetëm për kë pranon mall; çdo gjë tjetër refuzohet pa e ngarkuar modelin. */
+    @Test
+    void serverReadsAnInvoicePhoto() throws Exception {
+        Market m = new Market();
+        byte[] photo = java.nio.file.Files.readAllBytes(java.nio.file.Path.of("../app/test/fatura/foto.jpg"));
+        var r = photo(m.owner, photo);
+        assertEquals(200, r.statusCode(), r.body());
+        var d = json.readTree(r.body());
+        assertTrue(d.get("words").size() > 40 && d.get("sure").asDouble() > .9, r.body().substring(0, 300));
+        assertEquals(400, photo(m.owner, "jo foto".getBytes()).statusCode());
+        assertEquals(400, photo(m.owner, java.util.Arrays.copyOf(photo, 60)).statusCode());
+        var big = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(9000, 40, java.awt.image.BufferedImage.TYPE_3BYTE_BGR), "jpg", big);
+        assertEquals(400, photo(m.owner, big.toByteArray()).statusCode());
+    }
+
+    private HttpResponse<String> photo(Client c, byte[] b) throws Exception {
+        var body = new java.io.ByteArrayOutputStream();
+        body.write("--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".getBytes());
+        body.write(b);
+        body.write("\r\n--x--\r\n".getBytes());
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/supply/read")).header("Authorization", "Bearer " + c.token)
+                .header("Content-Type", "multipart/form-data; boundary=x").POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private int upload(Client c, String purchase, String content) throws Exception {

@@ -1,18 +1,32 @@
 # Leximi i faturave nga PDF dhe foto
 
-**Gjendja, 23 dhjetor 2026: i ndërtuar.** Punon në vetë pajisjen (Windows, Linux, Android, iPhone), pa internet dhe pa server. **Nuk është provuar me asnjë faturë të vërtetë**; provat janë me fatura të shpikura.
+**Gjendja, 23 dhjetor 2026: i ndërtuar.** Punon në vetë pajisjen (Windows, Linux, Android, iPhone), pa internet dhe pa server; nga 24 dhjetori edhe me ndihmën e një pajisjeje tjetër ose të serverit. **Nuk është provuar me asnjë faturë të vërtetë**; provat janë me fatura të shpikura.
 
 | Pjesa | Ku |
 |---|---|
 | PDF me tekst → fjalë | `app/lib/core/pdf.dart` (PDFium, pa model) |
 | Foto ose PDF e skanuar → fjalë | `app/lib/core/ocr.dart`, modeli te `app/assets/ocr/` (6 MB) |
+| Kush e lexon foton | `app/lib/core/read.dart`; te serveri `supply/ReadController.java`, `supply/Ocr.java` |
 | Fjalët → rreshta, matematika, lidhja me produktet | `app/lib/core/invoice.dart` |
 | Kontrolli nga njeriu | `app/lib/pages/invoice.dart` |
 | Emrat dhe paketimi për secilin distributor | tabela `supplier_names`, `/supply/names` te `SupplyController.java` |
 | Fotoja që pret internetin | tabela `files` në pajisje, `keep` te `core/offline.dart` |
-| Provat | `app/test/invoice_test.dart`, `app/integration_test/invoice_test.dart`; matja: `app/test/fatura_masa.dart` |
+| Provat | `app/test/invoice_test.dart`, `app/integration_test/invoice_test.dart`; kur pajisja nuk mundet: `read_test.dart`, `reader_test.dart`; matja: `app/test/fatura_masa.dart` |
 
-**Ndryshimi nga plani:** modeli që fitoi është aq i vogël sa punon edhe në telefon. Prandaj fotoja nuk i dërgohet askujt: as serverit, as një PC-je. Pjesa «Ku punon» më poshtë mbetet vetëm si ide për telefona shumë të dobët.
+**Ndryshimi nga plani:** modeli që fitoi është aq i vogël sa punon edhe në telefon. Prandaj pajisja e lexon vetë, dhe fotoja largohet prej saj vetëm kur ajo nuk mundet.
+
+### Kur pajisja nuk mundet vetë
+
+`app/lib/core/read.dart` e provon me këtë radhë:
+
+1. **Vetë pajisja**, kur ka 500 MB memorie të lirë dhe aplikacioni nuk i është mbyllur më parë gjatë një leximi.
+2. **Një pajisje tjetër e marketit** në rrjetin lokal, kompjuterët para telefonave (`Lan.askRead`, i enkriptuar me çelësin e marketit). Punon edhe pa server.
+3. **Serveri**: `POST /api/supply/read` (`ReadController`, `Ocr.java`), një lexim njëherësh, vetëm kur ka 600 MB të lira.
+4. Përsëri vetë pajisja, nëse memoria mjafton. Përndryshe thuhet arsyeja dhe malli shkruhet me dorë.
+
+Problem quhet: pak memorie, modeli që dështon, ose më shumë se 45 sekonda. Fotoja e turbullt nuk dërgohet, sepse të gjithë kanë të njëjtin model. Askush nuk e ruan foton.
+
+`Ocr.java` dhe `ocr.dart` bëjnë të njëjtat hapa; një ndryshim te njëri bëhet edhe te tjetri. Me 45 foto të shpikura serveri lexoi 988 nga 1.080 rreshta, pajisja 965. Te Docker-i `/tmp` nuk lejon programe, prandaj biblioteka del te `/app/native` (`Dockerfile`).
 
 ## Qëllimi
 

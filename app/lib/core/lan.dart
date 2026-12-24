@@ -98,6 +98,8 @@ class Peer {
 
   /// Deri ku ka marrë nga secila pajisje.
   Map<String, int>? have;
+  /// Kompjuterët ndihmojnë të parët; telefoni i tjetrit punon me bateri.
+  bool pc = false;
   bool get near => seen != null && DateTime.now().difference(seen!).inSeconds < 25;
 }
 
@@ -417,7 +419,7 @@ class Lan extends ChangeNotifier {
     return null;
   }
 
-  Map<String, dynamic> _hail() => {'v': _version, 'dev': me, 'name': name, 'port': port, 'have': _have};
+  Map<String, dynamic> _hail() => {'v': _version, 'dev': me, 'name': name, 'port': port, 'have': _have, 'pc': !(Platform.isAndroid || Platform.isIOS)};
 
   List<Map<String, dynamic>> _missing(Map<String, int> have) {
     final out = <Map<String, dynamic>>[];
@@ -442,6 +444,7 @@ class Lan extends ChangeNotifier {
       ..address = address
       ..port = m.i('port')
       ..seen = DateTime.now();
+    if (m.has('pc')) p.pc = m.b('pc');
     if (m.has('have')) p.have = {for (final e in m.j('have').m.entries) e.key: (e.value as num).toInt()};
     if (!was) notifyListeners();
     return p;
@@ -462,7 +465,17 @@ class Lan extends ChangeNotifier {
         final m = _openSealed(b.takeBytes());
         final key = _used, p = m == null ? null : _met(m, q.connectionInfo!.remoteAddress.address);
         if (p == null) return;
-        _take(m!.l('events'), _map(m.m['after']));
+        if (m!.has('read')) {
+          Map<String, dynamic>? page;
+          try {
+            page = await reader?.call(base64Decode(m.s('read')));
+          } catch (_) {
+            // Fotoja ose modeli: kërkuesi provon dikë tjetër.
+          }
+          q.response.add(_seal({..._hail(), 'page': ?page}, key));
+          return;
+        }
+        _take(m.l('events'), _map(m.m['after']));
         q.response.add(_seal({..._hail(), 'after': p.have ?? const {}, 'events': _missing(p.have ?? const {})}, key));
       } finally {
         _busy--;
@@ -501,6 +514,31 @@ class Lan extends ChangeNotifier {
       if (got.length < _batch && _missing(p.have ?? const {}).isEmpty) return true;
     }
     return true;
+  }
+
+  /* ── Leximi i faturës për një pajisje që nuk mundet vetë ── */
+
+  /// Lexon një foto; null kur kjo pajisje është e zënë ose s'ka memorie.
+  Future<Map<String, dynamic>?> Function(Uint8List photo)? reader;
+
+  List<Peer> get helpers => [for (final p in near) if (p.address.isNotEmpty) p]..sort((a, b) => a.pc == b.pc ? 0 : a.pc ? -1 : 1);
+
+  Future<Map<String, dynamic>?> askRead(Peer p, Uint8List photo) async {
+    if (_key == null) return null;
+    try {
+      final q = await _http.post(p.address, p.port, '/').timeout(const Duration(seconds: 2)), body = _seal({..._hail(), 'read': base64Encode(photo)});
+      q.contentLength = body.length;
+      q.add(body);
+      final r = await q.close().timeout(const Duration(seconds: 90)), b = BytesBuilder(copy: false);
+      await for (final part in r.timeout(const Duration(seconds: 10))) {
+        b.add(part);
+        if (b.length > 12 << 20) return null;
+      }
+      final m = _openSealed(b.takeBytes());
+      return m != null && m.s('dev') == p.id && m.m['page'] is Map ? _map(m.m['page']) : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Adresat që nuk përgjigjen provohen gjithnjë më rrallë.

@@ -1,6 +1,9 @@
 **/target
 **/build
-app
+app/*
+!app/assets
+app/assets/*
+!app/assets/ocr
 .git
 .env
 backups

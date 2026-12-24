@@ -347,6 +347,12 @@ class Api {
     await _send((base) => http.MultipartRequest('POST', Uri.parse('$base/api$path'))..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name, contentType: type)), const Duration(seconds: 60), as: as);
   }
 
+  /// Dërgon një foto JPG dhe pret përgjigjen. Serveri lexon një nga një, prandaj pritja mund të jetë e gjatë.
+  Future<dynamic> photo(String path, Uint8List jpg) async {
+    final r = await _send((base) => http.MultipartRequest('POST', Uri.parse('$base/api$path'))..files.add(http.MultipartFile.fromBytes('file', jpg, filename: 'fatura.jpg', contentType: MediaType('image', 'jpeg'))), const Duration(seconds: 120), again: true);
+    return jsonDecode(utf8.decode(r.bodyBytes));
+  }
+
   Future<Uint8List> download(String path, {Duration limit = const Duration(seconds: 60)}) async => (await _send((base) => http.Request('GET', Uri.parse('$base/api$path')), limit, again: true)).bodyBytes;
 
   /// Dërgon bajtë ashtu siç janë, p.sh. kopjen e një marketi.

@@ -10,6 +10,7 @@ import 'core/lan.dart';
 import 'core/local.dart';
 import 'core/offline.dart';
 import 'core/print.dart';
+import 'core/read.dart';
 import 'core/session.dart';
 import 'core/spare.dart';
 import 'files.dart';
@@ -34,6 +35,7 @@ Future<void> boot([String? dbPath]) async {
   api = Api(local);
   offline = Offline(local, api);
   lan = Lan(local, api, offline);
+  photoReader = PhotoReader(local, api, lan);
   printer = PrintService(local);
   fiscal = Fiscal(local);
   spare = Spare(local, offline);

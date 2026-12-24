@@ -11,6 +11,7 @@ import 'lan.dart';
 import 'local.dart';
 import 'money.dart';
 import 'offline.dart';
+import 'read.dart';
 import 'spare.dart';
 
 enum Stage { opening, server, setup, login, ready }
@@ -19,6 +20,7 @@ late final Local local;
 late final Api api;
 late final Offline offline;
 late final Lan lan;
+late final PhotoReader photoReader;
 late final Session session;
 late final Fiscal fiscal;
 late final Spare spare;
