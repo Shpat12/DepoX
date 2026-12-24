@@ -77,6 +77,9 @@ jobs:
           keytool -genkeypair -keystore tjeter.jks -alias x -keyalg RSA -validity 10 -dname CN=Tjeter -storepass prova123456
           tools=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           $tools/apksigner sign --ks tjeter.jks --ks-pass pass:prova123456 --out c.apk b.apk
+          # I njëjti çelës për të vjetrin dhe të riun, i krijuar me komandën e README-së: ai i ndërtimit ndryshon çdo herë.
+          printf 'prova123456\nprova123456\n' | keytool -genkeypair -v -keystore marketetos.jks -alias marketetos -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=MarketetOS"
+          for f in a b; do $tools/apksigner sign --ks marketetos.jks --ks-key-alias marketetos --ks-pass pass:prova123456 $f.apk; done
           for f in a b c; do $tools/apksigner verify --print-certs $f.apk | grep -E 'SHA-256' | head -1; $tools/aapt2 dump badging $f.apk | head -1; done
           rm -rf build/app/intermediates && df -h / && ls -l *.apk
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
