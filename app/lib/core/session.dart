@@ -13,6 +13,7 @@ import 'money.dart';
 import 'offline.dart';
 import 'read.dart';
 import 'spare.dart';
+import 'update.dart';
 
 enum Stage { opening, server, setup, login, ready }
 
@@ -21,6 +22,7 @@ late final Api api;
 late final Offline offline;
 late final Lan lan;
 late final PhotoReader photoReader;
+late final Updater updater;
 late final Session session;
 late final Fiscal fiscal;
 late final Spare spare;
@@ -271,6 +273,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         if (_ticks++ % 4 == 0) await api.prefer();
         if (_ticks % 20 == 1 && api.online.value) await lan.hello().onError<ApiError>((_, _) {});
         if (_warmed == null || DateTime.now().difference(_warmed!).inMinutes >= 15) await warm();
+        unawaited(updater.daily());
       }
     } catch (_) {
       // Pa lidhje: provohet përsëri pas pak.

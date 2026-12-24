@@ -34,6 +34,14 @@ Name: "{autodesktop}\MarketetOS"; Filename: "{app}\marketetos.exe"; Tasks: deskt
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MarketetOS"; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=MarketetOS dir=in action=allow profile=private,domain program=""{app}\marketetos.exe"""; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "{app}\marketetos.exe"; Description: "Hap MarketetOS"; Flags: nowait postinstall skipifsilent
+; Përditësimi nga vetë programi (/SILENT /UPDATE=1): në fund hapet përsëri, me të drejtat e përdoruesit.
+Filename: "{app}\marketetos.exe"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=MarketetOS"; Flags: runhidden; RunOnceId: "firewall"; Check: IsAdminInstallMode
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:UPDATE|0}') = '1');
+end;

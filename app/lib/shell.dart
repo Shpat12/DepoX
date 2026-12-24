@@ -23,6 +23,7 @@ import 'pages/shifts.dart';
 import 'pages/staff.dart';
 import 'pages/stock.dart';
 import 'pages/supply.dart';
+import 'pages/update.dart';
 import 'theme.dart';
 import 'ui.dart';
 
@@ -156,6 +157,7 @@ class _ShellState extends State<Shell> {
         Note('${pending.length} veprime presin prej ${waited.inHours >= 24 ? '${waited.inDays} ditësh' : '${waited.inHours} orësh'} dhe gjenden vetëm në këtë pajisje. Lidheni me internetin që të dërgohen.', bad: waited.inHours >= 24),
       if (_clock() case final x?) Note(x, bad: true),
       if (local.locked.isNotEmpty && at.id != 'settings') Note('Të dhënat e mëparshme të kësaj pajisjeje janë të kyçura. I hap pronari te Cilësimet.', bad: true, trailing: Btn('Cilësimet', () => page.value = 'settings', small: true)),
+      if (at.id != 'pos') const UpdateNote(),
       if (spare.problem case final x? when at.id != 'settings') Note(x, bad: true),
       if (session.me.b('subscriptionExpired')) const Note('Abonimi ka skaduar. Të dhënat i shihni, por nuk mund të regjistroni shitje. Kontaktoni administratorin.', bad: true),
       if (at.id == 'home' && session.me.s('kind') == 'owner' && !session.oldServer)

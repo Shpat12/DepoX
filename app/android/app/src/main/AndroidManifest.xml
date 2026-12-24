@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Versioni i ri instalohet nga vetë aplikacioni; Android-i e pyet përdoruesin. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="MarketetOS"
@@ -25,6 +27,8 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Jo e hapur: përgjigjen e instalimit e dërgon vetëm sistemi. -->
+        <receiver android:name=".InstallStatus" android:exported="false"/>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

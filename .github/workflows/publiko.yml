@@ -25,5 +25,13 @@ jobs:
           # Vetëm një ndërtim i instaluesve që i kaloi të gjitha provat.
           [[ "$result" == success && "$path" == .github/workflows/instaluesit.yml* ]]
           gh run download "$RUN" -n "$P" -D dalja
-          cd dalja && ls -l && sha256sum *
-          gh release create "$P-$V" * --target "$GITHUB_SHA" --title "MarketetOS $V për $P" --notes "Version prove, i ndërtuar nga $sha. SHA-256: $(sha256sum * | cut -d' ' -f1 | paste -sd' ')"
+          cd dalja && rm -f *.aab && ls -l && sha256sum *
+          # Një APK me çelësin e provës nuk vendoset dot mbi versionin e mëparshëm: nuk publikohet për përditësim.
+          if [ "$P" = android ]; then
+            certs=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs *.apk); echo "$certs"
+            if grep -qi 'CN=Android Debug' <<<"$certs"; then echo "::error::APK-ja nuk është nënshkruar me çelësin tuaj"; exit 1; fi
+          fi
+          # Aplikacioni e lexon këtë rresht dhe kërkon serverin e duhur para përditësimit.
+          level=$(gh api "repos/$GH_REPO/contents/app/lib/core/api.dart?ref=$sha" -H 'Accept: application/vnd.github.raw' | sed -n 's/^const kLevel = \([0-9]*\);.*/\1/p')
+          [[ "$level" =~ ^[0-9]+$ ]]
+          gh release create "$P-$V" * --target "$GITHUB_SHA" --title "MarketetOS $V për $P" --notes "Version prove, i ndërtuar nga $sha. SHA-256: $(sha256sum * | cut -d' ' -f1 | paste -sd' '). Niveli i serverit: $level"

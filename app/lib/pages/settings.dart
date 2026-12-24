@@ -17,6 +17,7 @@ import '../ui.dart';
 import 'fiscal.dart';
 import 'safety.dart';
 import 'secure.dart';
+import 'update.dart';
 
 final themeMode = ValueNotifier(ThemeMode.system);
 
@@ -66,6 +67,14 @@ class _DeviceState extends State<_Device> with Busy {
                 final left = offline.of(session.businessId).length;
                 toast(left > 0 ? '$left ende të padërguara.' : 'Të gjitha u dërguan.', bad: left > 0);
               }), busy: busy),
+          if (updater.supported) ...[
+            Check('Shiko çdo ditë nëse ka version të ri', updater.auto, (v) => setState(() => updater.auto = v)),
+            Align(alignment: Alignment.centerLeft, child: Btn('Shiko për version të ri', () => run(() async {
+                  final r = await updater.check();
+                  if (r == null) return toast('Keni versionin e fundit.');
+                  if (context.mounted) await updateNow(context, r);
+                }), busy: busy, small: true)),
+          ],
           FutureBuilder(future: info, builder: (_, s) => Muted('Serveri ${Uri.parse(api.base).host}${api.inside ? ' (rrjeti lokal)' : ''}, versioni ${s.data?.version ?? ''}')),
         ]));
       });
