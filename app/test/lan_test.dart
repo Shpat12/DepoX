@@ -12,7 +12,7 @@ class Server {
   HttpServer? s;
   int port = 0;
   final done = <String, String>{}; // id → rruga
-  double stock = 100;
+  double stock = 100, debt = 10;
   String? refuse;
   bool shiftOpen = false;
   Future<void> up() async {
@@ -38,6 +38,9 @@ class Server {
           for (final i in b['items'] as List? ?? const []) {
             stock -= (i as Map)['qty'] as num;
           }
+          for (final p in b['payments'] as List? ?? const []) {
+            if ((p as Map)['method'] == 'credit') debt += p['amount'] as num;
+          }
           if (path == '/stock/adjust') stock += b['qty'] as num;
           out = {'id': id, 'number': done.length};
         } else {
@@ -58,7 +61,7 @@ class Server {
 
   Map<String, dynamic> catalog() => {
         'products': [{'id': 'p', 'name': 'Kos', 'qty': stock, 'salePrice': 1.0, 'barcodes': <String>[]}],
-        'customers': [{'id': 'c', 'name': 'Agim', 'balance': 10.0}],
+        'customers': [{'id': 'c', 'name': 'Agim', 'balance': debt}],
         'registers': [{'id': 'r1', 'name': 'Arka 1', 'shiftId': null}, {'id': 'r2', 'name': 'Arka 2', 'shiftId': 's2'}],
       };
 }

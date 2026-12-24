@@ -159,10 +159,11 @@ class Lan extends ChangeNotifier {
     _business = business;
     final k = local.json('lanKey:$business');
     if (k is Map) _keys(k);
-    for (var i = 0; i < _ports && _server == null; i++) {
+    // Portat e njohura, dhe kur të gjitha janë të zëna cilado e lirë: të tjerat e mësojnë nga thirrja e parë.
+    for (var i = 0; i <= _ports && _server == null; i++) {
       try {
-        _server = await HttpServer.bind(InternetAddress.anyIPv4, firstPort + i);
-        port = firstPort + i;
+        _server = await HttpServer.bind(InternetAddress.anyIPv4, i == _ports ? 0 : firstPort + i);
+        port = _server!.port;
       } on SocketException {
         // Porta e zënë, p.sh. nga një kopje tjetër e programit.
       }

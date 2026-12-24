@@ -47,9 +47,10 @@ flowchart TB
 | Dy adresat e serverit | `core/AddressController.java`, `ways` te `app/lib/core/api.dart` |
 | Çmimi dhe produkti me vonesë | `catalog/ProductController.java`, `V8__cmimet_pa_server.sql` |
 | Paneli | `_Lan` te `app/lib/pages/settings.dart` |
+| Simulimi me fikje të rastit | `app/test/lan_simulim_test.dart`: `FARA=7 RAUNDE=60 flutter test test/lan_simulim_test.dart` |
 | Provat | `app/test/lan_test.dart`, `app/integration_test/lan_test.dart`, `app/test/tls_test.dart`, `ApiTest` (`devicesFindEachOther`, `lateProductsAndPrices`) |
 
-- **Gjetja:** adresat që mban mend serveri, një thirrje në rrjet (UDP), dhe adresa me dorë te Cilësimet. Portat 47800–47803.
+- **Gjetja:** adresat që mban mend serveri, një thirrje në rrjet (UDP), dhe adresa me dorë te Cilësimet. Portat 47800–47803; kur janë të zëna, cilado e lirë.
 - **Ditari:** çdo veprim ka numrin e pajisjes dhe numrin rendor. Dërguesi thotë çka mendon se e ke; nëse gabon (p.sh. ruteri ia dha adresën e njërës tjetrës), ngjarjet nuk merren, që asnjëra të mos kapërcehet.
 - **Shifrat në ekran** = kopja e fundit nga serveri + ngjarjet që serveri ende nuk i ka. Para çdo kopjeje të re pajisja pyet cilat i ka serveri, që stoku të mos zbresë dy herë.
 - **Te serveri** secila dërgon vetëm punën e vet, me sesionin e vet. Të drejtat i kontrollon serveri.
