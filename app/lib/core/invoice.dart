@@ -373,7 +373,7 @@ final _units = RegExp(r'^(s?cope|cop|kg|l|lit|pako|pak|kart|karton|kom|pcs|set|k
 Map<List<_Cell>, List<_Cell>> _names(List<List<_Cell>> all, List<List<_Cell>> body, int titles) {
   bool text(_Cell c) => _letters(c) > 0 && c.number == null && !_units.hasMatch(plain(c.text));
   // Kolona e emrave është ajo me më shumë shkronja.
-  final columns = <_Column>[], loose = <_Cell>[for (final (i, l) in all.indexed) if (i > titles && !body.contains(l) && l.every((c) => c.number == null) && !_summary(l)) ...l.where(text)];
+  final columns = <_Column>[], loose = <_Cell>[for (final (i, l) in all.indexed) if (i > titles && !body.contains(l) && l.where((c) => c.number != null).length < 2 && !_summary(l)) ...l.where((c) => text(c) || RegExp(r'^\d+([.,]\d+)?%$').hasMatch(c.text))];
   void put(_Cell c) {
     final h = c.words.first.h, k = columns.where((k) => k.page == c.words.first.page && (k.left(c.y) - c.x0).abs() < h * 1.5).firstOrNull;
     k == null ? columns.add(_Column(c)) : k.add(c);

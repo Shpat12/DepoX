@@ -42,7 +42,7 @@ public class ProductController {
     @GetMapping("/products")
     public List<Db.Row> list(@RequestParam(required = false) UUID storeId) {
         var rows = db.list("""
-                select p.id, p.name, p.category_id, c.name as category, p.unit, p.sale_price, p.cost_price, p.vat_rate, p.min_stock, p.scale_code, p.quick, p.updated_at,
+                select p.id, p.name, p.category_id, c.name as category, p.unit, p.sale_price, p.cost_price, p.vat_rate, p.min_stock, p.scale_code, p.quick, p.price_at, p.updated_at,
                   coalesce((select array_agg(b.barcode order by b.barcode) from product_barcodes b where b.product_id = p.id), '{}') as barcodes,
                   coalesce((select sum(s.qty) from stock s where s.product_id = p.id and s.store_id = any(:stores)), 0) as qty
                 from products p left join categories c on c.id = p.category_id where p.active order by p.name""", "stores", Ctx.stores(storeId));

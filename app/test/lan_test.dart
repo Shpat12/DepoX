@@ -14,7 +14,20 @@ class Server {
   final done = <String, String>{}; // id → rruga
   double stock = 100, debt = 10;
   String? refuse;
-  bool shiftOpen = false;
+  final lost = <String>[];
+
+  /// Numërimi i fundit: çka ndodhi para tij është përfshirë, edhe kur arrin më vonë. Njësoj si te StockService.
+  String counted = '';
+  final moves = <(String, num)>[];
+  void move(String at, num by) {
+    moves.add((at, by));
+    if (at.compareTo(counted) > 0) stock += by;
+  }
+
+  /// Për simulimin: çmimi me kohën e vet, produktet e reja (numri → sasia) dhe turni i secilës arkë.
+  (double, String) price = (1.0, '');
+  final fresh = <String, double>{};
+  final shifts = <String, String?>{'r1': null, 'r2': 's2'};
   Future<void> up() async {
     s = await HttpServer.bind('127.0.0.1', port);
     port = s!.port;
@@ -26,23 +39,48 @@ class Server {
         out = [for (final i in b['ids'] as List) if (done.containsKey(i)) i];
       } else if (path == '/pos/catalog') {
         out = catalog();
-      } else if (path == '/products') {
+      } else if (path == '/products' && r.method == 'GET') {
         out = catalog()['products']!;
       } else if (r.method == 'POST') {
         if (refuse != null && path.contains(refuse!)) {
           (code, out) = (400, {'code': 'x', 'message': 'Jo'});
-        } else if (path.endsWith('/close') && !done.containsKey(path.split('/')[2])) {
+        } else if (path.endsWith('/close') && done[id] == null && !shifts.containsValue(path.split('/')[2])) {
           (code, out) = (404, {'code': 'x', 'message': 'Turni nuk ekziston'});
         } else if (done[id] == null) {
           done[id] = path;
+          final when = b['soldAt'] ?? r.headers.value('Happened-At') ?? '';
           for (final i in b['items'] as List? ?? const []) {
-            stock -= (i as Map)['qty'] as num;
+            final p = (i as Map)['productId'], n = (i['qty'] ?? i['counted']) as num;
+            if (path == '/stock/inventory' && '$when'.compareTo(counted) < 0) {
+              // Më i ri ka mbërritur tashmë.
+            } else if (path == '/stock/inventory') {
+              counted = '$when';
+              stock = n.toDouble() + moves.where((m) => m.$1.compareTo(counted) > 0).fold(0.0, (a, m) => a + m.$2);
+            } else if (p == 'p') {
+              move('$when', -n);
+            } else {
+              if (!fresh.containsKey(p)) lost.add('shitje e $p para se të krijohej');
+              fresh['$p'] = (fresh[p] ?? 0) - n;
+            }
           }
+          final at = r.headers.value('Happened-At') ?? '';
+          if (path == '/products/p/price' && at.compareTo(price.$2) > 0) price = ((b['salePrice'] as num).toDouble(), at);
+          if (path == '/products') fresh['${b['id']}'] = (b['initialStock'] as num).toDouble();
+          if (path == '/shifts/open') {
+            // Si te serveri i vërtetë: hapja e dytë i bashkohet turnit të hapur.
+            if (shifts[b['registerId']] case final open?) {
+              out = {'id': open};
+            } else {
+              shifts['${b['registerId']}'] = id;
+              out = {'id': id};
+            }
+          }
+          if (path.endsWith('/close')) shifts.updateAll((k, v) => v == path.split('/')[2] ? null : v);
           for (final p in b['payments'] as List? ?? const []) {
             if ((p as Map)['method'] == 'credit') debt += p['amount'] as num;
           }
-          if (path == '/stock/adjust') stock += b['qty'] as num;
-          out = {'id': id, 'number': done.length};
+          if (path == '/stock/adjust') move('$when', b['qty'] as num);
+          if (path != '/shifts/open') out = {'id': id, 'number': done.length};
         } else {
           out = {'id': id, 'number': 1, 'duplicate': true};
         }
@@ -60,9 +98,9 @@ class Server {
   }
 
   Map<String, dynamic> catalog() => {
-        'products': [{'id': 'p', 'name': 'Kos', 'qty': stock, 'salePrice': 1.0, 'barcodes': <String>[]}],
+        'products': [{'id': 'p', 'name': 'Kos', 'qty': stock, 'salePrice': price.$1, 'barcodes': <String>[]}, for (final e in fresh.entries) {'id': e.key, 'name': e.key, 'qty': e.value, 'salePrice': 2.0, 'barcodes': <String>[]}],
         'customers': [{'id': 'c', 'name': 'Agim', 'balance': debt}],
-        'registers': [{'id': 'r1', 'name': 'Arka 1', 'shiftId': null}, {'id': 'r2', 'name': 'Arka 2', 'shiftId': 's2'}],
+        'registers': [{'id': 'r1', 'name': 'Arka 1', 'shiftId': shifts['r1']}, {'id': 'r2', 'name': 'Arka 2', 'shiftId': shifts['r2']}],
       };
 }
 
@@ -91,12 +129,14 @@ class Device {
   }
 
   Map get _cat => local.catalog('m') as Map;
+  double get price => ((_cat['products'] as List).first as Map)['salePrice'] as double;
+  Map<String, double> get fresh => {for (final p in (_cat['products'] as List).skip(1)) (p as Map)['id'] as String: (p['qty'] as num).toDouble()};
   double get stock => ((_cat['products'] as List).first as Map)['qty'] as double;
   double get debt => (((_cat['customers'] as List).first as Map)['balance'] as num).toDouble();
   Object? shift(String r) => ((_cat['registers'] as List).firstWhere((x) => (x as Map)['id'] == r) as Map)['shiftId'];
   int _n = 0;
-  Future<int?> sell(double qty, {double credit = 0, String register = 'r2'}) => offline.sell(
-        {'id': '$name-${_n++}', 'registerId': register, 'shiftId': 's2', 'soldAt': DateTime.now().toUtc().toIso8601String(), 'customerId': credit > 0 ? 'c' : null, 'items': [{'productId': 'p', 'qty': qty, 'unitPrice': 1.0}], 'payments': [{'method': credit > 0 ? 'credit' : 'cash', 'amount': qty}]},
+  Future<int?> sell(double qty, {double credit = 0, String register = 'r2', String product = 'p'}) => offline.sell(
+        {'id': '$name-${_n++}', 'registerId': register, 'shiftId': 's2', 'soldAt': DateTime.now().toUtc().toIso8601String(), 'customerId': credit > 0 ? 'c' : null, 'items': [{'productId': product, 'qty': qty, 'unitPrice': 1.0}], 'payments': [{'method': credit > 0 ? 'credit' : 'cash', 'amount': qty}]},
         businessId: 'b', userId: 'u', userName: name, total: qty, clearCart: () {}, restoreCart: () {},
       );
   void knows(List<Device> l) => lan.manual = [for (final d in l) if (d != this) '127.0.0.1:${d.lan.port}'];

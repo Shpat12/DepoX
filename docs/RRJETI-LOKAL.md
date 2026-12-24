@@ -57,6 +57,8 @@ flowchart TB
 - **Varësitë:** mbyllja e arkës që hapi një pajisje tjetër, ose shitja e produktit që krijoi ajo, pret derisa serveri ta ketë të parin.
 - **Refuzimi:** kur serveri nuk e pranon një veprim, shifra kthehet te të gjitha.
 - **Çmimi:** vlen ai që u vendos më vonë, jo ai që arriti më vonë. Të dy shkruhen te «Historia».
+- **Numërimi:** çka u shit para tij është përfshirë, edhe kur ajo shitje arrin më vonë; numërimi i vjetër nuk e zëvendëson të riun. E njëjta vlen te serveri (`StockService`).
+- **Arka:** hapja e re pret derisa serveri ta ketë mbylljen e mëparshme nga pajisja tjetër.
 - **I njëjti barkod në dy pajisje:** të dy produktet ruhen, i dyti pa barkod, dhe «Historia» thotë që ndoshta janë i njëjti.
 - **Pajisja e prishur:** te Cilësimet pronari shtyp «Dërgo nga këtu». Shitjet mbajnë emrin e arkëtarit; nëse pajisja kthehet, asgjë nuk dyfishohet.
 

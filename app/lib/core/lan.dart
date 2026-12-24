@@ -35,8 +35,8 @@ Object? over(String path, Object? data, List<Change> list) {
           for (final p in out)
             switch (_map(p)) {
               final m => () {
-                  final id = m['id'], q = set[id] ?? (by[id] == null ? null : round3(_n(m['qty']) + _n(by[id])));
-                  return (q == null || !counted) && price[id] == null ? m : {...m, if (q != null && counted) 'qty': _n(q), if (price[id] != null) 'salePrice': _n(price[id])};
+                  final id = m['id'], old = price['at'] != null && m['priceAt'] != null && '${m['priceAt']}'.compareTo('${price['at']}') > 0, q = set[id] ?? (by[id] == null ? null : round3(_n(m['qty']) + _n(by[id])));
+                  return (q == null || !counted) && (price[id] == null || old) ? m : {...m, if (q != null && counted) 'qty': _n(q), if (price[id] != null && !old) 'salePrice': _n(price[id])};
                 }(),
             },
         ];
@@ -247,8 +247,40 @@ class Lan extends ChangeNotifier {
 
   Timer? _soon;
 
-  /// Ndryshimet e pajisjeve të tjera që serveri ende nuk i ka, sipas kohës.
-  List<Change> _pending() => [for (final r in local.db.select('select body from lan_events where business_id = ? and device <> ? and served_at is null order by at, seq', [_business, me])) if (jsonDecode(r['body'] as String) case {'change': final Map c}) c.cast<String, dynamic>()];
+  /// Ndryshimet që serveri ende nuk i ka, sipas kohës: të pajisjeve të tjera, dhe të vetat që presin në radhë.
+  List<Change> _pending() => [for (final r in local.db.select('select body, at from lan_events where business_id = ? and served_at is null order by at, seq', [_business])) if (jsonDecode(r['body'] as String) case {'change': final Map c}) _still(c.cast<String, dynamic>(), r['at'] as String, served: true)];
+
+  /// Çmimi, numërimi dhe gjendja e arkës vlejnë vetëm nëse askush nuk i vendosi përsëri më vonë: ngjarja e një pajisjeje
+  /// që ishte e fikur arrin pas atyre që kanë ndodhur pas saj. Numërimit i shtohet ajo që lëvizi pas tij.
+  /// [served]: ngjarjet që presin vendosen veçmas pas kësaj, prandaj numërimit i shtohen vetëm ato që i ka serveri.
+  Change _still(Change c, String at, {bool served = false}) {
+    final later = [for (final r in local.db.select('select body, served_at from lan_events where business_id = ? and at > ? order by at, seq', [_business, at])) if (jsonDecode(r['body'] as String) case {'change': final Map x}) {...x.cast<String, dynamic>(), if (served && r['served_at'] == null) 'later': true}], out = {...c};
+    if (later.isEmpty) return c['p'] is Map ? {...c, 'p': {'at': at, ..._map(c['p'])}} : c;
+    // Çka u shit para një numërimi është përfshirë në të.
+    if (c['s'] is Map) out['s'] = {for (final s in _map(c['s']).entries) s.key: {for (final e in _map(s.value).entries) if (!later.any((x) => _map(_map(x['c'])[s.key]).containsKey(e.key))) e.key: e.value}};
+    if (c['n'] is Map && !served) {
+      // Shitja e produktit të ri mund të ketë arritur nga një pajisje tjetër para vetë produktit.
+      final id = '${_map(c['n'])['id']}', stock = {for (final s in _map(out['s']).entries) s.key: {..._map(s.value)}};
+      for (final x in later) {
+        for (final s in _map(x['s']).entries) {
+          if (_map(s.value)[id] case final num q) (stock[s.key] ??= {})[id] = round3(_n(stock[s.key]![id]) + q);
+        }
+      }
+      out['s'] = stock;
+    }
+    if (c['p'] is Map) out['p'] = {'at': at, for (final e in _map(c['p']).entries) if (!later.any((x) => _map(x['p']).containsKey(e.key))) e.key: e.value};
+    if (c['t'] is Map && later.any((x) => x['t'] is Map && _map(x['t'])['id'] == _map(c['t'])['id'])) out.remove('t');
+    if (c['c'] is Map) {
+      out['c'] = {
+        for (final s in _map(c['c']).entries)
+          s.key: {
+            for (final e in _map(s.value).entries)
+              if (!later.any((x) => _map(_map(x['c'])[s.key]).containsKey(e.key))) e.key: later.fold<double>(_n(e.value), (a, x) => x['later'] == true ? a : round3(a + _n(_map(_map(x['s'])[s.key])[e.key]))),
+          },
+      };
+    }
+    return out;
+  }
   Set<String> _foreign() => {for (final r in local.db.select('select id from lan_events where business_id = ? and device <> ? and served_at is null', [_business, me])) r['id'] as String};
 
   /// Kjo pajisje bëri një veprim. [served]: serveri e mori menjëherë.
@@ -268,12 +300,20 @@ class Lan extends ChangeNotifier {
     local.db.execute('update lan_events set served_at = ? where id = ?', [_now.toIso8601String(), id]);
   }
 
+  String _logged(String id) => local.db.select('select at from lan_events where id = ?', [id]).firstOrNull?['at'] as String? ?? '';
+
   /// Veprimi varet nga puna e një pajisjeje tjetër që serveri ende nuk e ka, p.sh. mbyllja e arkës që hapi ajo.
   bool _held(QueueItem i) {
     if (_business.isEmpty) return false;
     final text = '${i.path} ${jsonEncode(i.payload)}';
-    // Shitja e gjen vetë turnin; pret vetëm produktin ose klientin që u krijua te pajisja tjetër.
-    final ids = i.kind != 'sale' ? _foreign() : {for (final r in local.db.select("select id from lan_events where business_id = ? and device <> ? and served_at is null and body like '%\"kind\":\"new\"%'", [_business, me])) r['id'] as String};
+    // Hapja e arkës pret mbylljen e mëparshme, përndryshe do t'i bashkohej turnit që po mbyllet.
+    if (i.kind == 'shift') {
+      for (final r in local.db.select('select body from lan_events where business_id = ? and device <> ? and served_at is null and at < ?', [_business, me, _logged(i.id)])) {
+        if (jsonDecode(r['body'] as String) case {'change': {'t': final Map t}} when t['id'] == i.payload['registerId']) return true;
+      }
+    }
+    // Shitja e gjen vetë turnin; pret vetëm produktin ose klientin e ri që serveri ende nuk e ka, edhe kur u krijua këtu.
+    final ids = i.kind != 'sale' ? _foreign() : {for (final r in local.db.select("select id from lan_events where business_id = ? and served_at is null and body like '%\"kind\":\"new\"%'", [_business])) r['id'] as String};
     return ids.any(text.contains);
   }
 
@@ -284,7 +324,7 @@ class Lan extends ChangeNotifier {
   void _take(List<J> events, Map<String, dynamic> after) {
     final gaps = {for (final e in after.entries) if ((e.value as num) > _last(e.key)) e.key};
     events = [for (final e in events) if (!gaps.contains(e.s('dev'))) e];
-    final fresh = <J>[];
+    final apply = <({Change change, DateTime? served})>[];
     for (final e in events..sort((a, b) => a.i('seq').compareTo(b.i('seq')))) {
       final dev = e.s('dev');
       if (dev == me || dev.isEmpty || e.i('seq') <= _last(dev)) continue;
@@ -292,11 +332,7 @@ class Lan extends ChangeNotifier {
         _write(e.m);
         _saw(dev, e.i('seq'));
       });
-      fresh.add(e);
-    }
-    if (fresh.isEmpty) return;
-    final apply = <({Change change, DateTime? served})>[];
-    for (final e in fresh) {
+      // Një nga një: secila krahasohet vetëm me ato që janë vendosur tashmë.
       if (e.s('kind') == 'done') {
         final old = local.db.select('select body, served_at from lan_events where id = ?', [e.s('ref')]).firstOrNull;
         local.db.execute('update lan_events set served_at = coalesce(served_at, ?) where id = ?', [e.s('served'), e.s('ref')]);
@@ -306,7 +342,7 @@ class Lan extends ChangeNotifier {
         if (e.sn('now') case final now?) offline.rename(e.s('ref'), now);
       } else if (e.has('change')) {
         // Ndërkohë «done» mund të ketë ardhur para ngjarjes, përmes një pajisjeje tjetër.
-        apply.add((change: _map(e.m['change']), served: DateTime.tryParse(e.s('served'))));
+        apply.add((change: _still(_map(e.m['change']), e.s('at')), served: DateTime.tryParse(e.s('served'))));
       }
     }
     _apply(apply);
@@ -345,7 +381,7 @@ class Lan extends ChangeNotifier {
   /// Para se të merret një kopje e re: cilat ngjarje i ka tashmë serveri, që të mos numërohen dy herë.
   Future<void> _before(String path) async {
     if (_business.isEmpty || !_shared(path)) return;
-    final ids = _foreign().toList();
+    final ids = [for (final r in local.db.select('select id from lan_events where business_id = ? and served_at is null', [_business])) r['id'] as String];
     if (ids.isEmpty) return;
     for (var i = 0; i < ids.length; i += 2500) {
       try {

@@ -33,7 +33,7 @@ public class SaleController {
         Ctx.store(storeId);
         var out = new LinkedHashMap<String, Object>();
         out.put("products", db.list("""
-                select p.id, p.name, p.category_id, (select c.name from categories c where c.id = p.category_id) as category, p.unit, p.sale_price, p.vat_rate, p.scale_code, p.quick, coalesce(s.qty, 0) as qty,
+                select p.id, p.name, p.category_id, (select c.name from categories c where c.id = p.category_id) as category, p.unit, p.sale_price, p.vat_rate, p.scale_code, p.quick, p.price_at, coalesce(s.qty, 0) as qty,
                   coalesce((select array_agg(b.barcode) from product_barcodes b where b.product_id = p.id), '{}') as barcodes
                 from products p left join stock s on s.product_id = p.id and s.store_id = :s where p.active order by p.name""", "s", storeId));
         out.put("categories", db.list("select id, name from categories order by name"));

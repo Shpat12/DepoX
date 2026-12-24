@@ -505,6 +505,34 @@ class ApiTest {
         new Market().owner.post("/products", in).ok();
     }
 
+    /** Numërimi e përfshin çka u shit para tij: shitja e vjetër që arrin pas numërimit nuk e zbret mallin edhe një herë. */
+    @Test
+    void countingIncludesSalesThatArriveLater() {
+        Market m = new Market();
+        java.time.Instant now = java.time.Instant.now();
+        java.util.function.BiConsumer<String, Integer> sell = (q, ago) -> {
+            var s = m.sale(q, "1.99", "cash", new BigDecimal("1.99").multiply(new BigDecimal(q)).toString());
+            s.put("offline", true);
+            s.put("soldAt", now.minusSeconds(ago).toString());
+            m.owner.post("/sales", s).ok();
+        };
+        // 10 në stok; 2 u shitën para 10 minutash te një arkë pa server. Tani u numëruan 8.
+        m.owner.post("/stock/inventory", Map.of("storeId", m.store, "items", List.of(Map.of("productId", m.product, "counted", 8)))).ok();
+        eq("8", m.stock());
+        sell.accept("2", 600);
+        eq("8", m.stock());
+        m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99")).ok();
+        eq("7", m.stock());
+        m.owner.queued(UUID.randomUUID().toString(), now.minusSeconds(700).toString(), "/stock/adjust", Map.of("storeId", m.store, "productId", m.product, "type", "waste", "qty", -1, "note", "x")).ok();
+        eq("7", m.stock());
+        // Një numërim i vjetër që arrin pas të riut nuk e zëvendëson.
+        m.owner.queued(UUID.randomUUID().toString(), now.minusSeconds(650).toString(), "/stock/inventory", Map.of("storeId", m.store, "items", List.of(Map.of("productId", m.product, "counted", 40)))).ok();
+        eq("7", m.stock());
+        var sum = BigDecimal.ZERO;
+        for (var x : m.owner.get("/stock/movements?storeId=" + m.store).ok()) if (x.has("qty")) sum = sum.add(x.get("qty").decimalValue());
+        eq("7", sum);
+    }
+
     @Test
     void devicesFindEachOther() {
         Market m = new Market();
