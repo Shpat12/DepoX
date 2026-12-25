@@ -79,6 +79,10 @@ class _ShellState extends State<Shell> {
   /// Programi hapet te arka; kush nuk shet, te kryefaqja.
   String get _start => !session.superAdmin && session.can('pos.sell') ? 'pos' : 'home';
   bool narrow = local.flag('menuHidden');
+
+  /// Kujtesat për llogarinë dalin edhe te arka, sepse ajo hapet e para; atje mbyllen deri në kyçjen tjetër.
+  bool told = false;
+  Widget _remind(bool pos, String label) => Row(mainAxisSize: MainAxisSize.min, children: [Btn(label, session.secure, small: true), if (pos) IcoBtn(LucideIcons.x, 'Më vonë', () => setState(() => told = true))]);
   @override
   void initState() {
     super.initState();
@@ -165,11 +169,11 @@ class _ShellState extends State<Shell> {
       if (at.id != 'pos') const UpdateNote(),
       if (spare.problem case final x? when at.id != 'settings') Note(x, bad: true),
       if (session.me.b('subscriptionExpired')) const Note('Abonimi ka skaduar. Të dhënat i shihni, por nuk mund të regjistroni shitje. Kontaktoni administratorin.', bad: true),
-      if (at.id == 'home' && session.me.s('kind') == 'owner' && !session.oldServer)
+      if ((at.id == 'home' || at.id == 'pos' && !told) && session.me.s('kind') == 'owner' && !session.oldServer)
         if (!session.me.b('twoStep'))
-          Note('Llogaria juaj mbrohet vetëm me fjalëkalim. Lidhni telefonin, që askush të mos hyjë në vendin tuaj.', trailing: Btn('Mbroje tani', session.secure, small: true))
+          Note('Llogaria juaj mbrohet vetëm me fjalëkalim. Lidhni telefonin, që askush të mos hyjë në vendin tuaj.', trailing: _remind(at.id == 'pos', 'Mbroje tani'))
         else if (session.me.b('mailReady') && !session.me.has('email'))
-          Note('Shtoni email-in tuaj, që ta rivendosni vetë fjalëkalimin nëse e harroni.', trailing: Btn('Shto email-in', session.secure, small: true)),
+          Note('Shtoni email-in tuaj, që ta rivendosni vetë fjalëkalimin nëse e harroni.', trailing: _remind(at.id == 'pos', 'Shto email-in')),
       Expanded(child: stores.isEmpty ? const Empty('Nuk keni qasje në asnjë pikë shitjeje. Kontaktoni pronarin.') : KeyedSubtree(key: ValueKey('${at.id}:${session.storeId}'), child: at.page())),
     ]);
     return PopScope(

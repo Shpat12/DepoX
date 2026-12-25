@@ -82,6 +82,8 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Databaza në pajisje dhe çelësi i saj | `app/lib/core/local.dart`, `app/lib/core/vault.dart` |
 | Skaneri USB, kamera, barkodi i peshores | `app/lib/pages/pos.dart`, `app/lib/scanner.dart`, `app/lib/core/barcode.dart` |
 | Skedarët dhe fotot e faturave | `app/lib/files.dart` |
+| Fatura e klientit: pamja, pozicioni, reklama, printimi | `app/lib/core/print.dart` (`receiptLines`, `placeOn`, `kAdvert`); logoja `core/logo.dart`, te serveri `settings/SettingsController.java` (`/logo`), kolona `businesses.logo` |
+| Madhësia e shumës te arka | `sumSize` te `app/lib/pages/pos.dart` |
 | Përditësimi i aplikacionit | `app/lib/core/update.dart`, `app/lib/pages/update.dart`; Android `MainActivity.kt`, Windows `app/packaging/windows.iss`; publikimi `.github/workflows/publiko.yml`; prova e vërtetë `perditesimi.yml` me `app/packaging/perditesimi/` |
 | Datat dhe leximi i JSON | `app/lib/core/dates.dart`, `app/lib/core/json.dart`; në server `core/Range.java`, `core/JsonConfig.java` |
 | Printeri dhe kuponi | `app/lib/core/print.dart` |
@@ -98,7 +100,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
 | Testet e vogla të aplikacionit | `app/test/` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `drive.dart` mjetet |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `v15_test.dart` ndryshimet e 1.5.0, `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Simulimet e aplikacionit | `app/test/lan_simulim_test.dart` rrjeti, `app/test/skedaret_simulim_test.dart` faturat dhe importi të rastit, `app/test/rrjeti_keq_test.dart` (me `SERVER=`) dhe `app/test/lan_keq_test.dart` rrjeti i ngadaltë, i prerë dhe i ndarë; `app/test/gjithcka_test.dart` disa markete me disa Wi-Fi të këqija njëherësh (përgatitja: `simulimi/markete.py`) |

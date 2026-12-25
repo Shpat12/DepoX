@@ -21,16 +21,16 @@ void main() {
     }
 
     if (updater.platform == 'android') {
-      final good = updater.site;
+      final good = updater.sites, one = good.single;
       debugPrint('PROVA anulo');
       expect(await attempt(), contains('u anulua'));
       debugPrint('PROVA u anulua');
-      updater.site = '$good-gabim';
+      updater.sites = [(list: '${one.list}-gabim', files: one.files)];
       final said = await attempt();
       debugPrint('PROVA çelësi tjetër: $said');
       expect(said, contains('çelës tjetër'));
       debugPrint('PROVA u refuzua');
-      updater.site = good;
+      updater.sites = good;
     }
     debugPrint('PROVA fundi: ${await attempt()}');
   }, timeout: const Timeout(Duration(minutes: 8)));

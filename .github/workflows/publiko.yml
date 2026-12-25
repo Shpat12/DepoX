@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      OTHER: ${{ secrets.SHKARKIME_TOKEN }}
       GH_REPO: ${{ github.repository }}
       RUN: ${{ inputs.ndertimi }}
       V: ${{ inputs.versioni }}
@@ -34,4 +35,14 @@ jobs:
           # Aplikacioni e lexon këtë rresht dhe kërkon serverin e duhur para përditësimit.
           level=$(gh api "repos/$GH_REPO/contents/app/lib/core/api.dart?ref=$sha" -H 'Accept: application/vnd.github.raw' | sed -n 's/^const kLevel = \([0-9]*\);.*/\1/p')
           [[ "$level" =~ ^[0-9]+$ ]]
-          gh release create "$P-$V" * --target "$GITHUB_SHA" --title "MarketetOS $V për $P" --notes "Version prove, i ndërtuar nga $sha. SHA-256: $(sha256sum * | cut -d' ' -f1 | paste -sd' '). Niveli i serverit: $level"
+          notes="Version prove. SHA-256: $(sha256sum * | cut -d' ' -f1 | paste -sd' '). Niveli i serverit: $level"
+          # Te repoja publike vetëm për instaluesit, pa kodin. Token-i vendoset te Secrets dhe vlen vetëm për atë repo.
+          if [ -n "$OTHER" ]; then
+            GH_TOKEN=$OTHER gh release create "$P-$V" * --repo "$GITHUB_REPOSITORY_OWNER/MarketetOS-shkarkime" --title "MarketetOS $V për $P" --notes "$notes"
+          else
+            echo "::warning::Pa SHKARKIME_TOKEN: publikohet vetëm këtu"
+          fi
+          # Derisa kjo repo të jetë publike, edhe këtu: pajisjet me 1.4 kërkojnë vetëm te kjo adresë.
+          if [ "$(gh api "repos/$GH_REPO" --jq .private)" = false ] || [ -z "$OTHER" ]; then
+            gh release create "$P-$V" * --target "$GITHUB_SHA" --title "MarketetOS $V për $P" --notes "$notes"
+          fi

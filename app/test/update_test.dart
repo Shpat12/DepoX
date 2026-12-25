@@ -26,8 +26,7 @@ void main() {
     ran = [];
     version = '1.4.0';
     u = Updater(local, Api(local))
-      ..site = web.site
-      ..files = web.files
+      ..sites = [(list: web.site, files: web.files)]
       ..platform = 'windows'
       ..current = (() async => version)
       ..launch = (f) async => ran.add(f);
@@ -67,6 +66,26 @@ void main() {
     expect(await u.check(), isNull);
   });
 
+  test('dy faqe: vlen më i riu, dhe mjafton njëra', () async {
+    final old = Releases();
+    await old.up();
+    addTearDown(() => old.s.close(force: true));
+    u.sites = [(list: web.site, files: web.files), (list: old.site, files: old.files)];
+    web.add('1.5.0');
+    old.add('1.4.9');
+    expect((await u.check())!.url, startsWith(web.files));
+    old.add('1.6.0');
+    expect((await u.check())!.url, startsWith(old.files));
+    old.add('1.7.0', url: '${web.files}windows-1.7.0/MarketetOS-1.7.0-windows.exe'); // njëra nuk flet për tjetrën
+    expect((await u.check())!.version, '1.6.0');
+    old.down = true; // repoja e vjetër u bë private
+    expect((await u.check())!.version, '1.5.0');
+    web.down = true;
+    await expectLater(u.check(), says('Nuk u arrit faqja'));
+    old.down = false; // e reja ende nuk ekziston
+    expect((await u.check())!.version, '1.6.0');
+  });
+
   test('kontrolli i përditshëm: një herë, në heshtje, dhe mund të fiket', () async {
     web
       ..add('1.5.0')
@@ -80,8 +99,7 @@ void main() {
     await u.check();
     expect(u.newest!.version, '1.5.0');
     final other = Updater(local, u.api)
-      ..site = web.site
-      ..files = web.files
+      ..sites = [(list: web.site, files: web.files)]
       ..platform = 'windows'
       ..current = u.current
       ..auto = false;

@@ -21,8 +21,7 @@ void main() {
     await d.start('127.0.0.1:${wire.port}', 'perditesimi');
     updater
       ..platform = 'windows'
-      ..site = web.site
-      ..files = web.files
+      ..sites = [(list: web.site, files: web.files)]
       ..launch = (f) async => ran.add(f);
     await d.login('arketari', 'demo1234');
     await d.entered();

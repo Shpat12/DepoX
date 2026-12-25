@@ -52,7 +52,9 @@ Me `APP_DEMO=true` krijohet një market shembull me llogaritë `pronari`, `arket
 
 ## 2. Aplikacioni
 
-Instaluesit krijohen te GitHub: **Actions → Instaluesit → Run workflow**, dhe shkarkohen në fund të faqes së atij ekzekutimi. Me **Publiko instaluesin** dalin te «Releases», prej nga i marrin aplikacionet e instaluara. Para çdo versioni të ri rritet `version` te `app/pubspec.yaml`, edhe numri pas `+`.
+Instaluesit krijohen te GitHub: **Actions → Instaluesit → Run workflow**, dhe shkarkohen në fund të faqes së atij ekzekutimi. Me **Publiko instaluesin** dalin te «Releases», prej nga i marrin aplikacionet e instaluara.
+
+**Kodi privat, instaluesit publikë:** nga 1.5.0 aplikacioni i kërkon versionet te repoja publike `MarketetOS-shkarkime`, pastaj te kjo. Që publikimi të shkojë atje, krijojeni atë repo (publike, me README) dhe vendosni te Secrets të kësaj repoje `SHKARKIME_TOKEN`: një «fine-grained token» që vlen vetëm për `MarketetOS-shkarkime`, me «Contents: Read and write». Kjo repo bëhet private vetëm pasi të gjitha pajisjet të kenë kaluar te 1.5.0 ose më i ri: versionet 1.4 kërkojnë vetëm këtu. Para çdo versioni të ri rritet `version` te `app/pubspec.yaml`, edhe numri pas `+`.
 
 | Pajisja | Skedari |
 |---|---|
@@ -89,7 +91,7 @@ docker compose up -d --build
 
 Të dhënat mbeten; databaza përditësohet vetë. Dosja duhet të ketë të njëjtin emër si më parë, ose te `.env` të jetë i njëjti `COMPOSE_PROJECT_NAME`, përndryshe Docker nis një databazë të re bosh.
 
-**Aplikacioni** (nga 1.4.0, Windows dhe Android) e gjen vetë versionin e ri një herë në ditë dhe instalohet me «Përditëso», ose te Cilësimet → «Shiko për version të ri». Të dhënat në pajisje mbeten. Nuk fillon me arkë të hapur, me punë pa dërguar, ose kur serveri është më i vjetër se ç'duhet. Instaluesit merren nga «Releases» e këtij projekti dhe kontrollohen me SHA-256; prandaj mbroni llogarinë GitHub me dy hapa. iPhone përditësohet vetëm nga App Store ose TestFlight.
+**Aplikacioni** (nga 1.4.0, Windows dhe Android) e gjen vetë versionin e ri një herë në ditë dhe instalohet me «Përditëso», ose te Cilësimet → «Shiko për version të ri». Të dhënat në pajisje mbeten. Nuk fillon me arkë të hapur, me punë pa dërguar, ose kur serveri është më i vjetër se ç'duhet. Instaluesit merren nga «Releases» e repos publike dhe kontrollohen me SHA-256; prandaj mbroni llogarinë GitHub me dy hapa. iPhone përditësohet vetëm nga App Store ose TestFlight.
 
 Kur serveri ndërron adresë, prekni «Pa internet» lart ose «Dil», pastaj **Ndërro adresën**. Shitjet e padërguara mbeten në pajisje dhe dërgohen pas kyçjes.
 

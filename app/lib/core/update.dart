@@ -34,9 +34,11 @@ class Updater extends ChangeNotifier {
   final Local local;
   final Api api;
 
-  /// Provat i drejtojnë te një server i vetin.
-  String site = const String.fromEnvironment('UPDATES', defaultValue: 'https://api.github.com/repos/Shpat12/DepoX/releases');
-  String files = const String.fromEnvironment('UPDATE_FILES', defaultValue: 'https://github.com/Shpat12/DepoX/releases/download/');
+  /// Ku publikohen instaluesit. E para ka vetëm instaluesit, pa kodin; e dyta është ajo e deritanishmja dhe mund të bëhet private:
+  /// atëherë thjesht nuk përgjigjet. Skedari pranohet vetëm nga adresa që e shpalli. Provat i zëvendësojnë.
+  List<({String list, String files})> sites = const bool.hasEnvironment('UPDATES')
+      ? const [(list: String.fromEnvironment('UPDATES'), files: String.fromEnvironment('UPDATE_FILES'))]
+      : [for (final r in const ['MarketetOS-shkarkime', 'DepoX']) (list: 'https://api.github.com/repos/Shpat12/$r/releases', files: 'https://github.com/Shpat12/$r/releases/download/')];
   String? platform = Platform.isWindows ? 'windows' : Platform.isAndroid ? 'android' : null;
   Future<String> Function() current = () async => (await PackageInfo.fromPlatform()).version;
   Future<void> Function(File f)? launch;
@@ -75,28 +77,33 @@ class Updater extends ChangeNotifier {
   Future<Release?> check() async {
     final p = platform;
     if (p == null) return null;
-    final Object? d;
-    final c = _client();
-    try {
-      final r = await _open(c, Uri.parse('$site?per_page=50'));
-      if (r.statusCode != 200) throw const HttpException('');
-      d = jsonDecode(await utf8.decodeStream(r).timeout(const Duration(seconds: 20)));
-    } catch (_) {
-      throw const Fail('Nuk u arrit faqja e versioneve. Kontrolloni internetin dhe provoni përsëri.');
-    } finally {
-      c.close(force: true);
-    }
     final now = await current();
     Release? best;
-    for (final r in d is List ? J.list(d) : const <J>[]) {
-      final v = RegExp('^$p-(\\d+\\.\\d+\\.\\d+)\$').firstMatch(r.s('tag_name'))?[1];
-      if (v == null || r.b('draft') || r.b('prerelease') || compareVersions(v, now) <= 0 || best != null && compareVersions(v, best.version) <= 0) continue;
-      final name = 'MarketetOS-$v-${p == 'windows' ? 'windows.exe' : 'android.apk'}', a = r.l('assets').where((a) => a.s('name') == name).firstOrNull;
-      final sha = RegExp(r'^sha256:([0-9a-f]{64})$').firstMatch(a?.s('digest') ?? '')?[1];
-      // Pa shumën e kontrollit ose nga një adresë tjetër nuk instalohet asgjë.
-      if (a == null || sha == null || a.s('browser_download_url') != '$files$p-$v/$name') continue;
-      best = (version: v, level: int.tryParse(RegExp(r'Niveli i serverit: (\d+)').firstMatch(r.s('body'))?[1] ?? '') ?? 0, name: name, url: a.s('browser_download_url'), size: a.i('size'), sha: sha);
+    var heard = false;
+    for (final site in sites) {
+      final Object? d;
+      final c = _client();
+      try {
+        final r = await _open(c, Uri.parse('${site.list}?per_page=50'));
+        if (r.statusCode != 200) throw const HttpException('');
+        d = jsonDecode(await utf8.decodeStream(r).timeout(const Duration(seconds: 20)));
+      } catch (_) {
+        continue;
+      } finally {
+        c.close(force: true);
+      }
+      heard = true;
+      for (final r in d is List ? J.list(d) : const <J>[]) {
+        final v = RegExp('^$p-(\\d+\\.\\d+\\.\\d+)\$').firstMatch(r.s('tag_name'))?[1];
+        if (v == null || r.b('draft') || r.b('prerelease') || compareVersions(v, now) <= 0 || best != null && compareVersions(v, best.version) <= 0) continue;
+        final name = 'MarketetOS-$v-${p == 'windows' ? 'windows.exe' : 'android.apk'}', a = r.l('assets').where((a) => a.s('name') == name).firstOrNull;
+        final sha = RegExp(r'^sha256:([0-9a-f]{64})$').firstMatch(a?.s('digest') ?? '')?[1];
+        // Pa shumën e kontrollit ose nga një adresë tjetër nuk instalohet asgjë.
+        if (a == null || sha == null || a.s('browser_download_url') != '${site.files}$p-$v/$name') continue;
+        best = (version: v, level: int.tryParse(RegExp(r'Niveli i serverit: (\d+)').firstMatch(r.s('body'))?[1] ?? '') ?? 0, name: name, url: a.s('browser_download_url'), size: a.i('size'), sha: sha);
+      }
     }
+    if (!heard) throw const Fail('Nuk u arrit faqja e versioneve. Kontrolloni internetin dhe provoni përsëri.');
     newest = best;
     local.set('updateSeen', _day());
     notifyListeners();

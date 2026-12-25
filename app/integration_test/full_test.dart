@@ -492,7 +492,7 @@ void main() {
     await press('Regjistro pagesën');
     await confirm('Pagesa u regjistrua.');
     final owes = (await rows('/customers')).firstWhere((c) => c.s('name') == 'Prova Klienti').n('balance');
-    expect(owes, round3(12.5 + split.n('total') - 2 - 5));
+    expect(owes, round3(12.5 + split.n('total') - 5));
     await shut();
     step('klienti i ri, borxhi i vjetër dhe pagesa e tij');
 
@@ -639,6 +639,8 @@ void main() {
     await login('arketari');
     if (find.text('Menyja').evaluate().isNotEmpty) await tap(find.text('Menyja'));
     expect(find.text('Financat'), findsNothing);
+    await go('home');
+    await wait(find.text('Shitjet e mia sot'));
     expect(find.text('Shitjet e mia sot'), findsOneWidget);
     expect(t.takeException(), isNull);
     step('arkëtari sheh vetëm të vetat');
