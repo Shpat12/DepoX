@@ -75,6 +75,7 @@ jobs:
     if: inputs.publiko
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: serveri, path: dalja }
       - env:
@@ -82,6 +83,7 @@ jobs:
           OTHER: ${{ secrets.SHKARKIME_TOKEN }}
           V: ${{ needs.paketa.outputs.v }}
         run: |
+          if [ -n "$OTHER" ]; then GH_TOKEN=$OTHER bash deploy/paketa/repoja.sh; fi
           cd dalja && sha256sum *
           notes="Serveri i gatshëm. Përditësohet me perditeso.bat te dosja e serverit."
           if [ -n "$OTHER" ]; then GH_TOKEN=$OTHER gh release create "server-$V" * --repo "$GITHUB_REPOSITORY_OWNER/MarketetOS-shkarkime" --title "MarketetOS $V, serveri" --notes "$notes"; fi

@@ -20,7 +20,9 @@ jobs:
       V: ${{ inputs.versioni }}
       P: ${{ inputs.platforma }}
     steps:
+      - uses: actions/checkout@v4
       - run: |
+          if [ -n "$OTHER" ]; then GH_TOKEN=$OTHER bash deploy/paketa/repoja.sh; fi
           [[ "$RUN" =~ ^[0-9]+$ && "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           IFS=$'\t' read -r sha result path < <(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '[.head_sha, .conclusion, .path] | @tsv')
           # Vetëm një ndërtim i instaluesve që i kaloi të gjitha provat.
