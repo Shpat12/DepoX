@@ -578,6 +578,24 @@ class ApiTest {
         new Market().owner.post("/products", in).ok();
     }
 
+    @Test
+    void stockReasonIsOptional() {
+        Market m = new Market();
+        var body = new HashMap<String, Object>(Map.of("storeId", m.store, "productId", m.product, "type", "adjust", "qty", 1));
+        m.owner.post("/stock/adjust", body).ok();
+        body.put("note", "   ");
+        m.owner.post("/stock/adjust", body).ok();
+        body.put("note", " U gris ");
+        body.put("type", "waste");
+        m.owner.post("/stock/adjust", body).ok();
+        eq("11", m.stock());
+        var notes = new ArrayList<String>();
+        for (var x : m.owner.get("/stock/movements?storeId=" + m.store).ok()) if (!x.get("type").asString().equals("initial")) notes.add(x.get("note").isNull() ? "-" : x.get("note").asString());
+        assertEquals(List.of("U gris", "-", "-"), notes);
+        body.put("note", "x".repeat(301));
+        assertEquals(400, m.owner.post("/stock/adjust", body).status());
+    }
+
     /** Numërimi e përfshin çka u shit para tij: shitja e vjetër që arrin pas numërimit nuk e zbret mallin edhe një herë. */
     @Test
     void countingIncludesSalesThatArriveLater() {

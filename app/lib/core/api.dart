@@ -14,7 +14,7 @@ import 'local.dart';
 const kApi = 1;
 
 /// Aftësitë që i duhen këtij aplikacioni nga serveri (raporti vjetor, dy hapat, veprimet pa internet, fiskalizimi, email-i).
-const kLevel = 6;
+const kLevel = 7;
 
 /// Rrjeti mungon ose serveri nuk u përgjigj: veprimi mund të ruhet dhe të dërgohet më vonë.
 class NetworkError implements Exception {

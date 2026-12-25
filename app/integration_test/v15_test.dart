@@ -173,6 +173,25 @@ void main() {
     expect((await product('Coca-Cola 1.5L')).n('qty'), cola - 10);
     d.step('stoku pa server arrin më vonë');
 
+    /* ── Korrigjimi i stokut pa arsye ── */
+    await d.go('stock');
+    await d.tap(find.text('Kifle'));
+    await d.press('Ruaj');
+    expect(find.text('Arsyeja'), findsOneWidget, reason: 'sasia duhet gjithmonë');
+    await d.type('Sasia (copë)', '3');
+    await d.press('Ruaj');
+    await d.said('Stoku u korrigjua');
+    final move = (await rows('/stock/movements?storeId=${session.store.s('id')}')).first;
+    expect((move.n('qty'), move.sn('note')), (3.0, null));
+    final last = (await rows('/audit')).firstWhere((a) => a.s('action') == 'stock.adjust').s('summary');
+    expect(last, allOf(contains('Kifle +3'), isNot(contains('('))));
+    await d.go('home');
+    await d.go('stock');
+    await d.tab('Lëvizjet');
+    await d.wait(find.text('Korrigjim'));
+    expect(find.text('null'), findsNothing);
+    d.step('stoku korrigjohet edhe pa arsye');
+
     /* ── Fshirja me zgjedhje ── */
     await d.go('home');
     await d.go('products');

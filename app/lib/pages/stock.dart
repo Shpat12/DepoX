@@ -71,7 +71,7 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
             ])) {
               return;
             }
-            final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': note.text.trim()}, key: key, queued: () => session.patchStock(sid, {pid: by}));
+            final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': orNull(note)}, key: key, queued: () => session.patchStock(sid, {pid: by}));
             toast(said(r, 'Stoku u korrigjua.'));
             if (m.mounted) Navigator.pop(m);
             q.reload();
@@ -79,7 +79,7 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
           }, children: [
             Half(Sel('Veprimi', type, const [('in', 'Shto në stok'), ('out', 'Hiq nga stoku'), ('waste', 'Dëmtuar ose skaduar')], (v) => set(() => type = v))),
             Half(Txt('Sasia (${x.s('unit')})', n, number: true, dec: 3, most: 999999, weight: true, required: true, auto: true, hint: 'Tani ${qty(now)}, pas ruajtjes ${qty(now + (type == 'in' ? v : -v))}', onChanged: (_) => set(() {}))),
-            Txt('Arsyeja', note, required: true),
+            Txt('Arsyeja', note, placeholder: 'Nuk është e detyrueshme'),
           ]);
         }));
   }

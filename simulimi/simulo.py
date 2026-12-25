@@ -476,7 +476,6 @@ class Market:
             (cash, f"/shifts/{t['shift']}/cash", dict(type='out', amount=-5, note='x'), 400),
             (cash, '/shifts/open', dict(id=uid(), registerId=rid, openingFloat=5), 409),
             (depot, '/stock/adjust', dict(storeId=self.stores[0], productId=pid, type='adjust', qty=0, note='x'), 400),
-            (depot, '/stock/adjust', dict(storeId=self.stores[0], productId=pid, type='adjust', qty=1, note=' '), 400),
             (self.role('menaxher'), f'/customers/{c}/payments', dict(id=uid(), amount=self.customers[c]['debt'] + 1, method='till', registerId=rid), 400),
             (self.role('financier'), '/expenses', dict(id=uid(), storeId=self.stores[0], category='X', amount=0, method='cash'), 400),
         ]

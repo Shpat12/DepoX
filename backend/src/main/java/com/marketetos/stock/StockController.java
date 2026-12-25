@@ -27,7 +27,7 @@ public class StockController {
     }
 
     public record Adjust(@NotNull UUID storeId, @NotNull UUID productId, @NotNull @Pattern(regexp = "adjust|waste") String type,
-                         @NotNull @Digits(integer = 9, fraction = 3) BigDecimal qty, @NotBlank(message = "shkruani arsyen") @Size(max = 300) String note) {}
+                         @NotNull @Digits(integer = 9, fraction = 3) BigDecimal qty, @Size(max = 300) String note) {}
     public record Count(@NotNull UUID productId, @NotNull @DecimalMin("0") @Digits(integer = 9, fraction = 3) BigDecimal counted) {}
     public record Inventory(@NotNull UUID storeId, @NotEmpty @Size(max = 5000) List<@Valid Count> items, String note) {}
     public record Item(@NotNull UUID productId, @NotNull @Positive @Digits(integer = 9, fraction = 3) BigDecimal qty) {}
@@ -43,9 +43,11 @@ public class StockController {
             var p = product(in.productId());
             BigDecimal delta = in.type().equals("waste") ? in.qty().abs().negate() : in.qty();
             if (delta.signum() == 0) throw ApiException.bad("Sasia nuk mund të jetë zero.");
-            BigDecimal after = stock.move(in.storeId(), in.productId(), in.type(), delta, p.num("costPrice"), null, in.note());
+            // Arsyeja nuk është e detyrueshme: kush e bëri dhe kur shënohet gjithsesi.
+            String note = in.note() == null || in.note().isBlank() ? null : in.note().trim();
+            BigDecimal after = stock.move(in.storeId(), in.productId(), in.type(), delta, p.num("costPrice"), null, note);
             audit.log("stock." + in.type(), in.storeId(), in.productId(), (in.type().equals("waste") ? "Mall i dëmtuar/skaduar: " : "Korrigjim stoku: ")
-                    + p.str("name") + " " + (delta.signum() > 0 ? "+" : "") + Money.qty(delta) + " " + p.str("unit") + " → " + Money.qty(after) + " (" + in.note() + ")");
+                    + p.str("name") + " " + (delta.signum() > 0 ? "+" : "") + Money.qty(delta) + " " + p.str("unit") + " → " + Money.qty(after) + (note == null ? "" : " (" + note + ")"));
             return Map.of("qty", after);
         });
     }
