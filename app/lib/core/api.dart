@@ -173,7 +173,7 @@ class Api {
       final c = _make(trust);
       try {
         // Ridrejtimi nuk ndiqet: adresa e ruajtur duhet të jetë ajo që përgjigjet vetë.
-        final r = await http.Response.fromStream(await c.send(http.Request('GET', u.replace(path: '/api/info'))..followRedirects = false)).timeout(const Duration(seconds: 8));
+        final r = await c.send(http.Request('GET', u.replace(path: '/api/info'))..followRedirects = false).then(http.Response.fromStream).timeout(const Duration(seconds: 8));
         Object? d;
         try {
           d = jsonDecode(r.body);
@@ -239,10 +239,11 @@ class Api {
   /// [again]: kërkesa mund të dërgohet edhe te adresa tjetër pa rrezik që të kryhet dy herë.
   Future<http.Response> _send(http.BaseRequest Function(String base) make, Duration limit, {String? as, bool again = false}) async {
     final sent = as ?? token, from = base;
-    Future<http.Response> go() async {
+    // Kufiri vlen për të gjithë kërkesën, edhe për pritjen e përgjigjes së parë: Wi-Fi pa internet mund të heshtë pa u shkëputur.
+    Future<http.Response> go() {
       final q = make(base);
       if (sent != null) q.headers['Authorization'] = 'Bearer $sent';
-      return await http.Response.fromStream(await _client.send(q)).timeout(limit);
+      return _client.send(q).then(http.Response.fromStream).timeout(limit);
     }
 
     http.Response r;

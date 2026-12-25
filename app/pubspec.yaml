@@ -2,7 +2,7 @@ name: marketetos
 description: "Program për markete: arka, stoku, furnizimi dhe raportet."
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
-version: 1.4.0+5
+version: 1.4.1+6
 
 environment:
   sdk: ^3.14.4

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -13,6 +14,7 @@ import 'package:marketetos/core/print.dart';
 
 /// Server i rremë: numëron thirrjet dhe përgjigjet sipas [reply].
 class Fake {
+  Future<void> Function()? wait;
   late HttpServer s;
   final calls = <(String, Map<String, dynamic>)>[];
   final heads = <(String?, String?, String?)>[];
@@ -24,6 +26,7 @@ class Fake {
 
   void listen() {
     s.listen((r) async {
+      await wait?.call();
       final body = jsonDecode(await utf8.decodeStream(r).then((t) => t.isEmpty ? '{}' : t)) as Map<String, dynamic>;
       calls.add((r.uri.path, body));
       heads.add((r.headers.value('Idempotency-Key'), r.headers.value('Happened-At'), r.headers.value('Authorization')));
@@ -245,6 +248,30 @@ void main() {
       expect(srv.calls.first.$2['join'], true);
       expect(srv.calls[1].$2['shiftId'], 'turni-tjeter');
       expect(q.of('b'), isEmpty);
+    });
+
+    test('çka hyn gjatë një dërgimi niset pas tij, dhe «Dërgo tani» nuk mbaron para se ta dërgojë', () async {
+      unplug();
+      await sell('1');
+      plug();
+      final gate = Completer<void>();
+      var first = true;
+      srv.wait = () async {
+        if (first) {
+          first = false;
+          await gate.future;
+        }
+      };
+      final a = q.sync('b');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      api.online.value = false; // shitja e dytë hyn në radhë ndërsa e para ende po dërgohet
+      await sell('2');
+      api.online.value = true;
+      final b = q.sync('b');
+      gate.complete();
+      await Future.wait([a, b]);
+      expect(q.of('b'), isEmpty);
+      expect(srv.calls.length, 2);
     });
 
     test('veprimi i refuzuar hiqet me dorë, shitja jo', () async {

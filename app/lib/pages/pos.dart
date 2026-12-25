@@ -385,7 +385,7 @@ class _PosPageState extends State<PosPage> {
     final body = {'id': newId(), 'registerId': id, 'openingFloat': amount, 'openedAt': DateTime.now().toUtc().toIso8601String()};
     try {
       // Mbyllja e mëparshme mund të jetë ende në radhë: hapja shkon pas saj.
-      if (offline.waiting(session.businessId)) await offline.sync(session.businessId);
+      await offline.settle(session.businessId);
       if (offline.waiting(session.businessId)) throw const NetworkError();
       await api.call('/shifts/open', body: body);
       await load();

@@ -48,6 +48,7 @@ flowchart TB
 | Çmimi dhe produkti me vonesë | `catalog/ProductController.java`, `V8__cmimet_pa_server.sql` |
 | Paneli | `_Lan` te `app/lib/pages/settings.dart` |
 | Simulimi me fikje të rastit | `app/test/lan_simulim_test.dart`: `FARA=7 RAUNDE=60 flutter test test/lan_simulim_test.dart` |
+| Rrjet i keq: humbje, vonesa, i ndarë në dysh | `app/test/lan_keq_test.dart`: `FARA=2 PAJISJE=20 flutter test test/lan_keq_test.dart` |
 | Provat | `app/test/lan_test.dart`, `app/integration_test/lan_test.dart`, `app/test/tls_test.dart`, `ApiTest` (`devicesFindEachOther`, `lateProductsAndPrices`) |
 
 - **Gjetja:** adresat që mban mend serveri, një thirrje në rrjet (UDP), dhe adresa me dorë te Cilësimet. Portat 47800–47803; kur janë të zëna, cilado e lirë.

@@ -129,7 +129,7 @@ class Offline extends ChangeNotifier {
   /// Një veprim që mund të bëhet edhe pa internet. Kthen përgjigjen e serverit, ose null kur mbeti në radhë.
   /// [queued] ndryshon kopjet lokale, që veprimi të shihet menjëherë në pajisje.
   Future<Map<String, dynamic>?> send(String kind, String title, String path, Map<String, dynamic> body, {required String businessId, required String userId, required String userName, String? key, double? total, void Function()? queued}) async {
-    if (waiting(businessId)) await sync(businessId);
+    await settle(businessId);
     path = _live(path);
     final id = key ?? const Uuid().v4();
     if (api.online.value && !waiting(businessId)) {
@@ -152,6 +152,7 @@ class Offline extends ChangeNotifier {
     }
     added(_item(id)!, change, served: false);
     _refresh();
+    _next(businessId);
     return null;
   }
 
@@ -183,12 +184,30 @@ class Offline extends ChangeNotifier {
 
   Future<void>? _running;
 
+  /// Para një veprimi të ri: i jep radhës pak kohë të dërgohet, por klienti në arkë nuk e pret atë. Pa lidhje nuk pritet fare.
+  /// Kur radha mbetet, veprimi i ri hyn pas saj.
+  Future<void> settle(String businessId) async {
+    // Pa lidhje e provon kontrolli i rregullt, çdo 15 sekonda.
+    if (waiting(businessId) && api.online.value) await sync(businessId).timeout(const Duration(seconds: 2), onTimeout: () {});
+  }
+
+  /// Çka hyri në radhë gjatë një dërgimi niset sapo ai të mbarojë.
+  void _next(String businessId) {
+    if (_running != null) unawaited(sync(businessId));
+  }
+
   /// Dërgon radhën me renditje. Ndalet kur s'ka rrjet; veprimet e refuzuara mbeten të dukshme, nuk fshihen vetë.
-  Future<void> sync(String businessId, {bool retryFailed = false}) =>
-      _running ??= _sync(businessId, retryFailed).whenComplete(() {
-        _running = null;
-        _refresh();
-      });
+  /// Kur një dërgim është në punë, pritet dhe pastaj dërgohet edhe çka hyri ndërkohë.
+  Future<void> sync(String businessId, {bool retryFailed = false}) async {
+    if (_running case final r?) {
+      await r;
+      if (!api.online.value || !retryFailed && !waiting(businessId)) return;
+    }
+    await (_running ??= _sync(businessId, retryFailed).whenComplete(() {
+      _running = null;
+      _refresh();
+    }));
+  }
 
   Future<void> _sync(String businessId, bool retryFailed) async {
     _refresh();
@@ -267,7 +286,7 @@ class Offline extends ChangeNotifier {
   /// nëse aplikacioni ose rryma ndërpritet në mes, shitja as nuk humbet, as nuk përsëritet.
   /// Kthen numrin e shitjes, ose null kur mbeti në radhë.
   Future<int?> sell(Map<String, dynamic> sale, {required String businessId, String userId = '', required String userName, required double total, required void Function() clearCart, required void Function() restoreCart}) async {
-    if (waiting(businessId)) await sync(businessId);
+    await settle(businessId);
     final direct = api.online.value && !waiting(businessId);
     if (sale['shiftId'] != null) sale = {...sale, 'shiftId': _live('${sale['shiftId']}')};
     final id = sale['id'] as String;
@@ -277,7 +296,12 @@ class Offline extends ChangeNotifier {
     });
     if (direct) {
       try {
-        final r = await api.call('/sales', body: {...sale, 'offline': false}) as Map;
+        // Pas 5 sekondash klienti nuk pret më: shitja mbetet në radhë, dhe i njëjti numër nuk regjistrohet dy herë.
+        // Shitjet tjera nuk e provojnë serverin derisa ai të përgjigjet te kontrolli i rregullt.
+        final r = await api.call('/sales', body: {...sale, 'offline': false}).timeout(const Duration(seconds: 5), onTimeout: () {
+          api.online.value = false;
+          throw const NetworkError();
+        }) as Map;
         if (_item(id) case final i?) added(i, _sold(sale), served: true);
         _delete(id);
         return (r['number'] as num).toInt();
@@ -294,6 +318,7 @@ class Offline extends ChangeNotifier {
     }
     if (!direct) added(_item(id)!, _sold(sale), served: false);
     _refresh();
+    _next(businessId);
     return null;
   }
 }

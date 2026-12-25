@@ -487,7 +487,8 @@ class Lan extends ChangeNotifier {
     }
   }
 
-  final _http = HttpClient()
+  @visibleForTesting
+  final http = HttpClient()
     ..connectionTimeout = const Duration(milliseconds: 1500)
     ..findProxy = (_) => 'DIRECT';
 
@@ -498,7 +499,7 @@ class Lan extends ChangeNotifier {
       if (_key == null || key == null) return false;
       final known = peers.values.where((p) => p.address == address && p.port == port).firstOrNull?.have;
       final give = known == null ? const <Map<String, dynamic>>[] : _missing(known);
-      final q = await _http.post(address, port, '/').timeout(const Duration(seconds: 2));
+      final q = await http.post(address, port, '/').timeout(const Duration(seconds: 2));
       final body = _seal({..._hail(), 'after': known ?? const {}, 'events': give}, key);
       q.contentLength = body.length;
       q.add(body);
@@ -526,7 +527,7 @@ class Lan extends ChangeNotifier {
   Future<Map<String, dynamic>?> askRead(Peer p, Uint8List photo) async {
     if (_key == null) return null;
     try {
-      final q = await _http.post(p.address, p.port, '/').timeout(const Duration(seconds: 2)), body = _seal({..._hail(), 'read': base64Encode(photo)});
+      final q = await http.post(p.address, p.port, '/').timeout(const Duration(seconds: 2)), body = _seal({..._hail(), 'read': base64Encode(photo)});
       q.contentLength = body.length;
       q.add(body);
       final r = await q.close().timeout(const Duration(seconds: 90)), b = BytesBuilder(copy: false);
