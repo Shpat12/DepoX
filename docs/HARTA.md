@@ -84,6 +84,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Skedarët dhe fotot e faturave | `app/lib/files.dart` |
 | Fatura e klientit: pamja, pozicioni, reklama, printimi | `app/lib/core/print.dart` (`receiptLines`, `placeOn`, `kAdvert`); logoja `core/logo.dart`, te serveri `settings/SettingsController.java` (`/logo`), kolona `businesses.logo` |
 | Madhësia e shumës te arka | `sumSize` te `app/lib/pages/pos.dart` |
+| Përditësimi i serverit me një komandë | `perditeso.ps1`, `perditeso.bat`; paketa `deploy/paketa/`; `.github/workflows/serveri.yml` |
 | Përditësimi i aplikacionit | `app/lib/core/update.dart`, `app/lib/pages/update.dart`; Android `MainActivity.kt`, Windows `app/packaging/windows.iss`; publikimi `.github/workflows/publiko.yml`; prova e vërtetë `perditesimi.yml` me `app/packaging/perditesimi/` |
 | Datat dhe leximi i JSON | `app/lib/core/dates.dart`, `app/lib/core/json.dart`; në server `core/Range.java`, `core/JsonConfig.java` |
 | Printeri dhe kuponi | `app/lib/core/print.dart` |

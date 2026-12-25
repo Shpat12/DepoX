@@ -1,0 +1,88 @@
+# Paketa e gatshme e serverit, që e merr perditeso.ps1. Provohet, pastaj publikohet te repoja publike e instaluesve. Niset me dorë.
+name: Serveri
+on:
+  workflow_dispatch:
+    inputs:
+      publiko: { description: Publiko pas provave, type: boolean, default: true }
+permissions:
+  contents: write
+jobs:
+  paketa:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: marketetos, POSTGRES_PASSWORD: marketetos, POSTGRES_DB: marketetos_test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    outputs: { v: "${{ steps.v.outputs.v }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - run: mvn -B -q package
+        working-directory: backend
+      - id: v
+        run: |
+          v=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' app/pubspec.yaml)
+          bash deploy/paketa/paketo.sh backend/target/marketetos.jar "$v" dalja && echo "v=$v" >> "$GITHUB_OUTPUT"
+          cp perditeso.ps1 dalja/
+      - name: Paketa ndizet vërtet
+        run: |
+          mkdir prova && cd prova && unzip -q ../dalja/*.zip
+          printf 'DB_PASSWORD=prova12345678\nDOMAIN=localhost\nAPP_DEMO=true\nDEMO_PASSWORD=demo1234\n' > .env
+          printf 'services:\n  app:\n    ports: ["127.0.0.1:8090:8080"]\n' > compose.override.yml
+          docker compose up -d --build
+          for i in $(seq 60); do curl -sf localhost:8090/api/info && break; sleep 2; done
+          curl -sf localhost:8090/api/info | grep '"app":"marketetos"'
+          docker compose exec -T backup kopje tani | grep provuar
+          docker compose down -v
+      - uses: actions/upload-artifact@v4
+        with: { name: serveri, path: dalja/* }
+
+  # Skripti në PowerShell 5.1 të Windows-it, me një Docker të rremë.
+  windows:
+    needs: paketa
+    runs-on: windows-latest
+    env: { V: "${{ needs.paketa.outputs.v }}", MARKETETOS_BURIMI: "http://localhost:8098" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: serveri, path: pk }
+      - shell: cmd
+        run: echo %V%> pk\lista
+      - name: Prova
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Start-Process python -ArgumentList "$PWD\deploy\paketa\prova\faqja.py","$PWD\pk" -WindowStyle Hidden; Start-Sleep 3
+          $env:PATH = "$PWD\deploy\paketa\prova;$env:PATH"
+          $d = New-Item -ItemType Directory "$env:RUNNER_TEMP\server me hapësirë"; Copy-Item perditeso.ps1,perditeso.bat,compose.yml $d
+          Set-Content "$d\.env" 'DB_PASSWORD=x'; Set-Content "$d\compose.yml" 'i vjetri'
+          function Provo($kodi, $teksti) { $o = & cmd /c "`"$d\perditeso.bat`" $args" 2>&1 | Out-String; $k = $LASTEXITCODE; $o; if ($k -ne $kodi -or $o -notmatch $teksti) { throw "Pritej $kodi dhe «$teksti», erdhi $k" } }
+          $env:KOPJA = '1'; Provo 1 'Kopja rezerv'; $env:KOPJA = ''
+          if (Test-Path "$d\VERSIONI.txt") { throw 'u prek para kopjes' }
+          $env:PRISH = '1'; Provo 1 'serveri i vjet'; $env:PRISH = ''
+          if ((Get-Content "$d\compose.yml") -ne 'i vjetri' -or (Test-Path "$d\server\marketetos.jar")) { throw 'nuk u kthye' }
+          New-Item pk\prish | Out-Null; Provo 1 'nuk është ai|nuk .sht'; Remove-Item pk\prish
+          Provo 0 'U KRYE'
+          if ((Get-Content "$d\VERSIONI.txt").Trim() -ne $env:V -or (Get-Content "$d\.env") -ne 'DB_PASSWORD=x' -or !(Test-Path "$d\server\marketetos.jar")) { throw 'nuk u vendos' }
+          Provo 0 'versionin e fundit'
+          exit 0
+
+  publiko:
+    needs: [paketa, windows]
+    if: inputs.publiko
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: serveri, path: dalja }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          OTHER: ${{ secrets.SHKARKIME_TOKEN }}
+          V: ${{ needs.paketa.outputs.v }}
+        run: |
+          cd dalja && sha256sum *
+          notes="Serveri i gatshëm. Përditësohet me perditeso.bat te dosja e serverit."
+          if [ -n "$OTHER" ]; then GH_TOKEN=$OTHER gh release create "server-$V" * --repo "$GITHUB_REPOSITORY_OWNER/MarketetOS-shkarkime" --title "MarketetOS $V, serveri" --notes "$notes"; fi
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = false ] || [ -z "$OTHER" ]; then gh release create "server-$V" * --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MarketetOS $V, serveri" --notes "$notes"; fi

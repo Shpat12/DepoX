@@ -83,7 +83,15 @@ PUBLIC_ADDRESS=kompjuteri.xxxx.ts.net
 
 ### Përditësimi
 
-Serveri i ri punon edhe me aplikacionin e vjetër, por aplikacioni i ri kërkon serverin e ri: **përditësoni së pari serverin**. Kodin e ri e vendosni mbi të vjetrin, duke ruajtur `.env` dhe `backups`, pastaj:
+Serveri i ri punon edhe me aplikacionin e vjetër, por aplikacioni i ri kërkon serverin e ri: **përditësoni së pari serverin**. Në Windows, te dosja e serverit:
+
+```bash
+.\perditeso.bat
+```
+
+Ai shikon për version të ri, bën dhe provon kopjen rezervë, shkarkon paketën e gatshme (SHA-256), e vendos dhe kontrollon që serveri u ndez; përndryshe e kthen vetë të vjetrin. `.env`, `compose.override.yml` dhe të dhënat nuk preken. Paketa krijohet te GitHub me **Serveri → Run workflow**.
+
+Me dorë (Linux, ose nga kodi): kodin e ri e vendosni mbi të vjetrin, duke ruajtur `.env` dhe `backups`, pastaj:
 
 ```bash
 docker compose up -d --build
