@@ -37,6 +37,33 @@ class Line {
   Map<String, dynamic> json() => {'id': id, 'name': name, 'unit': unit, 'price': price, 'vat': vat, 'qty': qty, 'pct': pct};
 }
 
+/// Shuma që duhet ta lexojë klienti. Madhësia del nga gjerësia e shportës, që shifrat të jenë 10–13 mm në ekranet e arkave,
+/// dhe nga lartësia, që lista e produkteve të mos humbë vendin. Te Cilësimet zgjidhet më e vogël ose më e madhe.
+double sumSize(double width, double height, {bool phone = false, String? pick}) {
+  final auto = phone ? (width * .122).clamp(40.0, 50.0) : (width * .14).clamp(44.0, 64.0);
+  return min(auto, max(38, height * .085)) * (const {'s': .8, 'l': 1.2, 'xl': 1.4}[pick] ?? 1);
+}
+
+/// Shiriti i verdhë: fjala dhe shuma. Shuma e gjatë zvogëlohet, nuk pritet.
+class SumBar extends StatelessWidget {
+  const SumBar(this.label, this.value, this.size, {super.key, this.valueKey});
+  final String label, value;
+  final double size;
+  final Key? valueKey;
+  @override
+  Widget build(BuildContext context) => Container(
+        color: Pal.tag, height: size * 1.55, padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(children: [
+          Text(label, style: TextStyle(color: Pal.tagInk, fontSize: max(16, size * .36), fontWeight: FontWeight.w700)),
+          const SizedBox(width: 12),
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Amount(value, key: valueKey, bold: true, size: size, color: Pal.tagInk))),
+        ]),
+      );
+}
+
+/// Shitja e sapokryer, në ekran derisa të fillojë tjetra: klienti e sheh vetë kusurin.
+typedef Paid = ({String how, double total, double? given, double change, Map<String, dynamic> receipt});
+
 class PosPage extends StatefulWidget {
   const PosPage({super.key});
   @override
@@ -52,6 +79,7 @@ class _PosPageState extends State<PosPage> {
   List<J> held = J.list(local.json(session.own('held')));
   String chip = 'quick';
   bool sheet = false, hadQueue = false;
+  Paid? paid;
   final search = TextEditingController(), focus = FocusNode(), cart = ValueNotifier(0);
   late final Timer timer;
   final store = session.store;
@@ -144,7 +172,10 @@ class _PosPageState extends State<PosPage> {
   void setLines(List<Line> l) {
     local.setJson(session.own('cart'), [for (final x in l) x.json()]);
     if (!mounted) return;
-    setState(() => lines = l);
+    setState(() {
+      lines = l;
+      if (l.isNotEmpty) paid = null;
+    });
     cart.value++;
   }
 
@@ -280,7 +311,7 @@ class _PosPageState extends State<PosPage> {
   }
 
   /* ── Pagesa ── */
-  Future<void> finish(List<Map<String, dynamic>> payments, {double? tendered, J? customer}) async {
+  Future<void> finish(List<Map<String, dynamic>> payments, {double? tendered, J? customer, required bool print}) async {
     final r = reg!, sold = lines, moment = DateTime.now(), at = moment.toUtc().toIso8601String(), sum = euro(total);
     final group = {for (final p in products) p.s('id'): p.sn('category')};
     final items = [for (final l in sold) {'name': l.name, 'qty': l.qty, 'unit': l.unit, 'unitPrice': l.price, 'discount': euro(l.disc), 'total': euro(l.net), 'vatRate': l.vat, 'category': group[l.id]}];
@@ -321,8 +352,9 @@ class _PosPageState extends State<PosPage> {
     _patch(c);
     final cash = payments.where((p) => p['method'] == 'cash').fold(0.0, (a, p) => a + (p['amount'] as double));
     final change = tendered == null ? 0 : cents(tendered) - cents(cash);
-    toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}', action: 'Printo', run: () => _print(J(receipt)));
-    if (local.flag('autoPrint')) {
+    setState(() => paid = (how: payments.isEmpty ? 'cash' : payments.first['method'] as String, total: sum, given: change > 0 ? tendered : null, change: euro(change), receipt: receipt));
+    toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}${print ? ' · Po printohet fatura' : ''}');
+    if (print) {
       unawaited(_print(J(receipt), drawer: cash > 0));
     } else if (cash > 0 && printer.network && local.flag('drawer')) {
       unawaited(printer.openDrawer().catchError(fail));
@@ -335,23 +367,25 @@ class _PosPageState extends State<PosPage> {
     if (await _checked() && mounted) _cash();
   }
 
-  void _cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), (t) async {
-        await finish(total > 0 ? [{'method': 'cash', 'amount': euro(total)}] : [], tendered: t);
-        if (m.mounted) Navigator.pop(m);
-      }));
+  /// Pas pagesës dritarja mbyllet; [print] thotë nëse del edhe fatura.
+  Future<void> _done(BuildContext m, List<Map<String, dynamic>> payments, bool print, {double? tendered, J? customer}) async {
+    await finish(payments, tendered: tendered, customer: customer, print: print);
+    if (m.mounted) Navigator.pop(m);
+  }
+
+  void _cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), (t, print) => _done(m, total > 0 ? [{'method': 'cash', 'amount': euro(total)}] : [], print, tendered: t)));
+
   Future<void> card() async {
     if (total == 0 || !await _checked() || !mounted) return;
-    await ask(context, 'Pagesë me kartelë: ${money(euro(total))}', text: 'Kryeni pagesën në terminalin e bankës, pastaj konfirmoni këtu.', submit: 'Pagesa u krye', onOk: (_) => finish([{'method': 'card', 'amount': euro(total)}]));
+    Future<void> pay(BuildContext m, bool print) => _done(m, [{'method': 'card', 'amount': euro(total)}], print);
+    await modal<void>(context, 'Pagesë me kartelë: ${money(euro(total))}', (m) => FormBox(
+        submit: payEnter, onSave: () => pay(m, true), other: (payOnly, () => pay(m, false)), children: const [EnterKey(child: Text('Kryeni pagesën në terminalin e bankës, pastaj konfirmoni këtu.'))]));
   }
 
-  Future<void> split() async {
-    if (await _checked() && mounted) _split();
+  Future<void> credit() async {
+    if (total == 0 || !await _checked() || !mounted) return;
+    await modal<void>(context, 'Me borxh: ${money(euro(total))}', (m) => _Credit(total, J(cat!).l('customers'), (c, print) => _done(m, [{'method': 'credit', 'amount': euro(total)}], print, customer: c)));
   }
-
-  void _split() => modal<void>(context, 'Me borxh ose e ndarë: ${money(euro(total))}', (m) => _Split(total, J(cat!).l('customers'), (p, c) async {
-        await finish(p, customer: c);
-        if (m.mounted) Navigator.pop(m);
-      }));
 
   Future<double?> _qty(String name, String unit, double price, double? start) => modal<double>(context, name, (m) => _Qty(unit, price, start, (q) => Navigator.pop(m, q)));
 
@@ -423,7 +457,7 @@ class _PosPageState extends State<PosPage> {
     }
     if (r.sn('shiftId') == null) return _box([Head2('Hap «${r.s('name')}»'), _Open(openShift)]);
     return LayoutBuilder(builder: (context, c) {
-      if (c.maxWidth >= 760) return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: _left()), SizedBox(width: c.maxWidth > 1050 ? 400 : 340, child: _cart(r, false))]);
+      if (c.maxWidth >= 760) return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: _left()), SizedBox(width: c.maxWidth > 1600 ? 460 : c.maxWidth > 1250 ? 440 : c.maxWidth > 1050 ? 400 : 340, child: _cart(r, false))]);
       return Stack(children: [
         Column(children: [
           Expanded(child: _left()),
@@ -435,7 +469,10 @@ class _PosPageState extends State<PosPage> {
                 clearToasts(); // Njoftimi i shitjes së fundit do të mbulonte butonat e pagesës.
                 setState(() => sheet = true);
               },
-              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13), child: Row(children: [Expanded(child: Text('Shporta (${lines.length})', style: const TextStyle(color: Pal.tagInk, fontSize: 16))), Amount(money(euro(total)), bold: true, size: 22, color: Pal.tagInk)])),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13), child: Row(children: [
+                if (paid != null && lines.isEmpty) ...[Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(paid!.change > 0 ? 'Kusuri' : 'U pagua', style: const TextStyle(color: Pal.tagInk, fontSize: 18, fontWeight: FontWeight.w700)), const Text('Shporta (0)', style: TextStyle(color: Pal.tagInk, fontSize: 13))])), Amount(money(paid!.change > 0 ? paid!.change : paid!.total), bold: true, size: 34, color: Pal.tagInk)]
+                else ...[Expanded(child: Text('Shporta (${lines.length})', style: const TextStyle(color: Pal.tagInk, fontSize: 16))), Amount(money(euro(total)), bold: true, size: 26, color: Pal.tagInk)],
+              ])),
             ),
           ),
         ]),
@@ -528,8 +565,8 @@ class _PosPageState extends State<PosPage> {
   }
 
   Widget _cart(J r, bool phone) {
-    final p = context.p, any = lines.isNotEmpty, tax = fiscalState(r);
-    return Container(
+    final p = context.p, any = lines.isNotEmpty, tax = fiscalState(r), done = any ? null : paid;
+    return LayoutBuilder(builder: (context, box) => Container(
       decoration: BoxDecoration(color: p.surface, border: Border(left: BorderSide(color: p.line))),
       child: Material(
         type: MaterialType.transparency,
@@ -554,20 +591,22 @@ class _PosPageState extends State<PosPage> {
           ),
           if (tax == FiscalState.missing) const Note('Kjo pajisje nuk është regjistruar për kupon fiskal: shitjet dalin pa të. Regjistrojeni te Cilësimet.', bad: true),
           Expanded(
-            child: !any
+            child: done != null
+                ? _paid(done)
+                : !any
                 ? Center(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(children: [
                     Muted('Skanoni produktin e parë.', small: false), const SizedBox(height: 18),
-                    if (last != null) Btn('Printo kuponin e fundit', () => _print(last!), icon: LucideIcons.printer, small: true),
+                    if (last != null) Btn('Printo faturën e fundit', () => _print(last!), icon: LucideIcons.printer, small: true),
                     const SizedBox(height: 9),
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true)]),
                   ])))
                 : ListView.builder(itemCount: lines.length, itemBuilder: (_, i) => _line(lines[lines.length - 1 - i], i == 0)),
           ),
           if (discount > 0) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), child: Row(children: [const Expanded(child: Text('Zbritja')), Amount('-${money(euro(discount))}', color: p.bad)])),
-          Container(
-            color: Pal.tag, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [const Padding(padding: EdgeInsets.only(bottom: 5, right: 12), child: Text('Totali', style: TextStyle(color: Pal.tagInk))), Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Amount(money(euro(total)), key: const ValueKey('total'), bold: true, size: 36, color: Pal.tagInk)))]),
-          ),
+          () {
+            final size = sumSize(box.maxWidth, MediaQuery.sizeOf(context).height, phone: phone, pick: local.get('sumSize'));
+            return done != null && done.change > 0 ? SumBar('Kusuri', money(done.change), size, valueKey: const ValueKey('change')) : SumBar(done == null ? 'Totali' : 'U pagua', money(done?.total ?? euro(total)), size, valueKey: const ValueKey('total'));
+          }(),
           Padding(
             padding: const EdgeInsets.all(13),
             child: Gap(by: 8, [
@@ -575,11 +614,27 @@ class _PosPageState extends State<PosPage> {
                 Expanded(child: SizedBox(height: 54, child: Btn('Cash', any ? cash : null, icon: LucideIcons.banknote, kind: K.primary))), const SizedBox(width: 8),
                 Expanded(child: SizedBox(height: 54, child: Btn('Kartelë', any && total > 0 ? card : null, icon: LucideIcons.creditCard))),
               ]),
-              if (session.can('pos.credit')) Btn('Me borxh ose pagesë e ndarë', any && total > 0 ? split : null),
+              if (session.can('pos.credit')) Btn('Me borxh', any && total > 0 ? credit : null),
             ]),
           ),
         ]),
       ),
+    ));
+  }
+
+  Widget _paid(Paid d) {
+    Widget row(String label, String value) => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(children: [Text(label, style: const TextStyle(fontSize: 19)), const SizedBox(width: 12), Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Amount(value, bold: true, size: 26)))]));
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+      child: Gap(by: 6, [
+        Row(children: [Icon(LucideIcons.circleCheck, size: 21, color: context.p.good), const SizedBox(width: 8), Text(d.how == 'credit' ? 'U shënua borxh' : d.how == 'card' ? 'U pagua me kartelë' : 'U pagua', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.p.good))]),
+        if (d.change > 0) ...[row('Totali', money(d.total)), if (d.given case final g?) row('Klienti dha', money(g))],
+        const Muted('Largohet kur të skanohet produkti tjetër.'),
+        const SizedBox(height: 4),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          Btn('Printo faturën', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true), Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true),
+        ]),
+      ]),
     );
   }
 
@@ -719,10 +774,14 @@ class _QtyState extends State<_Qty> {
   }
 }
 
+/// Enter-i e mbyll shitjen dhe e printon faturën; pa faturë mbyllet vetëm me klikim.
+String get payEnter => isPhoneOs ? 'Përfundo + fatura' : 'Përfundo + fatura (Enter)';
+const payOnly = 'Përfundo';
+
 class _Cash extends StatefulWidget {
   const _Cash(this.total, this.onPay);
   final double total;
-  final Future<void> Function(double?) onPay;
+  final Future<void> Function(double?, bool print) onPay;
   @override
   State<_Cash> createState() => _CashState();
 }
@@ -733,12 +792,14 @@ class _CashState extends State<_Cash> {
   Widget build(BuildContext context) {
     final t = parseNum(c.text), change = t == null ? 0 : cents(t) - cents(widget.total);
     final bills = {for (final b in [5, 10, 20, 50, 100]) (widget.total / b).ceil() * b}.where((b) => b > widget.total).take(4);
-    return FormBox(submit: 'Përfundo (Enter)', onSave: () async {
+    Future<void> pay(bool print) async {
       final t = parseNum(c.text);
       if (t != null && cents(t) < cents(widget.total)) throw const Fail('Shuma e dhënë është më e vogël se totali.');
       if (t != null && t > widget.total + 500) throw const Fail('Shuma që dha klienti duket gabim. Mos skanuat një produkt në këtë fushë?');
-      await widget.onPay(t);
-    }, children: [
+      await widget.onPay(t, print);
+    }
+
+    return FormBox(submit: payEnter, onSave: () => pay(true), other: (payOnly, () => pay(false)), children: [
       Txt('Klienti dha', c, number: true, big: true, auto: true, placeholder: money(widget.total), hint: 'Lëreni bosh nëse dha shumën e saktë', onChanged: (_) => setState(() {})),
       Row(children: [for (final b in bills) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Btn('$b €', () => setState(() => c.text = '$b'))))]),
       _Total('Kusuri', money(euro(change)), bad: change < 0),
@@ -746,39 +807,37 @@ class _CashState extends State<_Cash> {
   }
 }
 
-class _Split extends StatefulWidget {
-  const _Split(this.total, this.customers, this.onPay);
+class _Credit extends StatefulWidget {
+  const _Credit(this.total, this.customers, this.onPay);
   final int total;
   final List<J> customers;
-  final Future<void> Function(List<Map<String, dynamic>>, J?) onPay;
+  final Future<void> Function(J, bool print) onPay;
   @override
-  State<_Split> createState() => _SplitState();
+  State<_Credit> createState() => _CreditState();
 }
 
-class _SplitState extends State<_Split> {
-  final cash = TextEditingController(), card = TextEditingController();
+class _CreditState extends State<_Credit> {
   J? who;
   String text = '';
   @override
   Widget build(BuildContext context) {
-    final a = cents(parseNum(cash.text) ?? 0), b = cents(parseNum(card.text) ?? 0), rest = widget.total - a - b;
-    final limit = who?.nn('creditLimit'), over = rest > 0 && limit != null && cents(who!.n('balance')) + rest > cents(limit);
+    final limit = who?.nn('creditLimit'), over = limit != null && cents(who!.n('balance')) + widget.total > cents(limit);
     final s = text.trim().toLowerCase();
-    return FormBox(submit: 'Përfundo shitjen', onSave: () async {
-      if (a < 0 || b < 0 || rest < 0) throw const Fail('Shumat e kalojnë totalin.');
-      if (rest > 0 && who == null) throw const Fail('Zgjidhni klientin për pjesën me borxh.');
-      await widget.onPay([for (final (m, n) in [('cash', a), ('card', b), ('credit', rest)]) if (n > 0) {'method': m, 'amount': euro(n)}], rest > 0 ? who : null);
-    }, children: [
-      Half(Txt('Paguan cash', cash, number: true, placeholder: '0,00', onChanged: (_) => setState(() {}))), Half(Txt('Paguan me kartelë', card, number: true, placeholder: '0,00', onChanged: (_) => setState(() {}))),
-      _Total('Mbetet borxh', money(euro(rest)), bad: rest < 0),
-      if (rest > 0 && who != null)
-        Row(children: [Expanded(child: two(who!.s('name'), 'Borxhi tani ${money(who!.n('balance'))}${limit == null ? '' : ', limiti ${money(limit)}'}')), Btn('Ndërro', () => setState(() => who = null), small: true)]),
-      if (rest > 0 && who == null)
+    Future<void> pay(bool print) async {
+      if (who == null) throw const Fail('Zgjidhni klientin që merr mallin me borxh.');
+      await widget.onPay(who!, print);
+    }
+
+    return FormBox(submit: payEnter, onSave: () => pay(true), other: (payOnly, () => pay(false)), children: [
+      if (who != null)
+        EnterKey(child: Row(children: [Expanded(child: two(who!.s('name'), 'Borxhi tani ${money(who!.n('balance'))}${limit == null ? '' : ', limiti ${money(limit)}'}')), Btn('Ndërro', () => setState(() => who = null), small: true)]))
+      else
         Gap(by: 4, [
           SearchBox('Kërko klientin', (v) => setState(() => text = v)),
           for (final c in widget.customers.where((c) => s.isEmpty || c.s('name').toLowerCase().contains(s) || c.s('phone').contains(s)).take(6)) ListTile(dense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 8), title: Text(c.s('name')), trailing: Muted(c.s('phone')), onTap: () => setState(() => who = c)),
           if (widget.customers.isEmpty) const Muted('Asnjë klient. Shtojini te «Klientët».'),
         ]),
+      _Total('Shkon borxh', money(euro(widget.total))),
       if (over) const Note('Kjo shitje e kalon limitin e borxhit të klientit.', bad: true),
     ]);
   }

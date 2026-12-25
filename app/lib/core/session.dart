@@ -256,6 +256,15 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     if (stage != Stage.server) _to(Stage.login);
   }
 
+  /// Logoja e faturës mbahet në pajisje dhe merret përsëri vetëm kur ndryshon.
+  Future<void> loadLogo() async {
+    final key = 'logo:$businessId', now = business.sn('logoHash'), old = local.json(key);
+    if ((old is Map ? old['hash'] : null) == now) return;
+    if (now == null) return local.set(key, null);
+    final png = J.of(await api.call('/settings/logo')).sn('png');
+    if (png != null) local.setJson(key, {'hash': now, 'png': png});
+  }
+
   bool _ticking = false;
   int _ticks = 0;
   Future<void> tick() async {
@@ -272,6 +281,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         // Pajisja mund të jetë kthyer në rrjetin e marketit.
         if (_ticks++ % 4 == 0) await api.prefer();
         if (_ticks % 20 == 1 && api.online.value) await lan.hello().onError<ApiError>((_, _) {});
+        await loadLogo();
         if (_warmed == null || DateTime.now().difference(_warmed!).inMinutes >= 15) await warm();
         unawaited(updater.daily());
       }

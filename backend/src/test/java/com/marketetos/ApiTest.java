@@ -443,6 +443,46 @@ class ApiTest {
         m.owner.get("/supply/purchases/" + id).ok();
     }
 
+    @Test
+    void manyProductsAreDeletedAtOnceAndOnlyInTheirMarket() {
+        Market a = new Market(), b = new Market();
+        a.owner.post("/sales", a.sale("1", "1.99", "cash", "1.99")).ok();
+        var second = a.owner.post("/products", Map.of("name", "I dyti", "barcodes", List.of("999888"), "unit", "copë", "salePrice", 1, "costPrice", .5, "vatRate", 18, "minStock", 0, "quick", false)).ok().get("id").asString();
+        assertEquals(0, b.owner.post("/products/delete", Map.of("ids", List.of(a.product, second))).ok().get("deleted").asInt());
+        assertEquals(2, a.owner.get("/products").ok().size());
+        assertEquals(2, a.owner.post("/products/delete", Map.of("ids", List.of(a.product, second, second, UUID.randomUUID()))).ok().get("deleted").asInt());
+        assertEquals(0, a.owner.get("/products").ok().size());
+        assertEquals(1, a.owner.get("/sales").ok().get("rows").size());
+        assertEquals(400, a.owner.post("/products/delete", Map.of("ids", List.of())).status());
+        // Barkodi lirohet për një produkt tjetër.
+        a.owner.post("/products", Map.of("name", "I ri", "barcodes", List.of("999888"), "unit", "copë", "salePrice", 1, "costPrice", .5, "vatRate", 18, "minStock", 0, "quick", false)).ok();
+    }
+
+    @Test
+    void logoIsARealSmallPictureOfThisMarketOnly() throws Exception {
+        Market a = new Market(), b = new Market();
+        assertTrue(a.owner.get("/auth/me").ok().get("business").get("logoHash").isNull());
+        byte[] good = png(384, 220);
+        assertTrue(good.length > 20_000, "provë e madhe: " + good.length);
+        assertEquals(200, send(a.owner, "/settings/logo", good).statusCode());
+        assertEquals(java.util.Base64.getEncoder().encodeToString(good), a.owner.get("/settings/logo").ok().get("png").asString());
+        assertEquals(32, a.owner.get("/auth/me").ok().get("business").get("logoHash").asString().length());
+        assertTrue(b.owner.get("/settings/logo").ok().get("png").isNull());
+        for (byte[] bad : List.of("<svg onload=x>aaaaaaaaaaaaaaaaaaaaaa".getBytes(), java.util.Arrays.copyOf(good, 40), png(700, 10), new byte[200_000]))
+            assertEquals(400, send(a.owner, "/settings/logo", bad).statusCode());
+        assertEquals(200, a.owner.call("DELETE", "/settings/logo", null).status());
+        assertTrue(a.owner.get("/settings/logo").ok().get("png").isNull());
+    }
+
+    private static byte[] png(int w, int h) throws Exception {
+        var i = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_BYTE_GRAY);
+        var r = new java.util.Random(1);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) i.getRaster().setSample(x, y, 0, r.nextInt(256));
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(i, "png", out);
+        return out.toByteArray();
+    }
+
     /** Fotoja lexohet vetëm për kë pranon mall; çdo gjë tjetër refuzohet pa e ngarkuar modelin. */
     @Test
     void serverReadsAnInvoicePhoto() throws Exception {
@@ -459,12 +499,14 @@ class ApiTest {
         assertEquals(400, photo(m.owner, big.toByteArray()).statusCode());
     }
 
-    private HttpResponse<String> photo(Client c, byte[] b) throws Exception {
+    private HttpResponse<String> photo(Client c, byte[] b) throws Exception { return send(c, "/supply/read", b); }
+
+    private HttpResponse<String> send(Client c, String path, byte[] b) throws Exception {
         var body = new java.io.ByteArrayOutputStream();
         body.write("--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".getBytes());
         body.write(b);
         body.write("\r\n--x--\r\n".getBytes());
-        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/supply/read")).header("Authorization", "Bearer " + c.token)
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path)).header("Authorization", "Bearer " + c.token)
                 .header("Content-Type", "multipart/form-data; boundary=x").POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build(), HttpResponse.BodyHandlers.ofString());
     }
 

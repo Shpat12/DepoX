@@ -248,7 +248,7 @@ public class AuthController {
         if (u.businessId() != null) {
             out.put("utcOffset", java.time.ZoneId.of(u.timezone()).getRules().getOffset(Instant.now()).getTotalSeconds());
             out.put("business", db.one("""
-                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id
+                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id, md5(logo) as logo_hash
                     from businesses where id = :id""", "id", u.businessId()));
             out.put("stores", db.list("select id, name, address, phone, city, fiscal_branch from stores where id = any(:ids) order by created_at",
                     "ids", u.stores().toArray(UUID[]::new)));

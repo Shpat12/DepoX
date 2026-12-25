@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:typed_data';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,12 +11,16 @@ import '../core/api.dart';
 import '../core/dates.dart';
 import '../core/json.dart';
 import '../core/money.dart';
+import '../core/logo.dart';
 import '../core/print.dart';
 import '../core/session.dart';
+import '../files.dart';
 import '../lock.dart';
 import '../main.dart';
+import '../theme.dart';
 import '../ui.dart';
 import 'fiscal.dart';
+import 'pos.dart' show SumBar, sumSize;
 import 'safety.dart';
 import 'secure.dart';
 import 'update.dart';
@@ -45,6 +51,7 @@ class _DeviceState extends State<_Device> with Busy {
             local.set('theme', v == 'system' ? null : v);
             themeMode.value = ThemeMode.values.byName(v);
           }),
+          if (session.can('pos.sell')) const _SumPick(),
           Sel('Etiketat e peshores përmbajnë', local.get('scaleMode') ?? 'weight', const [('weight', 'Peshën (gram)'), ('price', 'Çmimin (cent)')], (v) => local.set('scaleMode', v)),
           Btn('Ndërro arkën e kësaj pajisjeje', () {
             local.set('register:${store.s('id')}', null);
@@ -163,6 +170,60 @@ class _LockState extends State<_Lock> {
       ]));
 }
 
+/// Madhësia e shumës te arka, me pamjen e vërtetë për këtë ekran.
+class _SumPick extends StatefulWidget {
+  const _SumPick();
+  @override
+  State<_SumPick> createState() => _SumPickState();
+}
+
+class _SumPickState extends State<_SumPick> {
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context), now = local.get('sumSize') ?? '', wide = size.width;
+    final cart = context.phone ? size.width : wide > 1700 ? 460.0 : wide > 1270 ? 400.0 : 340.0;
+    return Gap(by: 8, [
+      Sel('Madhësia e shumës te arka', now, const [('', 'Automatike, sipas ekranit'), ('s', 'Më e vogël'), ('l', 'Më e madhe'), ('xl', 'Shumë e madhe, kur klienti është larg')], (v) => setState(() => local.set('sumSize', v.isEmpty ? null : v))),
+      ClipRRect(borderRadius: BorderRadius.circular(10), child: SumBar('Totali', money(12.71), sumSize(cart, size.height, phone: context.phone, pick: now))),
+    ]);
+  }
+}
+
+/// Fotoja që del në krye të faturës, njësoj në të gjitha arkat e marketit.
+class _LogoPick extends StatefulWidget {
+  const _LogoPick();
+  @override
+  State<_LogoPick> createState() => _LogoPickState();
+}
+
+class _LogoPickState extends State<_LogoPick> with Busy {
+  Future<void> save(Uint8List? png) async {
+    png == null ? await api.call('/settings/logo', method: 'DELETE') : await api.upload('/settings/logo', 'logo.png', png);
+    await session.refresh();
+    await session.loadLogo();
+    toast(png == null ? 'Logoja u hoq.' : 'Logoja u ruajt. Del në faturën e radhës.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = printer.logo(session.businessId);
+    return Labeled('Logoja në faturë', Row(children: [
+      Container(
+        width: 104, height: 76, padding: const EdgeInsets.all(8), alignment: Alignment.center, decoration: BoxDecoration(color: Colors.white, border: Border.all(color: context.p.line), borderRadius: BorderRadius.circular(10)),
+        child: now == null ? const Text('Pa logo', style: TextStyle(color: Color(0xff5b6863), fontSize: 13)) : Image.memory(now, fit: BoxFit.contain, semanticLabel: 'Logoja e faturës'),
+      ),
+      const SizedBox(width: 12),
+      Expanded(child: Wrap(spacing: 8, runSpacing: 8, children: [
+        Btn(now == null ? 'Zgjidh foton' : 'Ndërro', () => run(() async {
+              final d = await pickDoc(const ['png', 'jpg', 'jpeg', 'webp']);
+              if (d != null) await save(await makeLogo(d.bytes));
+            }), busy: busy, small: true),
+        if (now != null) Btn('Hiqe', () => run(() => save(null)), busy: busy, small: true),
+      ])),
+    ]), hint: 'PNG ose JPG. Në letër del bardhë e zi.');
+  }
+}
+
 class _Printers extends StatefulWidget {
   const _Printers();
   @override
@@ -182,23 +243,34 @@ class _PrintersState extends State<_Printers> with Busy {
     }
   }
 
+  void move(int by) => setState(() => local.set('paperShift', printer.shift + by == 0 ? null : '${printer.shift + by}'));
+
   Widget _pick(String label, String key) {
     final now = local.get(key);
-    return Sel(label, now ?? '', [('', 'Pyet çdo herë'), for (final p in found) (p.url, p.name), if (now != null && !found.any((p) => p.url == now)) (now, 'Printeri i ruajtur (nuk u gjet)')], (v) => setState(() => local.set(key, v.isEmpty ? null : v)));
+    return Sel(label, now ?? '', [('', switch (found.where((p) => p.isDefault).firstOrNull) { final p? => 'Kryesori i kompjuterit (${p.name})', _ => 'Kryesori i kompjuterit' }), for (final p in found) (p.url, p.name), if (now != null && !found.any((p) => p.url == now)) (now, 'Printeri i ruajtur (nuk u gjet)')], (v) => setState(() => local.set(key, v.isEmpty ? null : v)));
   }
 
   @override
   Widget build(BuildContext context) {
     final net = printer.network;
     Widget flag(String label, String key) => Check(label, local.flag(key), (v) => setState(() => local.setFlag(key, v)));
-    return Panel(title: 'Printeri i kuponëve', child: Gap([
+    return Panel(title: 'Printeri i faturave', child: Gap([
       Sel('Lidhja', net ? 'net' : 'os', const [('os', 'Printer i pajisjes (USB, Bluetooth, AirPrint)'), ('net', 'Printer termik në rrjet (Ethernet/Wi-Fi)')], (v) => setState(() => local.set('printMode', v))),
       if (net) Txt('Adresa IP e printerit', ip, plain: true, placeholder: '192.168.1.50', hint: 'Printer ESC/POS, porta 9100', onChanged: (v) => local.set('printerIp', v.trim())) else if (PrintService.desktop) _pick('Printeri', 'printer'),
-      Sel('Gjerësia e letrës', printer.narrow ? '58' : '80', const [('80', '80 mm'), ('58', '58 mm')], (v) => setState(() => local.set('paper', v))),
-      flag('Printo kuponin automatikisht pas çdo shitjeje', 'autoPrint'),
+      Sel('Gjerësia e letrës', '${printer.paper ?? (net ? 80 : '')}', [if (!net) const ('', 'Automatike, sipas printerit'), const ('58', '58 mm'), const ('80', '80 mm')], (v) => setState(() => local.set('paper', v.isEmpty ? null : v))),
+      Sel('Madhësia e tekstit', local.get('paperText') ?? '', const [('s', 'Më e vogël'), ('', 'Normale'), ('l', 'Më e madhe')], (v) => setState(() => local.set('paperText', v.isEmpty ? null : v))),
+      Labeled('Zhvendos faturën majtas ose djathtas', Row(children: [
+        IcoBtn(LucideIcons.minus, 'Majtas 1 mm', printer.shift <= -20 ? null : () => move(-1), boxed: true),
+        Expanded(child: Text(printer.shift == 0 ? 'Në mes' : '${printer.shift.abs()} mm ${printer.shift < 0 ? 'majtas' : 'djathtas'}', textAlign: TextAlign.center)),
+        IcoBtn(LucideIcons.plus, 'Djathtas 1 mm', printer.shift >= 20 ? null : () => move(1), boxed: true),
+      ]), hint: net ? 'Printeri në rrjet zhvendoset vetëm djathtas.' : null),
       if (net) flag('Hap sirtarin e parave pas pagesës cash', 'drawer'),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        Btn('Printo provën', () => run(() => printer.trial(session.business)), icon: LucideIcons.printer, busy: busy),
+        if (Platform.isWindows && !net) Btn('Cilësimet e Windows-it', () => run(printer.setup)),
+      ]),
+      if (!net && !PrintService.desktop) const Muted('Në telefon dritarja e printimit është e sistemit. Pa dritare printon vetëm printeri në rrjet.'),
       if (PrintService.desktop) _pick('Printeri i etiketave të raftit', 'labelPrinter'),
-      Btn('Printo provën', () => run(() => printer.lines([PLine.center(session.business.s('name'), big: true), const PLine.rule(), const PLine('Shkronjat ë, ç dhe €', '1,20 €'), const PLine('TOTALI', '1,20 €', true), const PLine.rule(), const PLine.center('Prova e printerit')], 'Prova', drawer: true)), icon: LucideIcons.printer, busy: busy),
     ]));
   }
 }
@@ -224,8 +296,10 @@ class _BizState extends State<_Biz> {
           Txt('Emri', name, required: true), Half(Txt('Nr. fiskal (NUI)', tax, plain: true)), Half(Txt('Telefoni', phone)), Txt('Adresa', address), Check('Biznesi është deklarues i TVSH-së', registered, (v) => setState(() => registered = v)),
           Half(Txt('TVSH e parazgjedhur %', vat, number: true, required: true, most: 100)), Half(Txt('Lajmëro skadencën (ditë para)', exp, number: true, required: true, dec: 0, most: 180)), Sel('Kur stoku nuk mjafton në arkë', stock, const [('warn', 'Paralajmëro arkëtarin dhe lejo'), ('block', 'Ndalo shitjen'), ('allow', 'Lejo pa pyetur')], (v) => setState(() => stock = v)),
           if (stock == 'block') const Muted('Pa internet ndalimi mbështetet te stoku i fundit i njohur: një arkë tjetër mund ta ketë shitur mallin ndërkohë.'),
-          Txt('Teksti në fund të kuponit', foot),
+          Txt('Teksti në fund të faturës', foot),
         ]),
+        const _LogoPick(),
+        Muted('Në fund të faturës del edhe: ${kAdvert.$1}, ${kAdvert.$2}, ${kAdvert.$3}.'),
         if (b.sn('paidUntil') case final d?) Muted('Abonimi vlen deri më ${fmtDate(d)}.'),
       ]));
 }

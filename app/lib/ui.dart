@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -335,12 +336,15 @@ class Head2 extends StatelessWidget {
 
 /// Faqja: titulli, butonat dhe përmbajtja që rrëshqet.
 class PageBody extends StatelessWidget {
-  const PageBody({super.key, required this.title, this.sub, this.actions = const [], required this.children, this.onRefresh});
+  const PageBody({super.key, required this.title, this.sub, this.actions = const [], required this.children, this.onRefresh, this.bottom});
   final String title;
   final String? sub;
   final List<Widget> actions;
   final List<Widget> children;
   final void Function()? onRefresh;
+
+  /// Shirit që qëndron poshtë, mbi listë.
+  final Widget? bottom;
   @override
   Widget build(BuildContext context) {
     final list = ListView(padding: EdgeInsets.all(context.phone ? 14 : 24), physics: const AlwaysScrollableScrollPhysics(), children: [
@@ -351,7 +355,8 @@ class PageBody extends StatelessWidget {
       for (final c in children) Padding(padding: const EdgeInsets.only(top: 14), child: c),
       const SizedBox(height: 60),
     ]);
-    return onRefresh == null ? list : RefreshIndicator(onRefresh: () async => onRefresh!(), child: list);
+    final body = onRefresh == null ? list : RefreshIndicator(onRefresh: () async => onRefresh!(), child: list);
+    return Column(children: [Expanded(child: body), if (bottom != null) Padding(padding: EdgeInsets.symmetric(horizontal: context.phone ? 10 : 24, vertical: 8), child: bottom)]);
   }
 }
 
@@ -483,12 +488,15 @@ class Half extends StatelessWidget {
 
 /// Formë me kontroll të fushave; [onSave] mund të hedhë gabim, i cili shfaqet si njoftim.
 class FormBox extends StatefulWidget {
-  const FormBox({super.key, required this.children, required this.onSave, this.submit = 'Ruaj', this.cancel = true, this.extra});
+  const FormBox({super.key, required this.children, required this.onSave, this.submit = 'Ruaj', this.cancel = true, this.extra, this.other});
   final List<Widget> children;
   final Future<void> Function() onSave;
   final String submit;
   final bool cancel;
   final Widget? extra;
+
+  /// Mënyra e dytë për ta përfunduar, vetëm me klikim: Enter-i vlen gjithmonë për [submit].
+  final (String, Future<void> Function())? other;
   @override
   State<FormBox> createState() => _FormBoxState();
 }
@@ -512,11 +520,45 @@ class _FormBoxState extends State<FormBox> with Busy {
               Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
                 if (widget.extra != null) widget.extra!,
                 if (widget.cancel) Btn('Anulo', () => Navigator.maybePop(context)),
+                if (widget.other case final o?) Btn(o.$1, busy ? null : () {
+                  if (key.currentState!.validate()) run(o.$2);
+                }),
                 Btn(widget.submit, save, kind: K.primary, busy: busy),
               ]),
             ]);
           }),
         ),
+      );
+}
+
+/// Enter-i në një dritare pa fusha teksti. Enter-i i skanerit vjen menjëherë pas shifrave të barkodit dhe nuk vlen si konfirmim.
+class EnterKey extends StatefulWidget {
+  const EnterKey({super.key, required this.child});
+  final Widget child;
+  @override
+  State<EnterKey> createState() => _EnterKeyState();
+}
+
+class _EnterKeyState extends State<EnterKey> {
+  final watch = Stopwatch();
+  @override
+  Widget build(BuildContext context) => Focus(
+        autofocus: true,
+        onKeyEvent: (node, e) {
+          if (e is! KeyDownEvent) return KeyEventResult.ignored;
+          if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+            if (!node.hasPrimaryFocus) return KeyEventResult.ignored; // një buton i zgjedhur me Tab
+            if (!watch.isRunning || watch.elapsedMilliseconds > 400) context.getInheritedWidgetOfExactType<_Submit>()?.submit();
+            return KeyEventResult.handled;
+          }
+          if (e.character != null) {
+            watch
+              ..reset()
+              ..start();
+          }
+          return KeyEventResult.ignored;
+        },
+        child: widget.child,
       );
 }
 
@@ -860,11 +902,15 @@ class Col<T> {
 }
 
 class Tbl<T> extends StatefulWidget {
-  const Tbl(this.rows, this.cols, {super.key, this.onRow, this.empty = 'Nuk ka të dhëna.'});
+  const Tbl(this.rows, this.cols, {super.key, this.onRow, this.empty = 'Nuk ka të dhëna.', this.picked, this.onPick});
   final List<T> rows;
   final List<Col<T>> cols;
   final void Function(T)? onRow;
   final String empty;
+
+  /// Zgjedhja e disa rreshtave me kuti; kutia lart i merr të gjithë, edhe ata që ende nuk shihen.
+  final Set<T>? picked;
+  final void Function(Set<T>)? onPick;
   @override
   State<Tbl<T>> createState() => _TblState<T>();
 }
@@ -877,15 +923,19 @@ class _TblState<T> extends State<Tbl<T>> {
     final p = context.p, phone = context.phone;
     final cols = [for (final c in widget.cols) if (!(phone && c.hide)) c];
     Widget cell(Object? v, bool right) => Align(alignment: right ? Alignment.centerRight : Alignment.centerLeft, heightFactor: 1, child: v is Widget ? v : right ? Amount('${v ?? '—'}') : Text('${v ?? '—'}'));
+    final picked = widget.picked, all = picked != null && picked.length >= widget.rows.length && widget.rows.every(picked.contains);
+    Widget box(bool? on, String label, void Function() f) => TableCell(verticalAlignment: TableCellVerticalAlignment.middle, child: Semantics(label: label, child: Checkbox(value: on, tristate: on == null, onChanged: (_) => f())));
     final table = Table(
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      columnWidths: {for (var i = 0; i < cols.length; i++) i: cols[i].w != null ? FixedColumnWidth(cols[i].w!) : cols[i].right ? const IntrinsicColumnWidth() : FlexColumnWidth(i == 0 ? 1.5 : 1)},
+      columnWidths: {if (picked != null) 0: const FixedColumnWidth(46), for (var i = 0; i < cols.length; i++) i + (picked == null ? 0 : 1): cols[i].w != null ? FixedColumnWidth(cols[i].w!) : cols[i].right ? const IntrinsicColumnWidth() : FlexColumnWidth(i == 0 ? 1.5 : 1)},
       children: [
         TableRow(decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line))), children: [
+          if (picked != null) box(all ? true : picked.isEmpty ? false : null, 'Zgjidh të gjitha', () => widget.onPick!(all ? {} : {...widget.rows})),
           for (final c in cols) Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9), child: Text(c.h, softWrap: !c.right, textAlign: c.right ? TextAlign.right : null, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.muted))),
         ]),
         for (final r in widget.rows.take(shown))
-          TableRow(decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line.withValues(alpha: .6)))), children: [
+          TableRow(decoration: BoxDecoration(color: picked != null && picked.contains(r) ? p.brand.withValues(alpha: .08) : null, border: Border(bottom: BorderSide(color: p.line.withValues(alpha: .6)))), children: [
+            if (picked != null) box(picked.contains(r), 'Zgjidh rreshtin', () => widget.onPick!(picked.contains(r) ? {for (final x in picked) if (x != r) x} : {...picked, r})),
             for (var i = 0; i < cols.length; i++)
               () {
                 final body = Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11), child: cell(cols[i].c(r), cols[i].right));
@@ -898,7 +948,7 @@ class _TblState<T> extends State<Tbl<T>> {
     );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       LayoutBuilder(builder: (_, box) {
-        final need = cols.fold(0.0, (a, c) => a + (c.w ?? (c.right ? 96 : 104)));
+        final need = (picked == null ? 0.0 : 46.0) + cols.fold(0.0, (a, c) => a + (c.w ?? (c.right ? 96 : 104)));
         final t = Material(type: MaterialType.transparency, child: table);
         return need <= box.maxWidth ? t : SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: need + 24, child: t));
       }),

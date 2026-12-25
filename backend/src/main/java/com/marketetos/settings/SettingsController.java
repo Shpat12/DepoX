@@ -6,7 +6,12 @@ import jakarta.validation.constraints.*;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.web.multipart.MultipartFile;
+
+import javax.imageio.ImageIO;
+import java.io.*;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
 import java.util.*;
 
 @RestController
@@ -33,6 +38,44 @@ public class SettingsController {
         db.exec("update businesses set name = :n, tax_number = :t, address = :a, phone = :p, vat_registered = :v, default_vat = :d, receipt_footer = :f, expiry_alert_days = :e, stock_policy = coalesce(:sp, stock_policy) where id = current_business()",
                 "n", in.name().trim(), "t", in.taxNumber(), "a", in.address(), "p", in.phone(), "v", in.vatRegistered(), "d", in.defaultVat(), "f", in.receiptFooter(), "e", in.expiryAlertDays(), "sp", in.stockPolicy());
         audit.log("settings.business", null, null, "Ndryshoi cilësimet e biznesit");
+        return Map.of("ok", true);
+    }
+
+    /** E lexon çdo arkë, sepse del në faturë. */
+    @Access
+    @GetMapping("/logo")
+    public Map<String, Object> logo() {
+        var out = new HashMap<String, Object>();
+        out.put("png", db.one("select logo from businesses where id = current_business()").str("logo"));
+        return out;
+    }
+
+    /** Ruhet vetëm një foto e vërtetë dhe e vogël: ajo hapet në çdo pajisje të marketit. */
+    @Access(Perm.SETTINGS)
+    @PostMapping("/logo")
+    public Map<String, Object> logo(@RequestParam MultipartFile file) throws IOException {
+        byte[] b = file.getBytes();
+        if (b.length < 24 || b.length > 100_000 || b[0] != (byte) 0x89 || b[1] != 'P' || b[2] != 'N' || b[3] != 'G') throw ApiException.bad("Logoja nuk është foto e vlefshme.");
+        // Madhësia lexohet para se fotoja të hapet.
+        var size = ByteBuffer.wrap(b, 16, 8);
+        int w = size.getInt(), h = size.getInt();
+        boolean good;
+        try {
+            good = w >= 8 && h >= 8 && w <= 600 && h <= 600 && ImageIO.read(new ByteArrayInputStream(b)) != null;
+        } catch (IOException | RuntimeException e) {
+            good = false;
+        }
+        if (!good) throw ApiException.bad("Logoja nuk është foto e vlefshme.");
+        db.exec("update businesses set logo = :l where id = current_business()", "l", Base64.getEncoder().encodeToString(b));
+        audit.log("settings.logo", null, null, "Ndryshoi logon e faturës");
+        return Map.of("ok", true);
+    }
+
+    @Access(Perm.SETTINGS)
+    @DeleteMapping("/logo")
+    public Map<String, Object> noLogo() {
+        db.exec("update businesses set logo = null where id = current_business()");
+        audit.log("settings.logo", null, null, "Hoqi logon e faturës");
         return Map.of("ok", true);
     }
 

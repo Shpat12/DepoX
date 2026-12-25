@@ -71,7 +71,7 @@ void main() {
     await d.said('në stok ka vetëm 6 copë');
     await d.shot('rrjeti-stoku');
     await d.press('Po, vazhdo');
-    await d.press('Përfundo (Enter)');
+    await d.press('Përfundo');
     await d.said('U ruajt në pajisje');
     await d.until(() => l2.catalog(store) != null && theirs('Coca-Cola 1.5L').n('qty') == cola - 97, 'stoku atje: ${theirs('Coca-Cola 1.5L').n('qty')}');
     d.step('stoku i përbashkët në të dy arkat, me paralajmërim');

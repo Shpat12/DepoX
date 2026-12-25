@@ -140,7 +140,7 @@ void main() {
       await press('Cash');
       if (given != null) await type('Klienti dha', given);
       await tick();
-      await press('Përfundo (Enter)');
+      await press('Përfundo');
     }
 
     final before = await count();
@@ -188,10 +188,10 @@ void main() {
     await go('pos');
     await scan('5449000000439');
     if (phone) await tap(find.textContaining('Shporta ('));
-    await press('Me borxh ose pagesë e ndarë');
+    await press('Me borxh');
     await type('Kërko klientin', 'agim');
     await tap(find.descendant(of: find.byType(ListTile), matching: find.text('Agim Berisha')));
-    await press('Përfundo shitjen');
+    await press('Përfundo');
     await wait(find.textContaining('u regjistrua'));
     expect(await count(), before + 4);
     step('shitja me borxh');
@@ -431,7 +431,7 @@ void main() {
     await press('Ruaj');
     await confirm('U ruajt.');
 
-    /* ── Arka: hapja, zbritja, pritja, pagesa e ndarë, kartela, paratë ── */
+    /* ── Arka: hapja, zbritja, pritja, borxhi, kartela, paratë ── */
     await go('pos');
     await type('Paratë në sirtar në fillim', '50');
     await press('Hap arkën');
@@ -461,15 +461,13 @@ void main() {
     await press('10%');
     await wait(find.textContaining('-0,4'));
     await shot('22-zbritja');
-    await press('Me borxh ose pagesë e ndarë');
-    await type('Paguan cash', '1');
-    await type('Paguan me kartelë', '1');
+    await press('Me borxh');
     await type('Kërko klientin', 'prova');
     await tap(find.descendant(of: find.byType(ListTile), matching: find.text('Prova Klienti')));
-    await press('Përfundo shitjen');
+    await press('Përfundo');
     await confirm('u regjistrua');
     final split = await newest();
-    expect(split.s('methods'), 'card,cash,credit');
+    expect(split.s('methods'), 'credit');
     expect(split.n('discount') > 0, isTrue);
     if (find.byTooltip('Mbyll shportën').evaluate().isNotEmpty) await tap(find.byTooltip('Mbyll shportën'));
     // Kodi i shkruar me dorë, me tastierën e telefonit.
@@ -480,11 +478,11 @@ void main() {
     await tick(500);
     await basket();
     await press('Kartelë');
-    await press('Pagesa u krye');
+    await press('Përfundo');
     await wait(find.textContaining('Skanoni produktin e parë.').or(find.textContaining('Shporta (0)')));
     final card = await newest();
     expect(card.s('methods'), 'card');
-    step('zbritja, shporta në pritje, pagesa e ndarë, kartela dhe depozita');
+    step('zbritja, shporta në pritje, borxhi, kartela dhe depozita');
 
     await go('customers');
     await tap(find.text('Prova Klienti').hitTestable());

@@ -70,14 +70,14 @@ void main() {
     await basket();
     await d.press('Cash');
     await d.type('Klienti dha', '5');
-    await d.press('Përfundo (Enter)');
+    await d.press('Përfundo');
     await d.said('Kusuri 3,30');
     await d.scan('3830001000097'); // 1,85
     await basket();
-    await d.press('Me borxh ose pagesë e ndarë');
+    await d.press('Me borxh');
     await d.type('Kërko klientin', 'hoxha');
     await d.tap(find.descendant(of: find.byType(ListTile), matching: text('Familja Hoxha')));
-    await d.press('Përfundo shitjen');
+    await d.press('Përfundo');
     await basket();
     await d.wait(text('Hyrje / dalje parash'));
     await d.press('Hyrje / dalje parash');
@@ -295,13 +295,13 @@ void main() {
     await d.scan('3830001000011');
     await basket();
     await d.press('Cash');
-    await d.press('Përfundo (Enter)');
+    await d.press('Përfundo');
     await d.said('u regjistrua');
     await cut();
     await d.scan('5449000000439');
     await basket();
     await d.press('Cash');
-    await d.press('Përfundo (Enter)');
+    await d.press('Përfundo');
     await d.said('U ruajt në pajisje');
     await unbasket();
     await plug();

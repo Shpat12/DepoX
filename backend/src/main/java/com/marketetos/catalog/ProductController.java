@@ -36,6 +36,7 @@ public class ProductController {
         ProductIn without(List<String> kept) { return new ProductIn(name, kept, categoryId, unit, salePrice, costPrice, vatRate, minStock, scaleCode, quick, storeId, initialStock, updatedAt, id); }
     }
     public record Price(@NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal salePrice) {}
+    public record Ids(@NotEmpty @Size(max = 2000) List<@NotNull UUID> ids) {}
     public record Named(@NotBlank @Size(max = 80) String name) {}
 
     @Access({Perm.PRODUCTS, Perm.PRICES, Perm.STOCK_VIEW, Perm.STOCK, Perm.SUPPLY, Perm.SELL})
@@ -152,6 +153,17 @@ public class ProductController {
         db.exec("delete from product_barcodes where product_id = :id", "id", id);
         audit.log("product.delete", null, id, "Fshiu produktin «" + p.str("name") + "»");
         return Map.of("ok", true);
+    }
+
+    /** Disa produkte njëherësh: ose të gjitha, ose asnjë. Ato që i ka fshirë dikush ndërkohë nuk e ndalin. */
+    @Access(Perm.PRODUCTS)
+    @PostMapping("/products/delete")
+    public Map<String, Object> deleteMany(@Valid @RequestBody Ids in) {
+        UUID[] ids = in.ids().stream().distinct().sorted().toArray(UUID[]::new);
+        var gone = db.list("update products set active = false, updated_at = now() where id = any(:i) and active returning id, name", "i", ids);
+        db.exec("delete from product_barcodes where product_id = any(:i)", "i", ids);
+        gone.forEach(p -> audit.log("product.delete", null, p.id("id"), "Fshiu produktin «" + p.str("name") + "»"));
+        return Map.of("deleted", gone.size());
     }
 
     @Access

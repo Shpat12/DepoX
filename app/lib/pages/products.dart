@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,7 +13,7 @@ import '../scanner.dart';
 import '../theme.dart';
 import '../ui.dart';
 import 'import.dart';
-import 'pos.dart' show newId;
+import 'pos.dart' show byWeight, newId;
 
 /// Çmimet që duken gabim shkrimi: nën blerjen, zero, ose shumë larg çmimit të mëparshëm.
 List<String> priceWarnings(double sale, double? cost, double? before) => [
@@ -31,6 +33,7 @@ class ProductsPage extends StatefulWidget {
 class _ProductsPageState extends State<ProductsPage> with Queries {
   late final q = query(), cats = query();
   String text = '', cat = '';
+  Set<String> picked = {};
   final costs = session.can('products.cost'), manage = session.can('products.manage'), price = session.can('products.price');
   void reload() {
     q.reload();
@@ -43,7 +46,17 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
     cats.use('/categories');
     final s = text.trim().toLowerCase();
     final rows = [for (final p in q.list) if ((cat.isEmpty || p.s('categoryId') == cat) && (s.isEmpty || p.s('name').toLowerCase().contains(s) || p.ss('barcodes').any((b) => b.contains(s)))) p];
-    return PageBody(title: 'Produktet', onRefresh: reload, actions: [
+    // Vlen vetëm ajo që shihet: filtri i ri nuk lë produkte të zgjedhura pa u parë.
+    final chosen = [for (final p in rows) if (picked.contains(p.s('id'))) p];
+    // Mbetet në ekran edhe kur zgjidhen produkte poshtë listës.
+    return PageBody(title: 'Produktet', bottom: chosen.isEmpty ? null : Container(
+          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8), decoration: BoxDecoration(color: context.p.warnBg, border: Border.all(color: Pal.tag), borderRadius: BorderRadius.circular(10)),
+          child: Row(children: [
+            Expanded(child: Text(chosen.length == 1 ? '1 produkt i zgjedhur' : '${chosen.length} produkte të zgjedhura', style: const TextStyle(fontWeight: FontWeight.w700))),
+            Btn(context.phone ? 'Hiq' : 'Hiq zgjedhjen', () => setState(() => picked = {})), const SizedBox(width: 8),
+            Btn('Fshi ${chosen.length}${context.phone ? '' : chosen.length == 1 ? ' produkt' : ' produkte'}', () => remove(chosen), kind: K.danger),
+          ]),
+        ), onRefresh: reload, actions: [
       Btn('Etiketa (${rows.length})', rows.isEmpty ? null : () => rows.length > 60
           ? ask(context, 'Printo etiketat', text: 'Do të printohen ${rows.length} etiketa. Filtroni listën nëse ju duhen më pak.', submit: 'Printo', onOk: (_) => printer.labels(rows))
           : printer.labels(rows).catchError(fail), icon: LucideIcons.tag),
@@ -52,13 +65,25 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
       if (manage) Btn('Produkt i ri', () => productForm(context, null, cats.list, reload), icon: LucideIcons.plus, kind: K.primary),
     ], children: [
       Filters([SearchBox('Emri ose barkodi', (v) => setState(() => text = v)), Sel('Kategoria', cat, [('', 'Çdo kategori'), for (final c in cats.list) (c.s('id'), c.s('name'))], (v) => setState(() => cat = v), bare: true)]),
-      Load(q, () => Panel(flush: true, child: Tbl<J>(rows, [
+      Load(q, () => Panel(flush: true, child: Tbl<J>(rows, picked: manage ? {...chosen} : null, onPick: (s) => setState(() => picked = {for (final p in s) p.s('id')}), [
             Col('Produkti', (p) => two(p.s('name'), p.ss('barcodes').firstOrNull ?? (p.sn('scaleCode') == null ? 'Pa barkod' : 'Peshore ${p.s('scaleCode')}'))), Col('Kategoria', (p) => p.sn('category') ?? '—', hide: true),
             if (costs) Col('Blerja', (p) => money(p.n('costPrice')), right: true, hide: true), Col('Shitja', (p) => Amount(money(p.n('salePrice')), bold: true), right: true),
             if (costs) Col('Marzha', (p) => p.n('salePrice') == 0 ? '—' : Amount('${((1 - p.n('costPrice') / p.n('salePrice')) * 100).round()}%', color: p.n('costPrice') >= p.n('salePrice') ? context.p.bad : null), right: true, hide: true),
             Col('Stoku', (p) => Amount('${qty(p.n('qty'))} ${p.s('unit')}', color: stockColor(context, p.n('qty'))), right: true),
           ], onRow: manage ? (p) => productForm(context, p, cats.list, reload) : price ? priceForm : null, empty: q.list.isEmpty ? 'Nuk keni ende produkte. Shtoni të parin ose importoni listën nga Excel ose nga programi i vjetër.' : 'Asnjë produkt për këtë kërkim.'))),
     ]);
+  }
+
+  void remove(List<J> list) {
+    final left = list.where((p) => p.n('qty') > 0).length;
+    ask(context, list.length == 1 ? 'Fshi «${list.first.s('name')}»' : 'Fshi ${list.length} produkte', submit: 'Fshi',
+        text: '${list.take(6).map((p) => p.s('name')).join(', ')}${list.length > 6 ? ' dhe ${list.length - 6} të tjera' : ''}.\n\nHiqen nga arka dhe katalogu. Shitjet e kaluara ruhen.${left == 0 ? '' : left == 1 ? '\n\nKujdes: një prej tyre ka ende mall në stok.' : '\n\nKujdes: $left prej tyre kanë ende mall në stok.'}', onOk: (_) async {
+      if (!api.online.value) throw const Fail('Produktet fshihen vetëm me lidhje me serverin.');
+      final r = J.of(await api.call('/products/delete', body: {'ids': [for (final p in list) p.s('id')]}));
+      toast(r.i('deleted') == 1 ? 'Produkti u fshi.' : '${r.i('deleted')} produkte u fshinë.');
+      setState(() => picked = {});
+      reload();
+    });
   }
 
   void priceForm(J p) {
@@ -109,7 +134,9 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
 Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function() done, {String? code, String? title, void Function(String id)? created}) {
   final store = session.store, priced = session.can('products.price');
   final name = ctl(p?.s('name') ?? title), codes = ctl(p?.ss('barcodes').join(', ') ?? code), newCat = ctl(), sale = ctl(numText(p?.nn('salePrice'))), cost = ctl(numText(p?.nn('costPrice')));
-  final vat = ctl(numText(p?.nn('vatRate') ?? session.business.n('defaultVat'))), min = ctl(numText(p?.nn('minStock') ?? 0)), scale = ctl(p?.s('scaleCode')), stock = ctl();
+  final vat = ctl(numText(p?.nn('vatRate') ?? session.business.n('defaultVat'))), min = ctl(numText(p?.nn('minStock') ?? 0)), scale = ctl(p?.s('scaleCode'));
+  // Te «Të gjitha pikat» sasia është shuma e disa pikave dhe nuk ndryshohet dot këtu.
+  final countable = p != null && session.can('stock.adjust') && (session.storeId.isNotEmpty || session.stores.length == 1), had = p?.n('qty') ?? 0.0, stock = ctl(countable && had >= 0 ? numText(had) : null);
   final key = newId();
   var cat = p?.s('categoryId') ?? '', unit = p?.s('unit') ?? 'copë', quick = p?.b('quick') ?? false;
   return modal<void>(context, p?.s('name') ?? 'Produkt i ri', (m) => Live(builder: (_, set) {
@@ -117,6 +144,9 @@ Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function
         return FormBox(onSave: () async {
           final s = parseNum(sale.text);
           if (s == null || s < 0) throw const Fail('Çmimi i shitjes nuk është i vlefshëm.');
+          final now = countable ? parseNum(stock.text) : null, moved = now != null && round3(now - had) != 0;
+          if (moved && now < 0) throw const Fail('Stoku nuk mund të jetë nën zero.');
+          if (moved && !byWeight(unit) && now != now.roundToDouble()) throw Fail('Stoku i «${name.text.trim()}» numërohet me $unit të plota.');
           final list = codes.text.split(RegExp(r'[\s,;]+')).where((x) => x.isNotEmpty).toList(), rate = parseNum(vat.text) ?? 0, title = name.text.trim().toLowerCase();
           if (list.any((x) => x.length > 40)) throw const Fail('Barkodi është shumë i gjatë. Disa barkode ndahen me presje.');
           final all = await api.read('/products${qs({'storeId': session.storeId})}').then((r) => J.list(r.data)).catchError((_) => <J>[]);
@@ -124,6 +154,7 @@ Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function
             if (all.any((x) => x.s('id') != p?.s('id') && x.s('name').toLowerCase() == title)) 'Ekziston tashmë një produkt me emrin «${name.text.trim()}».',
             if (s != p?.nn('salePrice') || p == null || parseNum(cost.text) != p.nn('costPrice')) ...priceWarnings(s, parseNum(cost.text), p?.n('salePrice')),
             if (![0, 8, 18].contains(rate)) 'TVSH-ja ${qty(rate)}% nuk është normë e Kosovës (0, 8 ose 18): kuponi fiskal nuk do të lëshohet.',
+            if (moved && (now - had).abs() >= max(20, had.abs() / 2)) 'Stoku ndryshon shumë: nga ${qty(had)} në ${qty(now)} $unit.',
             for (final x in list) if (RegExp(r'^\d{13}$').hasMatch(x) && !validEan13(x) && !(p?.ss('barcodes').contains(x) ?? false)) 'Barkodi $x duket i shkruar gabim: shifra e fundit nuk përputhet.',
           ])) {
             return;
@@ -144,11 +175,15 @@ Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function
           } else if (!api.online.value) {
             // Pa server ndryshohet vetëm çmimi: ai shkon te pajisjet e tjera, dhe serveri mban më të vonshmin.
             final same = body['name'] == p.s('name') && '${list..sort()}' == '${p.ss('barcodes')..sort()}' && (cid.isEmpty ? null : cid) == p.sn('categoryId') && unit == p.s('unit') && body['vatRate'] == p.n('vatRate') && body['minStock'] == p.n('minStock') && (body['scaleCode'] ?? '') == p.s('scaleCode') && quick == p.b('quick') && (!session.can('products.cost') || (parseNum(cost.text) ?? 0) == p.n('costPrice'));
-            if (!same || !priced) throw const Fail('Pa server ndryshohet vetëm çmimi i shitjes. Të tjerat ruhen kur të kthehet lidhja.');
-            toast(said(await session.act('Çmimi i «${p.s('name')}»: ${money(s)}', '/products/${p.s('id')}/price', {'salePrice': s}, queued: () => lan.own({'p': {p.s('id'): s}})), 'Çmimi u ndryshua.'));
+            if (!same || !priced && !moved) throw const Fail('Pa server ndryshohen vetëm çmimi i shitjes dhe stoku. Të tjerat ruhen kur të kthehet lidhja.');
+            if (s != p.n('salePrice') || !moved) toast(said(await session.act('Çmimi i «${p.s('name')}»: ${money(s)}', '/products/${p.s('id')}/price', {'salePrice': s}, queued: () => lan.own({'p': {p.s('id'): s}})), 'Çmimi u ndryshua.'));
           } else {
             await api.call('/products/${p.s('id')}', method: 'PUT', body: body);
             toast('Produkti u ruajt.');
+          }
+          if (moved) {
+            final id = p!.s('id'), r = await session.act('Stoku i «${p.s('name')}»: ${qty(had)} → ${qty(now)}', '/stock/inventory', {'storeId': store.s('id'), 'items': [{'productId': id, 'counted': now}]}, queued: () => session.patchStock(store.s('id'), {id: now}, set: true));
+            if (r == null) toast(said(r, ''));
           }
           if (m.mounted) Navigator.pop(m);
           done();
@@ -175,6 +210,11 @@ Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function
           Half(Txt('Çmimi i shitjes', sale, number: true, required: true, placeholder: '0,00', enabled: p == null || priced, hint: s != null && s > 0 && c != null && c > 0 ? 'Marzha ${((1 - c / s) * 100).round()}%' : 'Me TVSH', onChanged: (_) => set(() {}))),
           Half(Txt('TVSH %', vat, number: true, required: true, most: 100)), Half(Txt('Stoku minimal', min, number: true, dec: 3, most: 999999, weight: true, hint: 'Njoftohesh nën këtë sasi')),
           if (p == null && created == null && session.can('stock.adjust')) Half(Txt('Stoku fillestar', stock, number: true, dec: 3, most: 999999, weight: true, placeholder: '0', hint: store.s('name'))),
+          if (countable)
+            Half(Txt('Stoku tani', stock, number: true, required: had >= 0, placeholder: had < 0 ? qty(had) : null, dec: 3, most: 999999, weight: true, onChanged: (_) => set(() {}), hint: () {
+              final n = parseNum(stock.text), by = n == null ? 0.0 : round3(n - had);
+              return by == 0 ? store.s('name') : 'Ishte ${qty(had)}: ${by > 0 ? 'shtohen' : 'hiqen'} ${qty(by.abs())} $unit';
+            }())),
           Half(Txt('Kodi i peshores', scale, plain: true, max: 5, keyboard: TextInputType.number, hint: 'Vetëm për mallra me peshë')),
           Check('Shfaqe te butonat e shpejtë në arkë (për bukë, perime etj.)', quick, (v) => set(() => quick = v)),
         ]);

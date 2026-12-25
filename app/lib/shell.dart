@@ -76,11 +76,13 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
+  /// Programi hapet te arka; kush nuk shet, te kryefaqja.
+  String get _start => !session.superAdmin && session.can('pos.sell') ? 'pos' : 'home';
+  bool narrow = local.flag('menuHidden');
   @override
   void initState() {
     super.initState();
-    // Pas ndërrimit me PIN, arkëtari vazhdon drejt e te arka.
-    page.value = session.switched && session.can('pos.sell') ? 'pos' : 'home';
+    page.value = _start;
     page.addListener(_check);
     timer = Timer.periodic(const Duration(minutes: 3), (_) => _check());
     _check();
@@ -139,6 +141,7 @@ class _ShellState extends State<Shell> {
       Container(
         decoration: BoxDecoration(color: p.surface, border: Border(bottom: BorderSide(color: p.line))), padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
         child: Row(children: [
+          if (!phone) Padding(padding: const EdgeInsets.only(right: 6), child: _badge(narrow ? 'stock' : '', IcoBtn(LucideIcons.menu, narrow ? 'Shfaq menynë' : 'Largo menynë', () => setState(() => local.setFlag('menuHidden', narrow = !narrow))))),
           if (stores.length > 1)
             Expanded(child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: phone ? 170 : 240, child: Sel('Pika e shitjes', session.storeId, [('', 'Të gjitha pikat'), for (final s in stores) (s.s('id'), s.s('name'))], session.setStore, bare: true))))
           else
@@ -148,6 +151,8 @@ class _ShellState extends State<Shell> {
                 if (offline.of(session.businessId).any((i) => i.error != null)) page.value = 'settings';
               }), child: Pill('${pending.length} pa dërguar', failed ? Tone.bad : Tone.warn))),
           if (!phone) Padding(padding: const EdgeInsets.only(left: 12), child: Muted(session.me.s('name'), small: false)),
+          // Te arka njoftimi i plotë do ta ndërpriste shitjen: mjafton shenja.
+          if (at.id == 'pos') ListenableBuilder(listenable: updater, builder: (context, _) => updater.quiet ? const SizedBox.shrink() : Badge(smallSize: 8, child: IcoBtn(LucideIcons.download, 'Ka version të ri', () => updateNow(context, updater.newest!)))),
           if (lock.on) IcoBtn(LucideIcons.lock, 'Kyç ekranin', lock.now),
           IcoBtn(LucideIcons.logOut, 'Dil', () => _leave(context)),
         ]),
@@ -168,12 +173,12 @@ class _ShellState extends State<Shell> {
       Expanded(child: stores.isEmpty ? const Empty('Nuk keni qasje në asnjë pikë shitjeje. Kontaktoni pronarin.') : KeyedSubtree(key: ValueKey('${at.id}:${session.storeId}'), child: at.page())),
     ]);
     return PopScope(
-      canPop: at.id == 'home',
+      canPop: at.id == _start,
       onPopInvokedWithResult: (did, _) {
-        if (!did) page.value = 'home';
+        if (!did) page.value = _start;
       },
       child: Scaffold(
-        body: SafeArea(child: phone ? body : Row(children: [_side(nav, at), Expanded(child: body)])),
+        body: SafeArea(child: phone ? body : Row(children: [if (!narrow) _side(nav, at), Expanded(child: body)])),
         bottomNavigationBar: phone ? _tabs(nav, at) : null,
       ),
     );

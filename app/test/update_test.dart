@@ -149,18 +149,18 @@ void main() {
     web.slow = false;
 
     final srv = await HttpServer.bind('127.0.0.1', 0);
-    var level = 5;
+    var level = kLevel;
     srv.listen((q) => q.response
       ..write(jsonEncode({'app': 'marketetos', 'level': level}))
       ..close());
     web
       ..list.clear()
-      ..add('1.6.0', level: 6);
+      ..add('1.6.0', level: kLevel + 1);
     r = (await u.check())!;
     await expectLater(u.install(r), says('Serveri nuk u arrit'));
     u.api.base = 'http://127.0.0.1:${srv.port}';
     await expectLater(u.install(r), says('Përditësoni fillimisht serverin'));
-    level = 6;
+    level = kLevel + 1;
     await u.install(r);
     expect(ran, hasLength(1));
     await srv.close(force: true);
