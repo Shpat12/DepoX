@@ -47,7 +47,7 @@ void main() {
 
     /* ── Rolet: kush nuk ka të drejtë nuk i sheh pjesët e reja ── */
     await d.login('arketari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     expect(session.can('supply.manage') || session.can('products.manage'), isFalse);
     await d.go('settings');
@@ -58,7 +58,7 @@ void main() {
     }
     await out();
     await d.login('depoisti', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await d.go('products');
     expect(find.text('Importo'), findsNothing, reason: 'depoisti nuk vendos çmime');
@@ -106,7 +106,7 @@ void main() {
 
     /* ── Pronari: Excel me tri fleta, dhe çmimet pa TVSH ── */
     await d.login('pronari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     String sheet(List<List<Object>> l) => '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${[for (final r in l) '<row>${[for (final c in r) c is num ? '<c><v>$c</v></c>' : '<c t="inlineStr"><is><t>$c</t></is></c>'].join()}</row>'].join()}</sheetData></worksheet>';
     final z = Archive();

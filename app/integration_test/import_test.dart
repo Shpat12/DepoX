@@ -28,7 +28,7 @@ void give(String name, Uint8List b) => pickDoc = (_) async => (name: name, bytes
 
     await d.start(server, 'importi');
     await d.login('pronari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await d.go('products');
     final before = (await products()).length;

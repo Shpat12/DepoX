@@ -68,7 +68,7 @@ void main() {
       await d.press('Ndrysho fjalëkalimin');
       await d.wait(find.text('Kyçja me dy hapa'));
       await d.press('Më vonë');
-      await d.said('Mirë se erdhe');
+      await d.entered();
     }
 
     await d.login(user, 'fillestar-1');
@@ -109,7 +109,7 @@ void main() {
     await d.wait(find.text('Çaktivizuar'), gone: true);
     await out();
     await d.login(user, 'hëna mbi det');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     d.step('çaktivizimi e nxjerr pronarin, aktivizimi e kthen');
     await out();
 

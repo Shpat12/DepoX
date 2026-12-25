@@ -37,7 +37,7 @@ void main() {
     await wire.plug();
     await d.start('127.0.0.1:${wire.port}', 'gabimet');
     await d.login('pronari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
 
     /* ── Arka ── */
@@ -355,7 +355,7 @@ void main() {
       await d.type('Fjalëkalimi i ri', 'dielli mbi mal');
       await d.type('Përsërite', 'dielli mbi mal');
       await d.press('Ndrysho fjalëkalimin');
-      await d.said('Mirë se erdhe, Prova');
+      await d.entered('Prova');
       await d.ready();
       final small = text('Menyja').evaluate().isNotEmpty;
       if (small) await d.tap(text('Menyja'));

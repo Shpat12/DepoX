@@ -49,14 +49,14 @@ void main() {
     await wire.plug();
     await d.start('127.0.0.1:${wire.port}', 'rolet');
     await d.login('pronari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     final till = (await rows('/shifts')).firstWhere((s) => !s.has('closedAt'));
     await api.call('/shifts/${till.s('id')}/close', body: {'countedCash': 100});
     await d.tap(find.byTooltip('Dil'));
 
     /* ── Arkëtarja: arka hapet pa internet edhe pse në këtë pajisje nuk është hapur kurrë ── */
     await d.login('arketari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await cut();
     await d.go('pos');
@@ -116,7 +116,7 @@ void main() {
     await d.tap(find.byTooltip('Kyç ekranin'));
     await d.tap(text('Përdorues tjetër, me fjalëkalim'));
     await d.login('depoisti', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await d.go('settings');
     await d.type('PIN-i i ri', '1470');
@@ -135,7 +135,7 @@ void main() {
     await d.tap(find.byTooltip('Kyç ekranin'));
     await d.tap(find.byKey(const ValueKey('kush:Blerim Gashi')));
     await d.pin('1470');
-    await d.said('Mirë se erdhe, Blerim');
+    await d.entered('Blerim');
     d.step('PIN: ndërrimi i punëtorëve pa internet');
 
     /* ── Depoisti pa internet ── */
@@ -193,7 +193,7 @@ void main() {
     /* ── Pronari ── */
     await wire.plug();
     await d.login('pronari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     final sale = J.of(await api.call('/sales?from=${today(-2)}&to=${today()}')).l('rows').firstWhere((s) => s.s('methods') == 'cash' && s.n('returned') == 0 && s.i('items') > 0);
     final sold = J.of(await api.call('/sales/${sale.s('id')}'));
@@ -350,7 +350,7 @@ void main() {
     expect(text('Kodi nga telefoni'), findsOneWidget);
     await d.type('Kodi nga telefoni', spare.first);
     await d.press('Kyçu');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.go('settings');
     await d.see(text('Kyçja me dy hapa'));
     await d.press('Fike');

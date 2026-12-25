@@ -39,7 +39,7 @@ void main() {
     await wire.plug();
     await d.start('127.0.0.1:${wire.port}', 'pranimi');
     await d.login('depoisti', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await d.go('supply');
     final cola = await stock('Coca-Cola 1.5L');

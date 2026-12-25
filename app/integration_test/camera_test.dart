@@ -27,7 +27,7 @@ void main() {
 
     await d.start(server, 'kamera');
     await d.login('pronari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await d.go('pos');
     await d.wait(find.byTooltip('Skano me kamerë'));

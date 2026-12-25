@@ -242,6 +242,9 @@ class Drive {
   }
 
   /// Të gjitha të dhënat për punën pa internet janë shkarkuar.
+  /// Pas kyçjes hapet arka, ose kryefaqja për kë nuk shet. [name] është fillimi i emrit.
+  Future<void> entered([String name = '']) => until(() => find.byTooltip('Dil').evaluate().isNotEmpty && session.me.s('name').startsWith(name), 'Nuk u kyç $name', s: 15);
+
   Future<void> ready() async {
     await until(() => local.db.select("select 1 from cache where user_id = ? and path like '/dashboard%'", [session.uid]).isNotEmpty && (!session.can('pos.sell') || local.db.select('select 1 from catalog').isNotEmpty), 'Të dhënat nuk u shkarkuan', s: 25);
     // Pjesët e fundit të shkarkimit.

@@ -102,10 +102,11 @@ void main() {
       await type('Përdoruesi', u);
       await type('Fjalëkalimi', 'demo1234');
       await press('Kyçu');
-      await wait(find.textContaining('Mirë se erdhe'));
+      await wait(find.byTooltip('Dil'));
     }
 
     await login('pronari');
+    await go('home');
     await wait(find.text('Shitjet sot'));
     await shot('03-kryefaqja');
     step('kyçja dhe paneli');
@@ -479,7 +480,7 @@ void main() {
     await basket();
     await press('Kartelë');
     await press('Përfundo');
-    await wait(find.textContaining('Skanoni produktin e parë.').or(find.textContaining('Shporta (0)')));
+    await wait(find.textContaining('U pagua me kartelë').or(find.textContaining('Shporta (0)')));
     final card = await newest();
     expect(card.s('methods'), 'card');
     step('zbritja, shporta në pritje, borxhi, kartela dhe depozita');
@@ -656,7 +657,7 @@ void main() {
     await type('Fjalëkalimi i ri', 'dielli mbi mal');
     await type('Përsërite', 'dielli mbi mal');
     await press('Ndrysho fjalëkalimin');
-    await wait(find.textContaining('Mirë se erdhe'));
+    await wait(find.byTooltip('Dil'));
     expect(session.can('pos.credit'), isFalse);
     expect(session.can('stock.view'), isTrue);
     step('punëtori i ri: fjalëkalimi i vet dhe privilegjet e caktuara');

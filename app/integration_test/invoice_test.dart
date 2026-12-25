@@ -44,7 +44,7 @@ void main() {
     await wire.plug();
     await d.start('127.0.0.1:${wire.port}', 'fatura');
     await d.login('pronari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await d.go('supply');
 

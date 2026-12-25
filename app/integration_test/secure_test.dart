@@ -185,7 +185,7 @@ void main() {
     await verify('vlora@prova.test');
     var (key, spare) = await d.phone();
     used = phoneCode(key);
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.go('settings');
     await d.see(text('Kode rezervë të papërdorura: 10'));
     await d.see(text('Email-i im'));
@@ -218,7 +218,7 @@ void main() {
         await d.shot('57-menaxheri');
         keys[role] = (await d.phone()).$1;
       }
-      await d.said('Mirë se erdhe');
+      await d.entered();
       await d.go('settings');
       await d.see(text('Kyçja me dy hapa'));
       expect(text('Email-i im'), findsNothing);
@@ -237,7 +237,7 @@ void main() {
     await d.until(() => DateTime.now().second % 30 < 3, 'ora', s: 35);
     await d.type('Kodi nga telefoni', phoneCode(keys['Menaxher']!));
     await d.press('Kyçu');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await out();
     d.step('Menaxheri: kyçja me kodin e telefonit, i gabuari refuzohet');
 
@@ -290,7 +290,7 @@ void main() {
     await d.press('Vendos fjalëkalimin');
     await d.said('Fjalëkalimet nuk përputhen.');
     await renew('vera në fshat');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     expect(session.me.b('twoStep'), isTrue);
     await out();
     d.step('Pronari: email + aplikacion, hyn me fjalëkalim të ri');
@@ -304,7 +304,7 @@ void main() {
     await d.type('Kodi nga email-i', c);
     await d.press('Vazhdo');
     await renew('dimri në qytet');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     d.step('Pronari pa telefon: kod rezervë + email');
 
     // Telefoni i ri me kod nga email-i, pastaj kode të reja, pastaj email-i i ri.
@@ -333,7 +333,7 @@ void main() {
     await d.said('Kodi është i gabuar');
     await d.type('Kodi nga telefoni', spare[1]);
     await d.press('Kyçu');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     d.step('Pronari: telefon i ri, kode të reja, email i ri; të vjetrat nuk vlejnë');
 
     /* ── Pronari ia rivendos fjalëkalimin arkëtarit dhe e bën opsional kodin e menaxherit ── */
@@ -345,7 +345,7 @@ void main() {
     await out();
     await d.login('ark', 'perkohsisht-3');
     await choose('perkohsisht-3', 'fjala e re');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await out();
     d.step('Arkëtari: fjalëkalimin ia rivendos pronari');
 

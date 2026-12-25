@@ -25,7 +25,7 @@ void main() {
       ..files = web.files
       ..launch = (f) async => ran.add(f);
     await d.login('arketari', 'demo1234');
-    await d.said('Mirë se erdhe');
+    await d.entered();
     await d.ready();
     await d.go('settings');
     await d.press('Shiko për version të ri');

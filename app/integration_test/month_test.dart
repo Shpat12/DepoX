@@ -20,7 +20,7 @@ void main() {
     for (final e in [for (var i = 0; i < rounds; i++) ...all.values]) {
       final m = J.of(e), total = money(double.parse(m.s('revenue')));
       await d.login(m.s('user'), m.s('password'));
-      await d.said('Mirë se erdhe');
+      await d.entered();
       if (api.skew.value.inMinutes.abs() >= 5) await d.said('Ora e kësaj pajisjeje është');
       await d.see(find.text('Shitjet gjithsej'));
       await d.see(find.text(total));
