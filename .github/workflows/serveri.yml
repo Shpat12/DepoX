@@ -31,7 +31,7 @@ jobs:
         run: |
           mkdir prova && cd prova && unzip -q ../dalja/*.zip
           printf 'DB_PASSWORD=prova12345678\nDOMAIN=localhost\nAPP_DEMO=true\nDEMO_PASSWORD=demo1234\n' > .env
-          printf 'services:\n  app:\n    ports: ["127.0.0.1:8090:8080"]\n' > compose.override.yml
+          printf 'services:\n  app:\n    ports: ["127.0.0.1:8090:8080"]\n  proxy:\n    ports: !override ["18080:80", "18443:443"]\n' > compose.override.yml
           docker compose up -d --build
           for i in $(seq 60); do curl -sf localhost:8090/api/info && break; sleep 2; done
           curl -sf localhost:8090/api/info | grep '"app":"marketetos"'
