@@ -89,6 +89,20 @@ Rregullat:
 - Grupi pa asnjë faqe të lejuar nuk e shfaq titullin.
 - Butonat poshtë në telefon nuk ndryshojnë.
 
+## 5. Butonat te pagesa me kartelë
+
+Terminali i bankës nuk është i lidhur me programin: punëtori e shkruan shumën atje dhe pastaj e konfirmon te arka. Ndryshojnë vetëm emrat e butonave, që ai të shtypë atë që sheh te pajisja.
+
+| Tani | Do të jetë | Çka bën |
+|---|---|---|
+| Anulo | **Pagesa nuk u bë** | Dritarja mbyllet, asgjë nuk regjistrohet, shporta mbetet |
+| Përfundo | **U pagua** | Shitja regjistrohet, pa faturë |
+| Përfundo + fatura | **U pagua + fatura** | Shitja regjistrohet dhe fatura printohet |
+
+- Teksti te dritarja: «Çka tregoi pajisja e bankës?», me shumën sipër.
+- Enter mbetet «U pagua + fatura», si tani.
+- Vetëm te kartela; dritaret e cash-it dhe borxhit nuk ndryshojnë.
+
 ## Si ndërtohet
 
 | Hapi | Skedarët |
@@ -98,7 +112,8 @@ Rregullat:
 | 3. Kryefaqja | `app/lib/pages/dashboard.dart`, `reports.dart` |
 | 4. Porosia e gatshme | `app/lib/pages/supply.dart` |
 | 5. Kutia: njohja e pyetjeve veç nga pamja, që të provohet vetëm | `app/lib/core/ask.dart` dhe `app/lib/pages/ask.dart` (të rinj), `shell.dart` |
-| 6. Harta, README, versioni 1.6.0 | `docs/HARTA.md`, `README.md`, `app/pubspec.yaml` |
+| 6. Butonat te kartela | `app/lib/pages/pos.dart` (`card`), `app/lib/ui.dart` (`FormBox`: emri i butonit «Anulo») |
+| 7. Harta, README, versioni 1.6.0 | `docs/HARTA.md`, `README.md`, `app/pubspec.yaml` |
 
 Del bashkë me 1.5.1 (arsyeja e lirë te stoku), që është gati por e papublikuar. 1.5.1 e kërkon tashmë serverin e ri (niveli 7), prandaj përditësimi është një: **serveri i pari, pastaj aplikacionet.**
 
@@ -109,5 +124,6 @@ Del bashkë me 1.5.1 (arsyeja e lirë te stoku), që është gati por e papublik
 - Çdo pyetje me disa shkrime dhe gabime; shuma krahasohet me faqen përkatëse.
 - Porosia: klikimi i dyfishtë, sasi zero dhe negative, disa distributorë, pa distributor, pa internet, disa pika.
 - Porosia e ruajtur e heq rreshtin «afër fundit»; anulimi e kthen.
+- Kartela: «Pagesa nuk u bë» e lë shportën të paprekur dhe nuk shënon shitje; pastaj e njëjta shportë paguhet me cash.
 - Menyja në ekran të ulët (1366×680) dhe me «Më shumë» të hapur.
 - Të gjitha provat e tjera si zakonisht: serveri, klikimet, sulmi, aplikacioni i vjetër me serverin e ri.
