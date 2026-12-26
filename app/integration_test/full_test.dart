@@ -586,7 +586,7 @@ void main() {
     expect(find.text('Shitjet gjithsej'), findsNothing); // prej 1.6.0 te Raportet
     await shot('24-dy-pika');
     // Kutia tregon stokun e një pike dhe e thotë cilës.
-    await tap(find.byType(AskField));
+    await tap(find.byType(AskField).or(find.byTooltip('Kërko ose pyet')));
     await t.enterText(find.byKey(const ValueKey('f:Kërko ose pyet')), tea.toLowerCase());
     await wait(find.textContaining(' në stok, '));
     await tap(find.descendant(of: find.byType(Dialog), matching: find.byTooltip('Mbyll')));
