@@ -108,6 +108,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
 | Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
 | Plani i 1.6.0: kutia, porosia e gatshme, menyja, butonat e kartelës (ende i pandërtuar) | `docs/LEHTESIMI.md`, skicat te `docs/skica/` |
+| Plani për lidhjen me terminalin e bankës (i pandërtuar) | `docs/KARTELA.md` |
 | Udhëzuesi për pronarin (PDF) | `docs/udhezuesi-i-pronarit.pdf` |
 | Kopjet rezervë | `deploy/kopje.sh`, `deploy/backup.Dockerfile` |
 
