@@ -480,7 +480,7 @@ void main() {
     await tick(500);
     await basket();
     await press('Kartelë');
-    await press('Përfundo');
+    await press('U pagua');
     await wait(find.textContaining('U pagua me kartelë').or(find.textContaining('Shporta (0)')));
     final card = await newest();
     expect(card.s('methods'), 'card');

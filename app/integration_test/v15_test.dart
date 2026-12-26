@@ -94,7 +94,7 @@ void main() {
     await d.scan('5449000000439');
     await basket();
     await d.press('Kartelë');
-    await d.wait(btn('Përfundo'));
+    await d.wait(btn('U pagua'));
     await d.tick(600);
     for (final k in [LogicalKeyboardKey.digit3, LogicalKeyboardKey.digit8, LogicalKeyboardKey.enter]) {
       await t.sendKeyEvent(k, character: k == LogicalKeyboardKey.enter ? null : k.keyLabel);
