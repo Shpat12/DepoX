@@ -70,7 +70,7 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
             if (costs) Col('Blerja', (p) => money(p.n('costPrice')), right: true, hide: true), Col('Shitja', (p) => Amount(money(p.n('salePrice')), bold: true), right: true),
             if (costs) Col('Marzha', (p) => p.n('salePrice') == 0 ? '—' : Amount('${((1 - p.n('costPrice') / p.n('salePrice')) * 100).round()}%', color: p.n('costPrice') >= p.n('salePrice') ? context.p.bad : null), right: true, hide: true),
             Col('Stoku', (p) => Amount('${qty(p.n('qty'))} ${p.s('unit')}', color: stockColor(context, p.n('qty'))), right: true),
-          ], onRow: manage ? (p) => productForm(context, p, cats.list, reload) : price ? priceForm : null, empty: q.list.isEmpty ? 'Nuk keni ende produkte. Shtoni të parin ose importoni listën nga Excel ose nga programi i vjetër.' : 'Asnjë produkt për këtë kërkim.'))),
+          ], onRow: manage ? (p) => productForm(context, p, cats.list, reload) : price ? (p) => priceForm(context, p, reload) : null, empty: q.list.isEmpty ? 'Nuk keni ende produkte. Shtoni të parin ose importoni listën nga Excel ose nga programi i vjetër.' : 'Asnjë produkt për këtë kërkim.'))),
     ]);
   }
 
@@ -84,17 +84,6 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
       setState(() => picked = {});
       reload();
     });
-  }
-
-  void priceForm(J p) {
-    final c = ctl(numText(p.n('salePrice')));
-    modal<void>(context, p.s('name'), (m) => FormBox(onSave: () async {
-          if (!await sure(m, priceWarnings(parseNum(c.text) ?? 0, p.nn('costPrice'), p.n('salePrice')))) return;
-          final now = parseNum(c.text)!;
-          toast(said(await session.act('Çmimi i «${p.s('name')}»: ${money(now)}', '/products/${p.s('id')}/price', {'salePrice': now}, queued: () => lan.own({'p': {p.s('id'): now}})), 'Çmimi u ndryshua.'));
-          if (m.mounted) Navigator.pop(m);
-          reload();
-        }, children: [Txt('Çmimi i shitjes', c, number: true, big: true, auto: true, required: true)]));
   }
 
   void categories(BuildContext context) {
@@ -127,6 +116,18 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
                   ])),
             ])))).then((_) => reload());
   }
+}
+
+/// Vetëm çmimi i shitjes: për kë nuk ndryshon produktin, dhe nga kutia.
+void priceForm(BuildContext context, J p, void Function() done) {
+  final c = ctl(numText(p.n('salePrice')));
+  modal<void>(context, p.s('name'), (m) => FormBox(onSave: () async {
+        if (!await sure(m, priceWarnings(parseNum(c.text) ?? 0, p.nn('costPrice'), p.n('salePrice')))) return;
+        final now = parseNum(c.text)!;
+        toast(said(await session.act('Çmimi i «${p.s('name')}»: ${money(now)}', '/products/${p.s('id')}/price', {'salePrice': now}, queued: () => lan.own({'p': {p.s('id'): now}})), 'Çmimi u ndryshua.'));
+        if (m.mounted) Navigator.pop(m);
+        done();
+      }, children: [Txt('Çmimi i shitjes', c, number: true, big: true, auto: true, required: true)]));
 }
 
 /// [code] është barkodi i skanuar që nuk u gjet. [created] merr id-në e produktit të ri kur ai krijohet gjatë pranimit:

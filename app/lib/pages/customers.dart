@@ -18,7 +18,12 @@ class CustomersPage extends StatefulWidget {
   State<CustomersPage> createState() => _CustomersPageState();
 }
 
-class _CustomersPageState extends State<CustomersPage> with Queries {
+class _CustomersPageState extends State<CustomersPage> with Queries, Wishes {
+  @override
+  String get wishPage => 'customers';
+  @override
+  void take(String what, J of) => what == 'new' ? edit(null) : detail(of);
+
   late final q = query();
   String text = '';
   @override

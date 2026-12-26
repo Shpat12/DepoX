@@ -139,7 +139,7 @@ void main() {
     d.step('PIN: ndërrimi i punëtorëve pa internet');
 
     /* ── Depoisti pa internet ── */
-    for (final e in const {'home': 'Afër përfundimit', 'products': 'Oriz 1kg', 'stock': 'Minimumi', 'supply': 'Distributori'}.entries) {
+    for (final e in const {'home': 'Kërkon vëmendje', 'products': 'Oriz 1kg', 'stock': 'Minimumi', 'supply': 'Distributori'}.entries) {
       await d.go(e.key);
       await d.see(text(e.value));
       d.step('depoisti pa internet: ${e.key}');

@@ -70,7 +70,16 @@ class PosPage extends StatefulWidget {
   State<PosPage> createState() => _PosPageState();
 }
 
-class _PosPageState extends State<PosPage> {
+class _PosPageState extends State<PosPage> with Wishes {
+  @override
+  String get wishPage => 'pos';
+
+  /// Pas kutisë fusha e skanimit është përsëri gati.
+  @override
+  void take(String what, J of) {
+    if (!isPhoneOs) focus.requestFocus();
+  }
+
   Map<String, dynamic>? cat;
   Map<String, J> codes = {}, scales = {};
   List<J> products = [];
@@ -99,6 +108,7 @@ class _PosPageState extends State<PosPage> {
     hadQueue = offline.waiting(session.businessId);
     offline.addListener(_queue);
     lan.changed.addListener(_others);
+    offline.sent.addListener(load);
     FocusManager.instance.addEarlyKeyEventHandler(_key);
   }
 
@@ -108,6 +118,7 @@ class _PosPageState extends State<PosPage> {
     api.online.removeListener(_online);
     offline.removeListener(_queue);
     lan.changed.removeListener(_others);
+    offline.sent.removeListener(load);
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
     search.dispose();
     focus.dispose();
@@ -379,7 +390,8 @@ class _PosPageState extends State<PosPage> {
     if (total == 0 || !await _checked() || !mounted) return;
     Future<void> pay(BuildContext m, bool print) => _done(m, [{'method': 'card', 'amount': euro(total)}], print);
     await modal<void>(context, 'Pagesë me kartelë: ${money(euro(total))}', (m) => FormBox(
-        submit: payEnter, onSave: () => pay(m, true), other: (payOnly, () => pay(m, false)), children: const [EnterKey(child: Text('Kryeni pagesën në terminalin e bankës, pastaj konfirmoni këtu.'))]));
+        no: 'Pagesa nuk u bë', submit: isPhoneOs ? 'U pagua + fatura' : 'U pagua + fatura (Enter)', onSave: () => pay(m, true), other: ('U pagua', () => pay(m, false)),
+        children: const [EnterKey(child: Text('Kryeni pagesën në terminalin e bankës. Çka tregoi ai?'))]));
   }
 
   Future<void> credit() async {

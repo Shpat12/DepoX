@@ -10,6 +10,7 @@ import 'package:marketetos/core/dates.dart';
 import 'package:marketetos/core/json.dart';
 import 'package:marketetos/core/session.dart';
 import 'package:marketetos/core/money.dart';
+import 'package:marketetos/pages/ask.dart';
 import 'package:marketetos/main.dart' as app;
 import 'package:marketetos/pages/settings.dart' show themeMode;
 import 'package:marketetos/shell.dart' as shell;
@@ -582,8 +583,13 @@ void main() {
     await go('home');
     await choose('Pika e shitjes', 'Të gjitha pikat');
     await wait(find.text('Pikat e shitjes sot'));
-    await wait(find.text('Shitjet gjithsej'));
+    expect(find.text('Shitjet gjithsej'), findsNothing); // prej 1.6.0 te Raportet
     await shot('24-dy-pika');
+    // Kutia tregon stokun e një pike dhe e thotë cilës.
+    await tap(find.byType(AskField));
+    await t.enterText(find.byKey(const ValueKey('f:Kërko ose pyet')), tea.toLowerCase());
+    await wait(find.textContaining(' në stok, '));
+    await tap(find.descendant(of: find.byType(Dialog), matching: find.byTooltip('Mbyll')));
     step('pika e dytë, arka e dytë, transferi dhe paneli i përbashkët');
 
     /* ── Punëtorët ── */

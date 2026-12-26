@@ -1,10 +1,10 @@
 # Përdorimi më i lehtë, versioni 1.6.0
 
-**Gjendja, 26 dhjetor 2026: vetëm plan. Asgjë nuk është ndërtuar.** Ndërtimi nis kur ta thotë pronari i projektit.
+**Gjendja, 26 dhjetor 2026: e ndërtuar.** Skicat janë nga plani; pamja e vërtetë ka ndryshime të vogla.
 
 Qëllimi: më pak kërkim dhe më pak klikime. Asnjë numër dhe asnjë faqe nuk hiqet nga programi.
 
-Skicat më poshtë janë vizatime me të dhëna shembull. Butoni ☰, dalja, njoftimet e verdha dhe butonat poshtë në telefon mbeten, edhe pse nuk shihen te të gjitha.
+Skicat më poshtë janë vizatime me të dhëna shembull. Butoni ☰, dalja, njoftimet e verdha dhe butonat poshtë në telefon mbetën, edhe pse nuk shihen te të gjitha.
 
 ## 1. «Kërkon vëmendje» te kryefaqja
 
@@ -51,6 +51,12 @@ Skicat më poshtë janë vizatime me të dhëna shembull. Butoni ☰, dalja, njo
 - **Produktin**, me emër ose barkod: çmimi, stoku dhe butonat *Ndrysho çmimin*, *Korrigjo stokun*, *Porosit*.
 - **Klientin dhe distributorin**: borxhi dhe hapja e kartelës.
 - **Faqen**: «cilësimet», «punëtorët».
+- **Nga kush u ble së fundi produkti dhe me sa**, vetëm për kë sheh blerjen.
+- **Veprimin:** «prano mall», «porosi e re», «produkt i ri», «shpenzim», «klient i ri», «distributor i ri», «inventar» e hapin dritaren drejt.
+- **Shitjen me numër:** «#1234», për kthime.
+- **Barkodin e panjohur:** ofron ta krijojë produktin me atë barkod.
+- **Kur është bosh:** kërkimet e fundit të përdoruesit dhe disa shembuj.
+- **Gabimet e shkrimit falen:** «koka kola», «kafja», «qumsht».
 - **Pyetjen e njohur**, me fjalë të ndryshme, me ose pa «ë» dhe «ç»:
 
 | Pyetja | Burimi | E drejta |
@@ -63,6 +69,12 @@ Skicat më poshtë janë vizatime me të dhëna shembull. Butoni ☰, dalja, njo
 | Çka skadon | `/dashboard` | `stock.view` |
 | Kush më ka borxh | `/customers` | `customers.manage` |
 | Sa u kam borxh distributorëve | `/supply/suppliers` | `supply.manage` ose `supply.pay` |
+| Kush shiti më shumë | `/reports/sales` | `reports.view` |
+| A ka mungesa në arkë | `/dashboard` | `shifts.manage` |
+| Sa shpenzova | `/expenses` | `expenses.manage` |
+| Çka nuk shitet | `/reports/dead-stock` | `reports.view` |
+
+Kohët: sot, dje, pardje, kjo javë, java e kaluar, ky muaj, muaji i kaluar, ky vit, viti i kaluar. Arkëtari pyet vetëm për shitjet e veta.
 
 **Rregullat:**
 
@@ -70,6 +82,8 @@ Skicat më poshtë janë vizatime me të dhëna shembull. Butoni ☰, dalja, njo
 - Kur pyetja nuk njihet, kutia e thotë dhe tregon pyetjet që i di. Nuk hamendëson.
 - Kush nuk e ka të drejtën, nuk e sheh as pyetjen, as butonin. Kontrollin e vërtetë e bën serveri.
 - Pa internet përgjigjet nga të dhënat e ruajtura në pajisje dhe tregon nga cila kohë janë.
+- **Kutia nuk ndryshon asgjë nga teksti.** Për çmimin ose stokun hap dritaren, dhe njeriu e konfirmon.
+- Ctrl + K e hap nga tastiera, përveç kur është hapur një dritare tjetër.
 - AI mbetet mundësi për më vonë, vetëm për pyetjet e panjohura. Do internet, paguhet dhe pyetja del jashtë serverit, prandaj kërkon vendim të veçantë.
 
 ## 4. Menyja e ndarë
@@ -115,7 +129,7 @@ Terminali i bankës nuk është i lidhur me programin: punëtori e shkruan shum�
 | 6. Butonat te kartela | `app/lib/pages/pos.dart` (`card`), `app/lib/ui.dart` (`FormBox`: emri i butonit «Anulo») |
 | 7. Harta, README, versioni 1.6.0 | `docs/HARTA.md`, `README.md`, `app/pubspec.yaml` |
 
-Del bashkë me 1.5.1 (arsyeja e lirë te stoku), që është gati por e papublikuar. 1.5.1 e kërkon tashmë serverin e ri (niveli 7), prandaj përditësimi është një: **serveri i pari, pastaj aplikacionet.**
+Përfshin edhe 1.5.1 (arsyeja e lirë te stoku), që nuk u publikua veç. Kërkon serverin e ri (niveli 7), prandaj përditësimi është një: **serveri i pari, pastaj aplikacionet.**
 
 ## Si provohet
 

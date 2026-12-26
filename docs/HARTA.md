@@ -75,6 +75,11 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 | Çka | Ku |
 |---|---|
+| Kutia «Kërko ose pyet» | njohja e pyetjeve dhe kërkimi `app/lib/core/ask.dart`; pamja `app/lib/pages/ask.dart`; vendi te shiriti `shell.dart` |
+| Menyja dhe grupet e saj | `_nav`, `_groups`, `_more` te `app/lib/shell.dart` |
+| Një faqe hapet me një punë të caktuar | `goTo` te `shell.dart`, `Wishes` te `ui.dart` |
+| «Kërkon vëmendje» | `_waits` te `dashboard.dart`; te serveri `toOrder`, `late` (`/dashboard`) |
+| Porosia e gatshme | `readyOrder` te `app/lib/pages/supply.dart`; `/supply/suggestions`, `/supply/last/{id}` |
 | Butonat, fushat, tabelat, dritaret | `app/lib/ui.dart` |
 | Ngjyrat | `app/lib/theme.dart` |
 | Radha e veprimeve pa internet | `app/lib/core/offline.dart` |
@@ -100,14 +105,14 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Çka | Ku |
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
-| Testet e vogla të aplikacionit | `app/test/` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `v15_test.dart` ndryshimet e 1.5.0, `drive.dart` mjetet |
+| Testet e vogla të aplikacionit | `app/test/`; pyetjet e kutisë `ask_test.dart` |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `v15_test.dart` ndryshimet e 1.5.0, `v16_test.dart` ndryshimet e 1.6.0, `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Simulimet e aplikacionit | `app/test/lan_simulim_test.dart` rrjeti, `app/test/skedaret_simulim_test.dart` faturat dhe importi të rastit, `app/test/rrjeti_keq_test.dart` (me `SERVER=`) dhe `app/test/lan_keq_test.dart` rrjeti i ngadaltë, i prerë dhe i ndarë; `app/test/gjithcka_test.dart` disa markete me disa Wi-Fi të këqija njëherësh (përgatitja: `simulimi/markete.py`) |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
 | Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
-| Plani i 1.6.0: kutia, porosia e gatshme, menyja, butonat e kartelës (ende i pandërtuar) | `docs/LEHTESIMI.md`, skicat te `docs/skica/` |
+| Ndryshimet e 1.6.0: kutia, porosia e gatshme, menyja, butonat e kartelës | `docs/LEHTESIMI.md`, skicat te `docs/skica/` |
 | Plani i 1.7.0: pakoja dhe copa (i pandërtuar) | `docs/PAKOT.md` |
 | Plani për lidhjen me terminalin e bankës (i pandërtuar) | `docs/KARTELA.md` |
 | Udhëzuesi për pronarin (PDF) | `docs/udhezuesi-i-pronarit.pdf` |
@@ -117,7 +122,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 - **Një fushë e re te një faqe:** skedar i ri `V9__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
 - **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
-- **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`.
+- **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`, dhe vendi i saj te `_groups` ose `_more`.
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.
 - **Stoku** ndryshohet vetëm përmes `stock/StockService.java`.
 - **Kur aplikacioni i ri kërkon server të ri:** rritni `LEVEL` te `core/InfoController.java` dhe `kLevel` te `app/lib/core/api.dart`.

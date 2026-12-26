@@ -21,7 +21,12 @@ class SalesPage extends StatefulWidget {
   State<SalesPage> createState() => _SalesPageState();
 }
 
-class _SalesPageState extends State<SalesPage> with Queries {
+class _SalesPageState extends State<SalesPage> with Queries, Wishes {
+  @override
+  String get wishPage => 'sales';
+  @override
+  void take(String what, J of) => what == 'one' ? open(of) : set(() => p = (from: of.s('from'), to: of.s('to')));
+
   Period p = (from: today(), to: today());
   String text = '', status = '', method = '', user = '', fromHour = '0', toHour = '24';
   int at = 0;

@@ -151,10 +151,21 @@ public class SupplyController {
 
     // ── Sugjerimet dhe porositë ──
 
-    /** Sa duhet porositur që stoku të mjaftojë edhe N ditë, sipas shitjes mesatare të 28 ditëve të fundit. */
+    /** Nga kush u ble së fundi ky produkt dhe me sa; bosh kur nuk është blerë ende përmes programit. */
+    @Access({Perm.SUPPLY, Perm.COSTS})
+    @GetMapping("/last/{productId}")
+    public Map<String, Object> last(@PathVariable UUID productId) {
+        return db.find("""
+                select i.unit_cost, i.qty, p.invoice_date as day, p.supplier_id, s.name as supplier from purchase_items i
+                join purchases p on p.id = i.purchase_id join suppliers s on s.id = p.supplier_id
+                where i.product_id = :p and p.store_id = any(:s) order by p.invoice_date desc, p.created_at desc, i.unit_cost limit 1""",
+                "p", productId, "s", Ctx.stores(null)).<Map<String, Object>>map(r -> r).orElseGet(Map::of);
+    }
+
+    /** Sa duhet porositur që stoku të mjaftojë edhe N ditë, sipas shitjes mesatare të 28 ditëve të fundit. [productId]: vetëm ai, edhe kur nuk ka nevojë. */
     @Access(Perm.SUPPLY)
     @GetMapping("/suggestions")
-    public List<Db.Row> suggestions(@RequestParam UUID storeId, @RequestParam(defaultValue = "14") int days) {
+    public List<Db.Row> suggestions(@RequestParam UUID storeId, @RequestParam(defaultValue = "14") int days, @RequestParam(required = false) UUID productId) {
         int d = Math.clamp(days, 1, 90);
         var rows = db.list("""
                 select p.id as product_id, p.name, p.unit, p.min_stock, coalesce(s.qty, 0) as qty, round(coalesce(v.sold, 0) / 28, 3) as per_day,
@@ -165,10 +176,10 @@ public class SupplyController {
                 left join (select i.product_id, sum(i.qty) as ordered from purchase_order_items i join purchase_orders o on o.id = i.order_id where o.store_id = :s and o.status = 'ordered' group by i.product_id) o on o.product_id = p.id
                 left join lateral (select x.* from supplier_products x join suppliers y on y.id = x.supplier_id and y.active where x.product_id = p.id order by x.price, x.supplier_id limit 1) sp on true
                 left join suppliers su on su.id = sp.supplier_id
-                where p.active and (coalesce(s.qty, 0) + coalesce(o.ordered, 0) <= p.min_stock and (p.min_stock > 0 or v.sold > 0)
+                where p.active and (:p::uuid is null or p.id = :p::uuid) and (:p::uuid is not null or coalesce(s.qty, 0) + coalesce(o.ordered, 0) <= p.min_stock and (p.min_stock > 0 or v.sold > 0)
                   or coalesce(s.qty, 0) + coalesce(o.ordered, 0) < coalesce(v.sold, 0) / 28 * least(:d, 5))
-                order by su.name nulls last, p.name limit 500""", "s", Ctx.store(storeId), "d", d);
-        return rows.stream().filter(r -> r.num("suggested").signum() > 0).toList();
+                order by su.name nulls last, p.name limit 500""", "s", Ctx.store(storeId), "d", d, "p", productId);
+        return productId != null ? rows : rows.stream().filter(r -> r.num("suggested").signum() > 0).toList();
     }
 
     @Access(Perm.SUPPLY)

@@ -16,7 +16,15 @@ class ReportsPage extends StatefulWidget {
   State<ReportsPage> createState() => _ReportsPageState();
 }
 
-class _ReportsPageState extends State<ReportsPage> with Queries {
+class _ReportsPageState extends State<ReportsPage> with Queries, Wishes {
+  @override
+  String get wishPage => 'reports';
+  @override
+  void take(String what, J of) => setState(() {
+        tab = what == 'dead' ? 'dead' : 'sales';
+        if (what != 'dead') p = (from: of.s('from'), to: of.s('to'));
+      });
+
   String tab = 'sales', group = 'day', days = '30';
   Period p = (from: today(-29), to: today());
   late final sales = query(), dead = query(), year = query();
@@ -83,7 +91,7 @@ class _ReportsPageState extends State<ReportsPage> with Queries {
     final t = r.j('totals'), last = r.has('lastYear') ? r.j('lastYear') : J(const {});
     String label(String d) => group == 'year' ? d.substring(0, 4) : group == 'month' ? '${d.substring(5, 7)}.${d.substring(0, 4)}' : group == 'week' ? 'Java nga ${fmtDate(d)}' : fmtDate(d);
     return Gap(by: 16, [
-      Stats([Stat('Shitjet (pa kthimet)', money(t.n('revenue')), sub: _versus(t.n('revenue'), last.n('revenue')) ?? '${t.i('sales')} shitje'), Stat('Mesatarja për shitje', money(t.i('sales') > 0 ? t.n('revenue') / t.i('sales') : 0)), if (t.has('profit')) Stat('Fitimi bruto', money(t.n('profit')), sub: _versus(t.n('profit'), last.n('profit'))), for (final x in r.l('payments')) Stat('Paguar: ${kMethods[x.s('method')]}', money(x.n('amount')), sub: 'para kthimeve')]),
+      Stats([Stat('Shitjet (pa kthimet)', money(t.n('revenue')), sub: _versus(t.n('revenue'), last.n('revenue')) ?? '${t.i('sales')} shitje'), Stat('Mesatarja për shitje', money(t.i('sales') > 0 ? t.n('revenue') / t.i('sales') : 0)), if (t.has('profit')) Stat('Fitimi bruto', money(t.n('profit')), sub: _versus(t.n('profit'), last.n('profit'))), for (final x in r.l('payments')) Stat('Paguar: ${kMethods[x.s('method')]}', money(x.n('amount')), sub: 'para kthimeve'), if (r.has('allTime')) Stat('Shitjet gjithsej', money(r.j('allTime').n('revenue')), sub: '${r.j('allTime').i('sales')} shitje, nga dita e parë')]),
       Panel(title: 'Shitjet në kohë', child: Bars([for (final s in r.l('series')) (label: label(s.s('day')), short: group == 'year' ? s.s('day').substring(0, 4) : group == 'month' ? s.s('day').substring(5, 7) : '${s.s('day').substring(8)}.${s.s('day').substring(5, 7)}', value: s.n('revenue'), note: '${s.i('sales')} shitje')])),
       Cols([
         Panel(title: 'Orët më të ngarkuara', child: Bars([for (final h in r.l('hours')) if (h.i('hour') >= 5) (label: '${h.i('hour')}:00–${h.i('hour') + 1}:00', short: '${h.i('hour')}', value: h.n('revenue'), note: '${h.i('sales')} shitje')])),

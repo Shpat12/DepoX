@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:marketetos/core/json.dart';
 import 'package:marketetos/core/session.dart';
-import 'package:marketetos/pages/supply.dart';
 import 'package:marketetos/scanner.dart';
 import 'package:marketetos/ui.dart' hide fail;
 import 'package:material_ui/material_ui.dart';
@@ -119,6 +118,5 @@ void main() {
     await d.press('Përfundo skanimin');
     await d.wait(find.text('Kos 500g'));
     d.step('inventari me kamerë');
-    expect(supplyTab, isNull);
   });
 }

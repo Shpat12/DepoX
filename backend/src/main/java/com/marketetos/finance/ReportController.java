@@ -50,6 +50,11 @@ public class ReportController {
         return hide(List.of(t)).getFirst();
     }
 
+    /** Shitjet nga dita e parë. */
+    private Db.Row allTime(UUID[] stores) {
+        return db.one("select count(*) as sales, coalesce(sum(total), 0) - (select coalesce(sum(total), 0) from returns where store_id = any(:s)) as revenue from sales where status = 'completed' and store_id = any(:s)", "s", stores);
+    }
+
     @Access
     @GetMapping("/dashboard")
     public Map<String, Object> dashboard(@RequestParam(required = false) UUID storeId) {
@@ -60,7 +65,7 @@ public class ReportController {
             out.put("today", totals(storeId, new Range(today, today)));
             out.put("yesterday", totals(storeId, new Range(today.minusDays(1), today.minusDays(1))));
             out.put("month", totals(storeId, new Range(today.withDayOfMonth(1), today)));
-            out.put("allTime", db.one("select count(*) as sales, coalesce(sum(total), 0) - (select coalesce(sum(total), 0) from returns where store_id = any(:s)) as revenue from sales where status = 'completed' and store_id = any(:s)", "s", stores));
+            out.put("allTime", allTime(stores));
             out.put("days", days(storeId, new Range(today.minusDays(13), today), "day"));
             out.put("top", top(storeId, new Range(today.minusDays(6), today), 6));
             if (stores.length > 1) out.put("stores", hide(db.list(LINES + "select st.id, st.name, count(distinct l.sale_id) as sales, coalesce(sum(l.total), 0) as revenue, coalesce(sum(l.net - l.cost), 0) as profit"
@@ -86,11 +91,22 @@ public class ReportController {
                     select p.id, p.name, p.unit, p.min_stock, st.name as store, coalesce(s.qty, 0) as qty from products p cross join stores st
                     left join stock s on s.product_id = p.id and s.store_id = st.id
                     where p.active and st.id = any(:s) and p.min_stock > 0 and coalesce(s.qty, 0) <= p.min_stock order by coalesce(s.qty, 0) / p.min_stock, p.name limit 50""", "s", stores));
+            // Pa ato që janë porositur tashmë: puna e kryer nuk kërkohet dy herë.
+            out.put("toOrder", db.one("""
+                    with x as (
+                      select p.name, min(coalesce(s.qty, 0) / p.min_stock) as rest from products p cross join stores st
+                      left join stock s on s.product_id = p.id and s.store_id = st.id
+                      left join (select o.store_id, i.product_id, sum(i.qty) as qty from purchase_order_items i join purchase_orders o on o.id = i.order_id where o.status = 'ordered' group by 1, 2) o on o.product_id = p.id and o.store_id = st.id
+                      where p.active and st.id = any(:s) and p.min_stock > 0 and coalesce(s.qty, 0) + coalesce(o.qty, 0) <= p.min_stock group by p.id, p.name)
+                    select (select count(*) from x) as count, array(select name from x order by rest, name limit 3) as names""", "s", stores));
             int alert = ((Number) db.one("select expiry_alert_days from businesses").get("expiryAlertDays")).intValue();
             out.put("expiring", db.list(StockController.EXPIRY_SQL, "stores", stores, "until", today.plusDays(alert)));
         }
         if (Ctx.can(Perm.SUPPLY_PAY))
             out.put("supplierDebt", db.one("select coalesce(sum(total - paid), 0) as total, coalesce(sum(total - paid) filter (where due_date < :d), 0) as overdue from purchases where store_id = any(:s)", "s", stores, "d", today));
+        if (Ctx.can(Perm.SUPPLY_PAY))
+            out.put("late", db.list("select s.id, s.name, sum(p.total - p.paid) as amount, min(p.due_date) as since from purchases p join suppliers s on s.id = p.supplier_id"
+                    + " where p.store_id = any(:s) and p.due_date < :d and p.paid < p.total group by s.id, s.name order by since, s.name limit 20", "s", stores, "d", today));
         if (Ctx.can(Perm.CUSTOMERS)) out.put("customerDebt", db.one("select coalesce(sum(amount), 0) as total from customer_ledger"));
         if (Ctx.can(Perm.AUDIT))
             out.put("activity", db.list("select id, user_name, action, summary, created_at from audit_log where store_id is null or store_id = any(:s) order by id desc limit 8", "s", stores));
@@ -133,6 +149,7 @@ public class ReportController {
         Range before = new Range(from.minusYears(1), to.minusYears(1));
         out.put("lastYear", totals(storeId, before));
         out.put("top", top(storeId, r, 50));
+        out.put("allTime", allTime(Ctx.stores(storeId)));
         out.put("categories", hide(db.list(LINES + "select coalesce(c.name, 'Pa kategori') as name, sum(l.total) as revenue, sum(l.net - l.cost) as profit from lines l join products p on p.id = l.product_id left join categories c on c.id = p.category_id group by 1 order by revenue desc", p)));
         out.put("cashiers", db.list(LINES + "select u.id, u.full_name as name, count(distinct l.sale_id) as sales, sum(l.total) as revenue from lines l join users u on u.id = l.user_id group by u.id, u.full_name order by revenue desc", p));
         out.put("hours", db.list(LINES + ", a as (select extract(hour from at at time zone :tz)::int as h, count(distinct sale_id) as sales, sum(total) as revenue from lines where sale_id is not null group by 1)"

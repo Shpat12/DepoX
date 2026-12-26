@@ -22,18 +22,18 @@ void main() {
       await d.login(m.s('user'), m.s('password'));
       await d.entered();
       if (api.skew.value.inMinutes.abs() >= 5) await d.said('Ora e kësaj pajisjeje është');
-      await d.see(find.text('Shitjet gjithsej'));
-      await d.see(find.text(total));
       await d.shot('50-${m.s('user')}');
       final year = J.of(await api.call('/reports/year?year=2026')).j('total');
       await d.go('reports');
+      await d.see(find.text('Shitjet gjithsej'));
+      await d.see(find.text(total));
       await d.tab('Viti');
       await d.see(find.text('Pasqyra e vitit 2026'));
       for (final k in ['revenue', 'vat', 'netProfit']) {
         await d.see(find.text(money(year.n(k))));
       }
       await d.shot('51-viti-${m.s('user')}');
-      d.step('${m.s('name')}: $total në kryefaqe, viti 2026 ${money(year.n('revenue'))}');
+      d.step('${m.s('name')}: $total te raportet, viti 2026 ${money(year.n('revenue'))}');
       await d.go('home');
       await d.tap(find.byTooltip('Dil'));
     }

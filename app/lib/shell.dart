@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +10,7 @@ import 'core/session.dart';
 import 'lock.dart';
 import 'main.dart';
 import 'pages/admin.dart';
+import 'pages/ask.dart';
 import 'pages/audit.dart';
 import 'pages/customers.dart';
 import 'pages/dashboard.dart';
@@ -44,11 +46,24 @@ final List<_Nav> _nav = [
   (id: 'settings', label: 'Cilësimet', icon: LucideIcons.settings, perms: [], page: SettingsPage.new),
 ];
 
+/// Menyja e ndarë; [_nav] mbetet radha e butonave poshtë në telefon.
+const _groups = [('', ['home', 'pos']), ('Shitja', ['sales', 'shifts', 'customers']), ('Malli', ['products', 'stock', 'supply']), ('Paratë', ['finance', 'reports'])];
+const _more = ['staff', 'audit', 'settings'];
+
 final _alerts = ValueNotifier(0);
 Widget _badge(String id, Widget icon) => id != 'stock' || _alerts.value == 0 || !session.can('stock.view') ? icon : Badge(label: Text('${_alerts.value}'), child: icon);
 
 /// Faqja e hapur; e ndryshojnë menyja dhe lidhjet brenda faqeve.
 final page = ValueNotifier('home');
+
+/// Hap faqen dhe i thotë çka të bëjë, p.sh. «prano mall» te Furnizimi.
+void goTo(String to, [String? what, J? of]) {
+  if (what != null) wish.value = (page: to, what: what, of: of ?? J(const {}));
+  page.value = to;
+}
+
+/// Faqet që sheh ky përdorues.
+List<({String id, String label, IconData icon})> get openPages => [for (final n in _nav) if (session.canAny(n.perms)) (id: n.id, label: n.label, icon: n.icon)];
 
 Future<void> _leave(BuildContext context) async {
   final n = session.superAdmin ? 0 : offline.of(session.businessId).length;
@@ -87,13 +102,24 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     page.value = _start;
+    wish.value = null;
+    HardwareKeyboard.instance.addHandler(_keys);
     page.addListener(_check);
     timer = Timer.periodic(const Duration(minutes: 3), (_) => _check());
     _check();
   }
 
+  /// Ctrl + K e hap kutinë nga cilado faqe, por jo mbi një dritare tjetër.
+  bool _keys(KeyEvent e) {
+    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.keyK || !(HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) return false;
+    if (!mounted || session.superAdmin || session.stores.isEmpty || lock.locked || ModalRoute.of(context)?.isCurrent != true) return false;
+    askBox(context);
+    return true;
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_keys);
     page.removeListener(_check);
     timer.cancel();
     super.dispose();
@@ -150,6 +176,9 @@ class _ShellState extends State<Shell> {
             Expanded(child: Align(alignment: Alignment.centerLeft, child: SizedBox(width: phone ? 170 : 240, child: Sel('Pika e shitjes', session.storeId, [('', 'Të gjitha pikat'), for (final s in stores) (s.s('id'), s.s('name'))], session.setStore, bare: true))))
           else
             Expanded(child: Text(stores.firstOrNull?.s('name') ?? '', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+          // Te arka mbetet vetëm lupa: atje shkruan skaneri, dhe dy fusha do ta ngatërronin.
+          if (stores.isNotEmpty)
+            if (phone || at.id == 'pos') IcoBtn(LucideIcons.search, 'Kërko ose pyet', () => askBox(context).then((_) => page.value == 'pos' ? goTo('pos', 'scan') : null)) else Expanded(flex: 2, child: Center(child: AskField(() => askBox(context)))),
           if (!api.online.value) Tooltip(message: 'Ndërro adresën e serverit', child: InkWell(borderRadius: BorderRadius.circular(20), onTap: () => _move(context), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: ListenableBuilder(listenable: lan, builder: (_, _) => Pill(lan.near.isEmpty ? 'Pa internet' : 'Rrjeti lokal, ${lan.near.length + 1} pajisje', lan.near.isEmpty ? Tone.warn : Tone.good))))),
           if (pending.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => offline.sync(session.businessId, retryFailed: true).then((_) {
                 if (offline.of(session.businessId).any((i) => i.error != null)) page.value = 'settings';
@@ -188,26 +217,43 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  bool more = false;
+
+  /// Menyja sipas grupeve, e njëjta anash dhe në telefon. Kush sheh vetëm një nga faqet e «Më shumë», e gjen atë drejtpërdrejt.
+  List<Widget> _menu(List<_Nav> nav, _Nav at, Widget Function(_Nav) row, Widget Function(String) title, Widget Function(bool open, void Function() tap) toggle, void Function() flip) {
+    List<_Nav> of(List<String> ids) => [for (final id in ids) for (final n in nav) if (n.id == id) n];
+    final rest = of(_more), open = more || rest.contains(at);
+    return [
+      for (final (name, ids) in _groups) if (of(ids) case final l when l.isNotEmpty) ...[if (name.isNotEmpty) title(name), for (final n in l) row(n)],
+      if (rest.length > 1) ...[const SizedBox(height: 8), toggle(open, flip)],
+      if (rest.length == 1 || open) for (final n in rest) Padding(padding: EdgeInsets.only(left: rest.length > 1 ? 12 : 0), child: row(n)),
+    ];
+  }
+
+  Widget _row(String label, Widget icon, bool on, void Function() tap, {Widget? end}) => Padding(
+        padding: const EdgeInsets.only(bottom: 2),
+        child: Semantics(
+          selected: on, button: true,
+          child: Material(
+            color: on ? Pal.tag : Colors.transparent, borderRadius: BorderRadius.circular(9), clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: tap,
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8), child: Row(children: [icon, const SizedBox(width: 11), Expanded(child: Text(label, style: TextStyle(color: on ? Pal.tagInk : Colors.white, fontWeight: on ? FontWeight.w700 : FontWeight.w500))), ?end])),
+            ),
+          ),
+        ),
+      );
+
   Widget _side(List<_Nav> nav, _Nav at) => Container(
         width: 218, color: context.p.side,
         child: Material(
           type: MaterialType.transparency,
           child: ListView(padding: const EdgeInsets.all(10), children: [
             const Padding(padding: EdgeInsets.fromLTRB(11, 12, 10, 18), child: Logo()),
-            for (final n in nav)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 3),
-                child: Semantics(
-                  selected: n == at, button: true,
-                  child: Material(
-                    color: n == at ? Pal.tag : Colors.transparent, borderRadius: BorderRadius.circular(9), clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => page.value = n.id,
-                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10), child: Row(children: [_badge(n.id, Icon(n.icon, size: 19, color: n == at ? Pal.tagInk : Colors.white)), const SizedBox(width: 11), Expanded(child: Text(n.label, style: TextStyle(color: n == at ? Pal.tagInk : Colors.white, fontWeight: n == at ? FontWeight.w700 : FontWeight.w400)))])),
-                    ),
-                  ),
-                ),
-              ),
+            ..._menu(nav, at, (n) => _row(n.label, _badge(n.id, Icon(n.icon, size: 19, color: n == at ? Pal.tagInk : Colors.white)), n == at, () => page.value = n.id),
+                (t) => Padding(padding: const EdgeInsets.fromLTRB(11, 9, 10, 3), child: Text(t.toUpperCase(), style: TextStyle(fontSize: 11.5, letterSpacing: .5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: .62)))),
+                (open, tap) => _row('Më shumë', const Icon(LucideIcons.ellipsis, size: 19, color: Colors.white), false, tap, end: Icon(open ? LucideIcons.chevronUp : LucideIcons.chevronDown, size: 17, color: Colors.white)),
+                () => setState(() => more = !more)),
           ]),
         ),
       );
@@ -224,14 +270,17 @@ class _ShellState extends State<Shell> {
         for (final n in first) tab(n.label.split(' ').first, n.icon, n == at, () => page.value = n.id, badge: n.id),
         tab('Menyja', LucideIcons.menu, badge: first.any((n) => n.id == 'stock') ? '' : 'stock', !first.contains(at), () => showModalBottomSheet<void>(
             context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: p.surface,
-            builder: (c) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            builder: (c) => StatefulBuilder(builder: (c, set) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Padding(padding: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Text(session.me.s('name'), style: const TextStyle(fontWeight: FontWeight.w700))), IcoBtn(LucideIcons.x, 'Mbyll', () => Navigator.pop(c))])),
-              for (final n in nav)
-                ListTile(leading: _badge(n.id, Icon(n.icon, size: 20)), title: Text(n.label), selected: n == at, selectedColor: p.brand, onTap: () {
-                  Navigator.pop(c);
-                  page.value = n.id;
-                }),
-            ]))))),
+              ..._menu(nav, at, (n) => ListTile(dense: true, visualDensity: VisualDensity.compact, leading: _badge(n.id, Icon(n.icon, size: 20)), title: Text(n.label, style: const TextStyle(fontSize: 16)), selected: n == at, selectedColor: p.brand, onTap: () {
+                    Navigator.pop(c);
+                    page.value = n.id;
+                  }),
+                  (t) => Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 2), child: Text(t.toUpperCase(), style: TextStyle(fontSize: 12, letterSpacing: .5, fontWeight: FontWeight.w600, color: p.muted))),
+                  (open, tap) => ListTile(dense: true, visualDensity: VisualDensity.compact, leading: const Icon(LucideIcons.ellipsis, size: 20), title: const Text('Më shumë', style: TextStyle(fontSize: 16)), trailing: Icon(open ? LucideIcons.chevronUp : LucideIcons.chevronDown, size: 18), onTap: tap),
+                  () => set(() => more = !more)),
+              const SizedBox(height: 8),
+            ])))))),
       ])),
     );
   }

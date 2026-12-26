@@ -44,7 +44,7 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 2. **Prova me pajisje të vërteta**: printer termik, sirtar, skaner dhe peshore në kompjuterin e një marketi.
 3. **Llogaritë e dyqaneve**: Apple Developer dhe Google Play, çelësi i Android-it, certifikata e Windows-it.
 4. Zgjedhja e depos me qira për kopjet, njoftimi me email kur një kopje dështon, kontrolli i sigurisë nga një ekspert i pavarur; lidhja me terminalin e bankës ([KARTELA.md](KARTELA.md), pret dokumentacionin nga banka); njoftimet push për stok, skadencë dhe diferenca.
-5. 1.6.0, përdorimi më i lehtë ([LEHTESIMI.md](LEHTESIMI.md)), pastaj 1.7.0, pakoja dhe copa ([PAKOT.md](PAKOT.md)). Më vonë: çmime të ndryshme sipas pikës, karta e besnikërisë.
+5. 1.7.0, pakoja dhe copa ([PAKOT.md](PAKOT.md)). Më vonë: çmime të ndryshme sipas pikës, karta e besnikërisë.
 6. Gjuhë të tjera. Leximi i faturave është ndërtuar ([FATURAT.md](FATURAT.md)), por pret provën me fatura të vërteta.
 7. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
 8. **Prova me pajisje të vërteta në Wi-Fi** e punës pa server ([RRJETI-LOKAL.md](RRJETI-LOKAL.md)).

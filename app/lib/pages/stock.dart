@@ -14,13 +14,50 @@ import 'pos.dart' show newId;
 const _types = {'sale': 'Shitje', 'return': 'Kthim', 'void': 'Anulim', 'purchase': 'Pranim malli', 'adjust': 'Korrigjim', 'waste': 'Dëmtim/skadim', 'inventory': 'Inventar', 'transfer_in': 'Transfer (hyrje)', 'transfer_out': 'Transfer (dalje)', 'initial': 'Stok fillestar'};
 bool _low(J x) => x.n('minStock') > 0 && x.n('qty') <= x.n('minStock');
 
+/// Shtimi, heqja ose dëmtimi i një produkti në pikën [sid]. [now] është stoku i tanishëm.
+void adjustStock(BuildContext context, String sid, J x, double now, {double? waste, String? id, required void Function() done}) {
+  final n = ctl(numText(waste)), note = ctl(waste == null ? '' : 'Skaduar');
+  var type = waste == null ? 'in' : 'waste';
+  final key = newId(), pid = id ?? x.s('id');
+  modal<void>(context, x.sn('name') ?? x.s('product'), (m) => Live(builder: (_, set) {
+        final v = parseNum(n.text) ?? 0;
+        return FormBox(onSave: () async {
+          final v = parseNum(n.text) ?? 0;
+          if (v <= 0) throw const Fail('Shkruani sasinë.');
+          final by = type == 'in' ? v : -v;
+          if (!await sure(m, [
+            if (by < 0 && v > now) 'Po hiqni ${qty(v)}, por në stok ka vetëm ${qty(now)}. Stoku do të dalë nën zero.',
+            if (by > 0 && v >= 1000) 'Po shtoni ${qty(v)} ${x.s('unit')}. A është sasia e saktë?',
+          ])) {
+            return;
+          }
+          final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': orNull(note)}, key: key, queued: () => session.patchStock(sid, {pid: by}));
+          toast(said(r, 'Stoku u korrigjua.'));
+          if (m.mounted) Navigator.pop(m);
+          done();
+        }, children: [
+          Half(Sel('Veprimi', type, const [('in', 'Shto në stok'), ('out', 'Hiq nga stoku'), ('waste', 'Dëmtuar ose skaduar')], (v) => set(() => type = v))),
+          Half(Txt('Sasia (${x.s('unit')})', n, number: true, dec: 3, most: 999999, weight: true, required: true, auto: true, hint: 'Tani ${qty(now)}, pas ruajtjes ${qty(now + (type == 'in' ? v : -v))}', onChanged: (_) => set(() {}))),
+          Txt('Arsyeja', note, placeholder: 'Nuk është e detyrueshme'),
+        ]);
+      }));
+}
+
 class StockPage extends StatefulWidget {
   const StockPage({super.key});
   @override
   State<StockPage> createState() => _StockPageState();
 }
 
-class _StockPageState extends State<StockPage> with Queries, Busy {
+class _StockPageState extends State<StockPage> with Queries, Busy, Wishes {
+  @override
+  String get wishPage => 'stock';
+  @override
+  void take(String what, J of) => setState(() {
+        tab = what == 'low' ? 'now' : what;
+        if (what == 'low') f = 'low';
+      });
+
   String tab = 'now', text = '', f = '', days = '30';
   Period p = (from: today(-6), to: today());
   J? only;
@@ -55,34 +92,10 @@ class _StockPageState extends State<StockPage> with Queries, Busy {
     ];
   }
 
-  void adjust(J x, double now, {double? waste, String? id}) {
-    final n = ctl(numText(waste)), note = ctl(waste == null ? '' : 'Skaduar');
-    var type = waste == null ? 'in' : 'waste';
-    final key = newId(), pid = id ?? x.s('id');
-    modal<void>(context, x.sn('name') ?? x.s('product'), (m) => Live(builder: (_, set) {
-          final v = parseNum(n.text) ?? 0;
-          return FormBox(onSave: () async {
-            final v = parseNum(n.text) ?? 0;
-            if (v <= 0) throw const Fail('Shkruani sasinë.');
-            final by = type == 'in' ? v : -v;
-            if (!await sure(m, [
-              if (by < 0 && v > now) 'Po hiqni ${qty(v)}, por në stok ka vetëm ${qty(now)}. Stoku do të dalë nën zero.',
-              if (by > 0 && v >= 1000) 'Po shtoni ${qty(v)} ${x.s('unit')}. A është sasia e saktë?',
-            ])) {
-              return;
-            }
-            final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': orNull(note)}, key: key, queued: () => session.patchStock(sid, {pid: by}));
-            toast(said(r, 'Stoku u korrigjua.'));
-            if (m.mounted) Navigator.pop(m);
-            q.reload();
-            if (tab == 'exp') exp.reload();
-          }, children: [
-            Half(Sel('Veprimi', type, const [('in', 'Shto në stok'), ('out', 'Hiq nga stoku'), ('waste', 'Dëmtuar ose skaduar')], (v) => set(() => type = v))),
-            Half(Txt('Sasia (${x.s('unit')})', n, number: true, dec: 3, most: 999999, weight: true, required: true, auto: true, hint: 'Tani ${qty(now)}, pas ruajtjes ${qty(now + (type == 'in' ? v : -v))}', onChanged: (_) => set(() {}))),
-            Txt('Arsyeja', note, placeholder: 'Nuk është e detyrueshme'),
-          ]);
-        }));
-  }
+  void adjust(J x, double now, {double? waste, String? id}) => adjustStock(context, sid, x, now, waste: waste, id: id, done: () {
+        q.reload();
+        if (tab == 'exp') exp.reload();
+      });
 
   List<Widget> _moves() {
     moves.use('/stock/movements${qs({'storeId': sid, 'productId': only?.s('id'), 'from': p.from, 'to': p.to})}');

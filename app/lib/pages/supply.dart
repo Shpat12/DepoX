@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,9 +18,6 @@ import 'invoice.dart';
 import 'pos.dart' show byWeight, newId;
 import 'products.dart';
 import 'sales.dart';
-
-/// Skeda që hapet kur vihet nga kryefaqja.
-String? supplyTab;
 
 const _states = {'ordered': (Tone.warn, 'Në pritje'), 'received': (Tone.good, 'Pranuar'), 'cancelled': (Tone.plain, 'Anuluar')};
 Widget _pay(J r) => r.n('paid') >= r.n('total') ? const Pill('Paguar', Tone.good) : Pill('Mbeten ${money(r.n('total') - r.n('paid'))}', r.has('dueDate') && r.s('dueDate').compareTo(today()) < 0 ? Tone.bad : Tone.warn);
@@ -44,9 +43,9 @@ class SupplyPage extends StatefulWidget {
   State<SupplyPage> createState() => _SupplyPageState();
 }
 
-class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
+class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
   final manage = session.can('supply.manage'), payer = session.can('supply.pay'), store = session.store;
-  late String tab = manage ? supplyTab ?? 'buy' : 'sup';
+  late String tab = manage ? 'buy' : 'sup';
   Period p = (from: today(-30), to: today());
   String days = '14', loose = '';
   Map<String, String> ed = {};
@@ -54,10 +53,25 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
   late final sup = query(), buys = query(), orders = query(), hints = query();
 
   @override
-  void initState() {
-    super.initState();
-    tab;
-    supplyTab = null;
+  String get wishPage => 'supply';
+  @override
+  void take(String what, J of) async {
+    if (what == 'suggest' || what == 'sup') return go(what);
+    // Dritaret kanë nevojë për listën e distributorëve.
+    await sup.ready();
+    if (!mounted) return;
+    switch (what) {
+      case 'receive':
+        receive();
+      case 'order':
+        newOrder();
+      case 'new':
+        go('sup');
+        supplierForm();
+      case 'one':
+        go('sup');
+        if (sup.list.where((x) => x.s('id') == of.s('id')).firstOrNull case final s?) supplier(s);
+    }
   }
 
   void go(String t) {
@@ -299,7 +313,6 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
 
   void order(J r) => modal<void>(context, 'Porosia #${r.i('number')}, ${r.s('supplier')}', (m) => Fetch('/supply/orders/${r.s('id')}', (context, q) => Load(q, () {
             final d = q.row!, open = d.s('status') == 'ordered';
-            final text = 'Porosi nga ${session.business.s('name')} (#${d.i('number')}):\n${d.l('items').map((i) => '- ${i.s('name')}: ${qty(i.n('qty'))} ${i.s('unit')}').join('\n')}';
             return Gap([
               Tbl<J>(d.l('items'), [Col('Produkti', (i) => i.s('name')), Col('Sasia', (i) => '${qty(i.n('qty'))} ${i.s('unit')}', right: true), Col('Çmimi', (i) => money(i.n('unitCost')), right: true)]),
               if (d.sn('note') case final n?) Muted(n, small: false),
@@ -310,15 +323,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
                       if (m.mounted) Navigator.pop(m);
                       orders.reload();
                     }), kind: K.danger),
-                Btn('Dërgo tekstin', () async {
-                  if (isPhoneOs) {
-                    final box = context.findRenderObject() as RenderBox?;
-                    await SharePlus.instance.share(ShareParams(text: text, sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size));
-                  } else {
-                    await Clipboard.setData(ClipboardData(text: text));
-                    toast('Porosia u kopjua, ngjiteni në mesazh.');
-                  }
-                }),
+                Btn('Dërgo tekstin', () => sendOrder(context, d.i('number'), d.l('items')).catchError(fail)),
                 if (open) Btn('Prano mallin', () {
                   Navigator.pop(m);
                   receive(order: d);
@@ -508,6 +513,98 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy {
           Half(Txt('Shuma', sum, number: true, required: true, auto: true, hint: p == null ? 'Mbulon faturat më të vjetra me radhë' : null)), Half(Sel('Mënyra', method, kPay, (v) => set(() => method = v))),
           if (method == 'till') TillField(store.s('id'), reg), Txt('Shënim', note),
         ])));
+  }
+}
+
+/// Porosia si mesazh: në telefon zgjidhet WhatsApp, Viber ose tjetër; në kompjuter teksti kopjohet.
+/// Nëse mesazhi u dërgua vërtet, programi nuk e di.
+Future<void> sendOrder(BuildContext context, int? number, List<J> items) async {
+  final text = 'Porosi nga ${session.business.s('name')}${number == null ? '' : ' (#$number)'}:\n${items.map((i) => '- ${i.s('name')}: ${qty(i.n('qty'))} ${i.s('unit')}').join('\n')}';
+  if (isPhoneOs) {
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(ShareParams(text: text, sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size));
+  } else {
+    await Clipboard.setData(ClipboardData(text: text));
+    toast('Teksti i porosisë u kopjua, ngjiteni në mesazh.');
+  }
+}
+
+/// Porosia e gatshme: sasitë nga shitjet, një porosi për secilin distributor. [product]: vetëm ai produkt.
+Future<void> readyOrder(BuildContext context, {J? product}) => modal<void>(context, product == null ? 'Porosia e gatshme' : 'Porosit «${product.s('name')}»', wide: true, (_) => _ReadyOrder(product));
+
+class _ReadyOrder extends StatefulWidget {
+  const _ReadyOrder(this.product);
+  final J? product;
+  @override
+  State<_ReadyOrder> createState() => _ReadyOrderState();
+}
+
+class _ReadyOrderState extends State<_ReadyOrder> with Queries, Busy {
+  late final hints = query(), sup = query();
+  late String sid = session.store.s('id');
+  String days = '14';
+  final ed = <String, String>{}, to = <String, String>{}, keys = <String, String>{}, saved = <String>{};
+
+  double amount(J s) => ed.containsKey(s.s('productId')) ? parseNum(ed[s.s('productId')]) ?? 0 : max(0, s.n('suggested'));
+
+  Future<void> save(String id, List<J> list, bool send) => run(() async {
+        checkNumbers([for (final s in list) ?ed[s.s('productId')]]);
+        final supplier = id.isEmpty ? to[''] ?? '' : id, name = sup.list.where((x) => x.s('id') == supplier).firstOrNull?.s('name') ?? list.first.s('supplier');
+        final rows = [for (final s in list) if (amount(s) > 0) J({...s.m, 'qty': amount(s)})];
+        if (supplier.isEmpty) throw const Fail('Zgjidhni distributorin.');
+        if (rows.isEmpty) throw const Fail('Shkruani sasinë për së paku një produkt.');
+        if (!await sure(context, [for (final r in rows) if (r.n('qty') >= 1000) '«${r.s('name')}»: a janë vërtet ${qty(r.n('qty'))} ${r.s('unit')}?'])) return;
+        final r = await session.act('Porosi te $name', '/supply/orders', {'storeId': sid, 'supplierId': supplier, 'items': [for (final x in rows) {'productId': x.s('productId'), 'qty': x.n('qty'), 'unitCost': x.n('unitCost')}]}, key: keys[id] ??= newId());
+        toast(said(r, 'Porosia u ruajt.'));
+        offline.sent.value++;
+        if (!mounted) return;
+        setState(() => saved.add(id));
+        final groups = groupBy(hints.list, (s) => s.s('supplierId'));
+        if (send) await sendOrder(context, (r?['number'] as num?)?.toInt(), rows);
+        if (mounted && groups.keys.every(saved.contains)) Navigator.pop(context);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    // Pas ruajtjes lista mbetet ashtu si u pa: serveri nuk i propozon më produktet e porositura.
+    if (saved.isEmpty) hints.use('/supply/suggestions${qs({'storeId': sid, 'days': days, 'productId': widget.product?.s('id')})}');
+    sup.use('/supply/suppliers');
+    final names = [for (final s in sup.list) (s.s('id'), s.s('name'))];
+    return Gap(by: 14, [
+      Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        if (session.stores.length > 1) SizedBox(width: 200, child: Sel('Pika', sid, [for (final s in session.stores) (s.s('id'), s.s('name'))], saved.isNotEmpty ? null : (v) => setState(() {
+              sid = v;
+              ed.clear();
+            }), bare: true)),
+        const Text('Të mjaftojë për'), SizedBox(width: 120, child: Sel('Ditët', days, [for (final d in [7, 14, 21, 30]) ('$d', '$d ditë')], saved.isNotEmpty ? null : (v) => setState(() {
+              days = v;
+              ed.clear();
+            }), bare: true)),
+      ]),
+      Load(hints, () {
+        final groups = groupBy(hints.list, (s) => s.s('supplierId'));
+        if (groups.isEmpty) return const Empty('Për momentin nuk ka nevojë për porosi.');
+        return Gap(by: 14, [
+          for (final MapEntry(key: id, value: list) in groups.entries)
+            if (saved.contains(id)) Row(children: [Pill('${list.first.sn('supplier') ?? sup.list.where((x) => x.s('id') == to[id]).firstOrNull?.s('name') ?? 'Porosia'}: u ruajt', Tone.good)])
+            else Panel(flush: true, title: list.first.sn('supplier') ?? 'Pa distributor', actions: [
+              if (id.isEmpty) SizedBox(width: 190, child: Sel('Distributori', to[''] ?? '', [('', 'Zgjidh distributorin…'), ...names], (v) => setState(() => to[''] = v), bare: true)),
+            ], child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Tbl<J>(list, [
+                Col('Produkti', (s) => two(s.s('name'), 'ka ${qty(s.n('qty'))} ${s.s('unit')}${s.n('minStock') > 0 ? ', minimumi ${qty(s.n('minStock'))}' : ''}')),
+                Col('Në ditë', (s) => qty((s.n('perDay') * 10).round() / 10), right: true, hide: true),
+                Col('Porosit', (s) => Cell('Porosit: ${s.s('name')}', ed[s.s('productId')] ?? numText(max(0, s.n('suggested'))), (v) => ed[s.s('productId')] = v), right: true, w: 112),
+                Col('Çmimi', (s) => money(s.n('unitCost')), right: true, hide: true),
+              ]),
+              Padding(padding: const EdgeInsets.all(12), child: Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
+                Btn('Vetëm ruaj', busy ? null : () => save(id, list, false)),
+                Btn('Ruaj dhe dërgo', () => save(id, list, true), icon: LucideIcons.send, kind: K.primary, busy: busy),
+              ])),
+            ])),
+          const Muted('Sasitë i propozon programi nga shitjet e 4 javëve të fundit. Ju i ndryshoni dhe vendosni.'),
+        ]);
+      }),
+    ]);
   }
 }
 

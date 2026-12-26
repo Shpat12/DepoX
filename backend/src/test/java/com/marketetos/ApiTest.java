@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.*;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.Executors;
 
@@ -576,6 +577,43 @@ class ApiTest {
         assertEquals(c.toString(), m.owner.queued(c.toString(), now.minusSeconds(40).toString(), "/customers", Map.of("id", c, "name", "Agim", "openingDebt", 5)).ok().get("id").asString());
         in.keySet().removeAll(Set.of("storeId", "initialStock"));
         new Market().owner.post("/products", in).ok();
+    }
+
+    /** «Kërkon vëmendje» te kryefaqja: çka është porositur nuk kërkohet dy herë; pagesa me vonesë ka distributorin. */
+    @Test
+    void homeShowsWhatWaits() {
+        Market m = new Market();
+        String oil = m.owner.post("/products", Map.of("name", "Vaj", "unit", "copë", "salePrice", 2, "costPrice", 1, "vatRate", 18, "minStock", 10, "storeId", m.store, "initialStock", 4)).ok().get("id").asString();
+        String supplier = m.owner.post("/supply/suppliers", Map.of("name", "Distributori")).ok().get("id").asString();
+        assertTrue(m.owner.get("/supply/last/" + oil).ok().isEmpty());
+        var home = m.owner.get("/dashboard").ok();
+        assertEquals("[\"Vaj\"]", home.get("toOrder").get("names").toString());
+        assertEquals(1, home.get("toOrder").get("count").asInt());
+        assertTrue(home.get("late").isEmpty());
+        // Një produkt i vetëm, edhe kur nuk ka nevojë për porosi.
+        assertEquals(1, m.owner.get("/supply/suggestions?storeId=" + m.store + "&productId=" + m.product).ok().size());
+        assertEquals(1, m.owner.get("/supply/suggestions?storeId=" + m.store).ok().size());
+        String order = m.owner.post("/supply/orders", Map.of("storeId", m.store, "supplierId", supplier, "items", List.of(Map.of("productId", oil, "qty", 7, "unitCost", 1)))).ok().get("id").asString();
+        assertEquals(0, m.owner.get("/dashboard").ok().get("toOrder").get("count").asInt());
+        assertEquals(1, m.owner.get("/dashboard").ok().get("lowStock").size());
+        m.owner.post("/supply/orders/" + order + "/cancel", null).ok();
+        assertEquals(1, m.owner.get("/dashboard").ok().get("toOrder").get("count").asInt());
+        LocalDate day = LocalDate.now().minusDays(20);
+        m.owner.post("/supply/purchases", Map.of("id", UUID.randomUUID().toString(), "storeId", m.store, "supplierId", supplier, "invoiceDate", day.toString(), "dueDate", day.plusDays(5).toString(),
+                "items", List.of(Map.of("productId", oil, "qty", 10, "unitCost", "1.25")))).ok();
+        home = m.owner.get("/dashboard").ok();
+        assertEquals(supplier, home.get("late").get(0).get("id").asString());
+        eq("12.50", home.get("late").get(0).get("amount").decimalValue());
+        var last = m.owner.get("/supply/last/" + oil).ok();
+        eq("1.25", last.get("unitCost").decimalValue());
+        assertEquals("Distributori", last.get("supplier").asString());
+        // Arkëtari nuk e sheh as blerjen, as borxhet; marketi tjetër nuk sheh asgjë.
+        Client till = m.staff("arka", List.of("pos.sell"));
+        till.get("/supply/last/" + oil).fails(403);
+        assertFalse(till.get("/dashboard").ok().has("late"));
+        assertFalse(till.get("/dashboard").ok().has("toOrder"));
+        assertTrue(new Market().owner.get("/supply/last/" + oil).ok().isEmpty());
+        assertTrue(m.owner.get("/reports/sales?from=" + day + "&to=" + LocalDate.now()).ok().has("allTime"));
     }
 
     @Test

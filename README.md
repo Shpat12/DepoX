@@ -103,6 +103,10 @@ Të dhënat mbeten; databaza përditësohet vetë. Dosja duhet të ketë të nj�
 
 Kur serveri ndërron adresë, prekni «Pa internet» lart ose «Dil», pastaj **Ndërro adresën**. Shitjet e padërguara mbeten në pajisje dhe dërgohen pas kyçjes.
 
+### Kutia «Kërko ose pyet»
+
+Lart në çdo faqe (Ctrl + K); te arka dhe në telefon është lupë. Gjen produktin me emër ose barkod, klientin, distributorin, faqen dhe shitjen me numër («#1234»), hap punët («prano mall», «shpenzim») dhe u përgjigjet pyetjeve si «sa shita dje» ose «kush më ka borxh». Pa AI: pyetjet njihen me rregulla brenda aplikacionit, dhe shumat vijnë nga të njëjtat faqe. Hollësitë: [docs/LEHTESIMI.md](docs/LEHTESIMI.md).
+
 ### Pa internet
 
 Vetëm **kyçja e parë** në një pajisje do lidhje. Menjëherë pas saj aplikacioni i shkarkon vetë produktet, arkat dhe faqet; lëreni të hapur rreth një minutë. Pastaj, pa internet:

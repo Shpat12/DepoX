@@ -20,7 +20,7 @@ class FinancePage extends StatefulWidget {
   State<FinancePage> createState() => _FinancePageState();
 }
 
-class _FinancePageState extends State<FinancePage> with Queries {
+class _FinancePageState extends State<FinancePage> with Queries, Wishes {
   Period p = (from: '${today().substring(0, 8)}01', to: today());
   late final f = query(), e = query();
   void reload() {
@@ -62,6 +62,11 @@ class _FinancePageState extends State<FinancePage> with Queries {
       ]),
     ]);
   }
+
+  @override
+  String get wishPage => 'finance';
+  @override
+  void take(String what, J of) => add();
 
   void add() {
     final id = newId(), sum = ctl(), note = ctl(), other = ctl(), reg = TillRef(), store = session.store;

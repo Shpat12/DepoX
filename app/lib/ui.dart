@@ -115,6 +115,20 @@ class Q extends ChangeNotifier {
   }
 
   void reload() => _load();
+
+  /// Pret derisa të vijnë të dhënat e para ose gabimi.
+  Future<void> ready() async {
+    if (data != null || error != null || _dead) return;
+    final done = Completer<void>();
+    void look() {
+      if (!done.isCompleted && (data != null || error != null)) done.complete();
+    }
+
+    addListener(look);
+    await done.future.timeout(const Duration(seconds: 12), onTimeout: () {});
+    if (!_dead) removeListener(look);
+  }
+
   Future<void> _load() async {
     final path = _path, n = ++_seq;
     if (path == null) {
@@ -162,6 +176,34 @@ mixin Queries<W extends StatefulWidget> on State<W> {
     for (final q in _all) {
       q.dispose();
     }
+    super.dispose();
+  }
+}
+
+/// Puna që kërkohet nga kutia ose kryefaqja: faqja [page] e merr sapo të hapet, ose menjëherë kur është e hapur.
+typedef Wish = ({String page, String what, J of});
+final wish = ValueNotifier<Wish?>(null);
+
+mixin Wishes<W extends StatefulWidget> on State<W> {
+  String get wishPage;
+  void take(String what, J of);
+  void _look() {
+    final w = wish.value;
+    if (!mounted || w == null || w.page != wishPage) return;
+    wish.value = null;
+    take(w.what, w.of);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    wish.addListener(_look);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _look());
+  }
+
+  @override
+  void dispose() {
+    wish.removeListener(_look);
     super.dispose();
   }
 }
@@ -488,10 +530,10 @@ class Half extends StatelessWidget {
 
 /// Formë me kontroll të fushave; [onSave] mund të hedhë gabim, i cili shfaqet si njoftim.
 class FormBox extends StatefulWidget {
-  const FormBox({super.key, required this.children, required this.onSave, this.submit = 'Ruaj', this.cancel = true, this.extra, this.other});
+  const FormBox({super.key, required this.children, required this.onSave, this.submit = 'Ruaj', this.cancel = true, this.no = 'Anulo', this.extra, this.other});
   final List<Widget> children;
   final Future<void> Function() onSave;
-  final String submit;
+  final String submit, no;
   final bool cancel;
   final Widget? extra;
 
@@ -519,7 +561,7 @@ class _FormBoxState extends State<FormBox> with Busy {
               const SizedBox(height: 18),
               Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
                 if (widget.extra != null) widget.extra!,
-                if (widget.cancel) Btn('Anulo', () => Navigator.maybePop(context)),
+                if (widget.cancel) Btn(widget.no, () => Navigator.maybePop(context)),
                 if (widget.other case final o?) Btn(o.$1, busy ? null : () {
                   if (key.currentState!.validate()) run(o.$2);
                 }),

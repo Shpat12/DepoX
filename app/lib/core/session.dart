@@ -240,7 +240,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Dalja vetëm në këtë pajisje. Shitjet e padërguara ruhen derisa të dërgohen.
   void leaveHere() {
-    for (final k in ['cart', 'held', 'lastReceipt']) {
+    for (final k in ['cart', 'held', 'lastReceipt', 'asked']) {
       local.set(own(k), null);
     }
     _signedOut();
