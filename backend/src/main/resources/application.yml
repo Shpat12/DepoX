@@ -53,6 +53,11 @@ app:
   lan-address: ${LAN_ADDRESS:}
   public-address: ${PUBLIC_ADDRESS:}
   lan-ca-url: ${LAN_CA_URL:}
+  # Çelësi i historisë së veprimeve: jashtë databazës (core/LogKey).
+  log-key-dir: ${LOG_KEY_DIR:${user.home}/.marketetos}
+  # Kodi i softuerit që jep ATK-ja pas certifikimit, dhe NUI i zhvilluesit. Vlejnë për të gjitha marketet e këtij serveri.
+  fiscal-app-id: ${FISCAL_APP_ID:}
+  fiscal-developer: ${FISCAL_DEVELOPER:}
   # Shërbimi i fiskalizimit të ATK-së (Kosovë).
   fiscal-live-url: ${FISCAL_LIVE_URL:https://fiskalizimi.atk-ks.org}
   fiscal-test-url: ${FISCAL_TEST_URL:https://fiskalizimi-test.atk-ks.org}

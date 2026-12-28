@@ -103,12 +103,13 @@ class _SafetyPanelState extends State<SafetyPanel> with Busy {
       });
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: spare, builder: (context, _) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([spare, session]), builder: (context, _) {
         final enc = local.vault.encrypted, locked = local.locked.length, manage = session.can('settings.manage'), code = spare.code(session.businessId);
         return Panel(title: 'Siguria e të dhënave', child: Gap([
           Row(children: [Expanded(child: two('Të dhënat në këtë pajisje', enc ? 'Nuk lexohen jashtë këtij kompjuteri' : 'Kushdo që e merr pajisjen mund t\'i lexojë')), Pill(enc ? 'Të enkriptuara' : 'Të hapura', enc ? Tone.good : Tone.bad)]),
           if (Platform.isWindows && enc) const Muted('Vendosini Windows-it fjalëkalim: pa të, kush e ndez kompjuterin e hap edhe programin.'),
-          if (_owner) Align(alignment: Alignment.centerLeft, child: Btn(enc ? 'Fik enkriptimin' : 'Ndiz enkriptimin', () => encryption(!enc), small: true)),
+          if (session.business.s('fiscalMode') == 'live') const Muted('Kuponi fiskal kërkon që enkriptimi të mbetet gjithmonë i ndezur.')
+          else if (_owner) Align(alignment: Alignment.centerLeft, child: Btn(enc ? 'Fik enkriptimin' : 'Ndiz enkriptimin', () => encryption(!enc), small: true)),
           if (locked > 0) Note(_owner ? 'Të dhënat e mëparshme të kësaj pajisjeje janë të kyçura, sepse çelësi i saj humbi.' : 'Të dhënat e mëparshme të kësaj pajisjeje janë të kyçura. I hap pronari, kur kyçet këtu.', bad: true, trailing: _owner ? Btn('Hapi', unlock, small: true) : null),
           if (manage) ...[
             const Head2('Kopja në USB ose në një kompjuter tjetër'),

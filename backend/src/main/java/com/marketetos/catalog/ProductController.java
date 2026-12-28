@@ -37,7 +37,8 @@ public class ProductController {
     }
     public record Price(@NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal salePrice) {}
     public record Ids(@NotEmpty @Size(max = 2000) List<@NotNull UUID> ids) {}
-    public record Named(@NotBlank @Size(max = 80) String name) {}
+    /** fiscalCode: kategoria sipas listës së ATK-së, p.sh. PP për pemë dhe perime. */
+    public record Category(@NotBlank @Size(max = 80) String name, @Pattern(regexp = "[A-Z]{2,3}") String fiscalCode) {}
 
     @Access({Perm.PRODUCTS, Perm.PRICES, Perm.STOCK_VIEW, Perm.STOCK, Perm.SUPPLY, Perm.SELL})
     @GetMapping("/products")
@@ -168,18 +169,18 @@ public class ProductController {
 
     @Access
     @GetMapping("/categories")
-    public List<Db.Row> categories() { return db.list("select id, name from categories order by name"); }
+    public List<Db.Row> categories() { return db.list("select id, name, fiscal_code from categories order by name"); }
 
     @Access(Perm.PRODUCTS)
     @PostMapping("/categories")
-    public Map<String, Object> addCategory(@Valid @RequestBody Named in) {
-        return Map.of("id", db.one("insert into categories (name) values (:n) returning id", "n", in.name().trim()).id("id"));
+    public Map<String, Object> addCategory(@Valid @RequestBody Category in) {
+        return Map.of("id", db.one("insert into categories (name, fiscal_code) values (:n, :f) returning id", "n", in.name().trim(), "f", in.fiscalCode()).id("id"));
     }
 
     @Access(Perm.PRODUCTS)
     @PutMapping("/categories/{id}")
-    public Map<String, Object> renameCategory(@PathVariable UUID id, @Valid @RequestBody Named in) {
-        db.one("update categories set name = :n where id = :id returning id", "n", in.name().trim(), "id", id);
+    public Map<String, Object> renameCategory(@PathVariable UUID id, @Valid @RequestBody Category in) {
+        db.one("update categories set name = :n, fiscal_code = coalesce(:f, fiscal_code) where id = :id returning id", "n", in.name().trim(), "f", in.fiscalCode(), "id", id);
         return Map.of("ok", true);
     }
 

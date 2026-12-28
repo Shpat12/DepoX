@@ -41,6 +41,12 @@ services:
       LAN_ADDRESS: ${LAN_ADDRESS:-}
       PUBLIC_ADDRESS: ${PUBLIC_ADDRESS:-}
       LAN_CA_URL: http://proxy/ca.crt
+      LOG_KEY_DIR: /historia
+      FISCAL_APP_ID: ${FISCAL_APP_ID:-}
+      FISCAL_DEVELOPER: ${FISCAL_DEVELOPER:-}
+    volumes:
+      # Çelësi i historisë së veprimeve, veçmas nga databaza.
+      - historia:/historia
 
   proxy:
     image: caddy:2-alpine
@@ -84,6 +90,7 @@ services:
       - ./backups:/backups
       - ${BACKUP_DISK:-jashte}:/jashte
       - keys:/keys
+      - historia:/historia
       - wal:/wal
       - socket:/var/run/postgresql
 
@@ -99,4 +106,5 @@ volumes:
   wal:
   socket:
   keys:
+  historia:
   jashte:

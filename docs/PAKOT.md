@@ -1,4 +1,4 @@
-# Pakoja dhe copa, versioni 1.7.0
+# Pakoja dhe copa, version i ardhshëm
 
 **Gjendja, 26 dhjetor 2026: vetëm plan. Asgjë nuk është ndërtuar.** Vjen pas 1.6.0 ([LEHTESIMI.md](LEHTESIMI.md)), kur ta thotë pronari i projektit.
 

@@ -14,7 +14,7 @@ import 'local.dart';
 const kApi = 1;
 
 /// Aftësitë që i duhen këtij aplikacioni nga serveri (raporti vjetor, dy hapat, veprimet pa internet, fiskalizimi, email-i).
-const kLevel = 7;
+const kLevel = 8;
 
 /// Rrjeti mungon ose serveri nuk u përgjigj: veprimi mund të ruhet dhe të dërgohet më vonë.
 class NetworkError implements Exception {
@@ -58,6 +58,13 @@ class Api {
 
   /// Sa ndryshon ora e pajisjes nga ajo e serverit.
   final skew = ValueNotifier(Duration.zero);
+
+  /// Ora e serverit, edhe pa internet: dallimi i fundit i njohur ruhet. Nën tri sekonda është vetëm vonesë e rrjetit.
+  DateTime get now {
+    final by = skew.value.inMilliseconds != 0 ? skew.value.inMilliseconds : int.tryParse(local.get('skew') ?? '') ?? 0;
+    return by.abs() < 3000 ? DateTime.now() : DateTime.now().subtract(Duration(milliseconds: by));
+  }
+
   String base = '';
   String? token;
 
@@ -269,7 +276,11 @@ class Api {
     }
     online.value = true;
     try {
-      if (r.headers['date'] case final s?) skew.value = DateTime.now().difference(HttpDate.parse(s));
+      if (r.headers['date'] case final s?) {
+        skew.value = DateTime.now().difference(HttpDate.parse(s));
+        final now = skew.value.inMilliseconds;
+        if ((now - (int.tryParse(local.get('skew') ?? '') ?? 0)).abs() > 2000) local.set('skew', '$now');
+      }
     } on Exception {
       // Pa orë nga serveri: krahasohet herën tjetër.
     }
@@ -319,7 +330,7 @@ class Api {
     return data;
   }
 
-  static bool _live(String path) => const ['/auth', '/pos/catalog', '/alerts', '/admin', '/sales/recent'].any(path.startsWith);
+  static bool _live(String path) => const ['/auth', '/pos/catalog', '/alerts', '/admin', '/sales/recent', '/fiscal/waiting'].any(path.startsWith);
 
   /// Leximi i një faqeje: nga serveri, ose pa lidhje nga kopja e ruajtur. [at] tregon kohën e kopjes.
   Future<({dynamic data, DateTime? at})> read(String path) async {

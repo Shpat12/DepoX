@@ -8,7 +8,7 @@
 set -eu
 umask 077
 D=${BACKUP_DIR:-/backups} W=${WAL_DIR:-/wal} K=${KEYS_DIR:-/keys} J=${OFFSITE_DIR:-/jashte} DB=${PGDATABASE:-marketetos}
-SOCK=${SOCKET_DIR:-/var/run/postgresql} DAILY=7 WEEKLY=4 MONTHLY=12 BASES=2
+H=${LOG_KEYS_DIR:-/historia} SOCK=${SOCKET_DIR:-/var/run/postgresql} DAILY=7 WEEKLY=4 MONTHLY=12 BASES=2
 export PGCONNECT_TIMEOUT=10
 mkdir -p "$D/ditore" "$D/javore" "$D/mujore" "$D/fotot" "$D/vazhdimi/wal" "$K"
 root() { psql -h "$SOCK" -U postgres -v ON_ERROR_STOP=1 -qAt "$@"; }
@@ -68,6 +68,16 @@ photos() {
   done <"$D/fotot/.lista"
   rm -f "$D/fotot/.lista"
   note fotot po "$(du -sk "$D/fotot" | awk '{print $1 * 1024}')" "$n të reja"
+}
+
+# Pa këta çelësa historia e veprimeve në një kopje të rikthyer nuk lexohet.
+history() {
+  local x n
+  for x in "$H"/*.celesi; do
+    [ -e "$x" ] || return 0
+    n=$(basename "$x"); [ -e "$D/historia/$n$(ext)" ] && continue
+    mkdir -p "$D/historia"; close "$D/historia/$n$(ext)" <"$x" || return 1
+  done
 }
 
 base() {
@@ -157,7 +167,7 @@ T
 }
 
 restore() {
-  local f x
+  local f x n
   f=$1; [ -e "$f" ] || f=$(find "$D" -name "$(basename "$1")" -type f | head -1)
   [ -n "$f" ] && [ -e "$f" ] || { echo "Skedari nuk u gjet. Shihni: kopje lista"; exit 1; }
   # Në një server të ri mungon çelësi i serverit: kërkohet njëri nga çelësat në letër.
@@ -176,6 +186,12 @@ restore() {
     { echo 'begin; create temp table t (like purchase_files); copy t (purchase_id, business_id, filename, content_type, data, created_at) from stdin;'; open "$D/fotot/$x" | gunzip; echo '\.'
       echo 'insert into purchase_files (purchase_id, business_id, filename, content_type, data, created_at) select t.purchase_id, t.business_id, t.filename, t.content_type, t.data, t.created_at from t join purchases p on p.id = t.purchase_id on conflict do nothing; commit;'; } | root -d kopje_e_re >/dev/null || say "Fotoja $x nuk u kthye"
   done
+  # Çelësat e historisë i shtohen atyre që ka ky server; i lexon përdoruesi i programit.
+  for x in "$D/historia"/*; do
+    [ -e "$x" ] || continue
+    n=$(basename "$x" .age); [ -e "$H/$n" ] && continue
+    mkdir -p "$H"; open "$x" >"$H/$n" && touch -d '2000-01-01 00:00' "$H/$n" && chown -R 10001 "$H" 2>/dev/null || say "Çelësi i historisë $n nuk u kthye"
+  done
   # Databaza e vjetër zëvendësohet vetëm pasi e reja është e plotë.
   root -d postgres -c "alter database \"$DB\" rename to kopje_e_vjeter" -c "alter database kopje_e_re rename to \"$DB\"" -c 'drop database kopje_e_vjeter'
   say "U kthye: $(sales "$DB") shitje, $(root -d "$DB" -c 'select count(*) from purchase_files') foto. Niseni serverin: docker compose start app"
@@ -186,6 +202,7 @@ all() {
   local bad=0
   dump || bad=1
   photos || bad=1
+  history || bad=1
   [ -n "$(find "$D/vazhdimi" -name 'baza-*' -mtime -7 | head -1)" ] || base || bad=1
   wal || bad=1
   keep "$D"

@@ -17,16 +17,18 @@ import java.util.zip.*;
 public class MarketCopy {
     /** Sipas varësive: çdo tabelë vjen pas atyre që u referohet. */
     static final List<String> TABLES = List.of("stores", "registers", "users", "roles", "user_roles", "user_stores", "categories", "products", "product_barcodes", "stock", "suppliers", "supplier_products", "supplier_names",
-            "customers", "customer_ledger", "shifts", "cash_movements", "sales", "sale_items", "sale_payments", "returns", "return_items", "fiscal_coupons", "purchase_orders", "purchase_order_items",
+            "customers", "customer_ledger", "shifts", "cash_movements", "sales", "sale_items", "sale_payments", "returns", "return_items", "fiscal_coupons", "fiscal_log", "purchase_orders", "purchase_order_items",
             "purchases", "purchase_items", "supplier_payments", "expenses", "stock_movements", "audit_log");
-    static final Set<String> LEFT_OUT = Set.of("sessions", "idempotency", "devices", "purchase_files", "subscription_payments", "imports", "import_rows", "lan_keys");
+    static final Set<String> LEFT_OUT = Set.of("sessions", "idempotency", "devices", "purchase_files", "subscription_payments", "imports", "import_rows", "lan_keys", "audit_heads");
     private static final String SECRETS = " - array['password_hash','totp_secret','totp_pending','totp_codes','totp_step','failed_logins','locked_until','temp_until']";
     private static final int FORMAT = 1, BATCH = 500;
 
     private final Db db;
     private final ObjectMapper json;
+    private final LogKey key;
 
-    public MarketCopy(Db db, ObjectMapper json) {
+    public MarketCopy(Db db, ObjectMapper json, LogKey key) {
+        this.key = key;
         this.db = db;
         this.json = json;
     }
@@ -38,11 +40,12 @@ public class MarketCopy {
             w.write("{\"marketetos\":" + FORMAT + ",\"business\":" + db.one("select to_jsonb(b)::text as j from businesses b").str("j") + "}\n");
             for (String t : TABLES) {
                 boolean ordered = db.find("select 1 as x from pg_attribute where attrelid = :t::regclass and attname = 'id' and attidentity <> ''", "t", t).isPresent();
-                db.each("select (to_jsonb(x)" + (t.equals("users") ? SECRETS : "") + ")::text from " + t + " x" + (ordered ? " order by id" : ""), row -> {
+                db.each("select (to_jsonb(x)" + (t.equals("users") ? SECRETS : t.equals("audit_log") ? " - array['seal','seal_no']" : "") + ")::text from " + t + " x" + (ordered ? " order by id" : ""), row -> {
                     try {
                         w.write(t);
                         w.write('\t');
-                        w.write(row);
+                        // Kopja hapet në çdo server: historia shkruhet me tekst, sepse çelësi i këtij serveri nuk del me të.
+                        w.write(t.equals("audit_log") ? opened(row) : row);
                         w.write('\n');
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
@@ -51,6 +54,11 @@ public class MarketCopy {
             }
             w.write("fund\n");
         }
+    }
+
+    private String opened(String row) {
+        var r = (tools.jackson.databind.node.ObjectNode) json.readTree(row);
+        return r.put("summary", key.open(r.get("summary").asString())).toString();
     }
 
     /** Rikthen marketin në një server ku ai nuk ekziston. Ose hyn i gjithi, ose asgjë. */

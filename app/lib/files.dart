@@ -51,6 +51,8 @@ Future<void> openDoc(Doc d) async {
   if (r.type != ResultType.done) throw const Fail('Kjo pajisje nuk ka program për ta hapur skedarin.');
 }
 
-Future<void> saveDoc(String name, Uint8List bytes) async {
+/// Ruajtja e një skedari; provat e zëvendësojnë.
+Future<void> Function(String name, Uint8List bytes) saveDoc = _saveDoc;
+Future<void> _saveDoc(String name, Uint8List bytes) async {
   if (await FilePicker.saveFile(fileName: name, bytes: bytes) != null) toast('Skedari u ruajt.');
 }

@@ -46,7 +46,7 @@ public class StaffController {
     @GetMapping
     public List<Db.Row> list() {
         return db.list("""
-                select u.id, u.kind, u.full_name, u.username, u.phone, u.active, u.all_stores, u.granted, u.denied, u.last_login_at, u.two_step_required, u.totp_secret is not null as two_step,
+                select u.id, u.kind, u.full_name, u.username, u.phone, u.staff_no, u.active, u.all_stores, u.granted, u.denied, u.last_login_at, u.two_step_required, u.totp_secret is not null as two_step,
                   coalesce((select array_agg(role_id) from user_roles r where r.user_id = u.id), '{}') as role_ids,
                   coalesce((select array_agg(store_id) from user_stores s where s.user_id = u.id), '{}') as store_ids
                 from users u order by u.kind, u.active desc, u.full_name""");

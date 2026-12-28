@@ -20,7 +20,7 @@ flowchart TB
     CTRL --> DB
   end
   CADDY --> AUTH
-  DB --> PG[("PostgreSQL<br/>db/migration/V1…V8")]
+  DB --> PG[("PostgreSQL<br/>db/migration/V1…V10")]
   PG --> BK["deploy/kopje.sh<br/>kopjet rezervë"]
   SRV -.-> ATK["ATK · fiscal/"]
   SRV -.-> MAIL["Email · auth/MailService"]
@@ -45,9 +45,9 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Financat, shpenzimet | `finance.dart` | `finance/ExpenseController.java`, `finance/ReportController.java` | `expenses` |
 | Raportet, viti, Excel | `reports.dart` | `finance/ReportController.java`, `finance/Xlsx.java` | lexon nga shitjet |
 | Punëtorët dhe rolet | `staff.dart` | `staff/StaffController.java` | `users`, `roles`, `user_roles`, `user_stores` |
-| Historia | `audit.dart` | `core/Audit.java` shkruan, `finance/ReportController.java` (`/audit`) lexon | `audit_log` |
+| Historia | `audit.dart` | `core/Audit.java` shkruan, `core/AuditSealer.java` mbyll dhe kontrollon zinxhirin, `core/LogKey.java` çelësi; `finance/ReportController.java` (`/audit`, `/audit/check`) lexon | `audit_log`, `audit_heads` |
 | Cilësimet, pikat, arkat | `settings.dart` | `settings/SettingsController.java` | `businesses`, `stores`, `registers` |
-| Kuponi fiskal | `fiscal.dart`; nënshkrimi te `app/lib/core/fiscal.dart` | `fiscal/FiscalController.java`, `fiscal/FiscalService.java`; dërgimi te ATK-ja `fiscal/FiscalSender.java`, `fiscal/Atk.java` | `fiscal_coupons` |
+| Kuponi fiskal | `fiscal.dart` (cilësimet, të refuzuarit, blloku i letrës, eksporti), `paper.dart` (kuponi në ekran); nënshkrimi dhe numrat te `app/lib/core/fiscal.dart`, dërgimi dhe printimi te `app/lib/core/coupon.dart`, pamja te `couponLines` në `app/lib/core/print.dart` | `fiscal/FiscalController.java`, `fiscal/FiscalService.java`; dërgimi te ATK-ja `fiscal/FiscalSender.java`, `fiscal/Atk.java` | `fiscal_coupons`, `fiscal_log` |
 | Enkriptimi, USB, kopja e marketit | `safety.dart`; kopja te `app/lib/core/spare.dart` | `copy/DeviceController.java`, `copy/CopyController.java`, `copy/MarketCopy.java` | `devices` |
 | Super Admin: marketet, abonimet | `admin.dart` | `admin/AdminController.java`, `admin/BusinessSetup.java` | `businesses`, `subscription_payments` |
 
@@ -87,12 +87,12 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Databaza në pajisje dhe çelësi i saj | `app/lib/core/local.dart`, `app/lib/core/vault.dart` |
 | Skaneri USB, kamera, barkodi i peshores | `app/lib/pages/pos.dart`, `app/lib/scanner.dart`, `app/lib/core/barcode.dart` |
 | Skedarët dhe fotot e faturave | `app/lib/files.dart` |
-| Fatura e klientit: pamja, pozicioni, reklama, printimi | `app/lib/core/print.dart` (`receiptLines`, `placeOn`, `kAdvert`); logoja `core/logo.dart`, te serveri `settings/SettingsController.java` (`/logo`), kolona `businesses.logo` |
+| Fatura e klientit (pa kupon fiskal): pamja, pozicioni, reklama, printimi | `app/lib/core/print.dart` (`receiptLines`, `placeOn`, `kAdvert`); logoja `core/logo.dart`, te serveri `settings/SettingsController.java` (`/logo`), kolona `businesses.logo` |
 | Madhësia e shumës te arka | `sumSize` te `app/lib/pages/pos.dart` |
 | Përditësimi i serverit me një komandë | `perditeso.ps1`, `perditeso.bat`; paketa `deploy/paketa/`; `.github/workflows/serveri.yml` |
 | Përditësimi i aplikacionit | `app/lib/core/update.dart`, `app/lib/pages/update.dart`; Android `MainActivity.kt`, Windows `app/packaging/windows.iss`; publikimi `.github/workflows/publiko.yml`; prova e vërtetë `perditesimi.yml` me `app/packaging/perditesimi/` |
 | Datat dhe leximi i JSON | `app/lib/core/dates.dart`, `app/lib/core/json.dart`; në server `core/Range.java`, `core/JsonConfig.java` |
-| Printeri dhe kuponi | `app/lib/core/print.dart` |
+| Printeri dhe kuponi | `app/lib/core/print.dart`; ora e serverit `Api.now` te `core/api.dart` |
 | Llogaritja e parave | `app/lib/core/money.dart` dhe `core/Money.java`: duhet të japin të njëjtin rezultat |
 | Veprimi i dërguar dy herë | `core/Once.java` |
 | Gabimet që sheh përdoruesi | `core/ErrorHandler.java`, `core/ApiException.java` |
@@ -106,23 +106,23 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
 | Testet e vogla të aplikacionit | `app/test/`; pyetjet e kutisë `ask_test.dart` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `v15_test.dart` ndryshimet e 1.5.0, `v16_test.dart` ndryshimet e 1.6.0, `drive.dart` mjetet |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `sef_test.dart` kuponi fiskal me ATK dhe printer të rremë, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `v15_test.dart` ndryshimet e 1.5.0, `v16_test.dart` ndryshimet e 1.6.0, `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
 | Simulimet e aplikacionit | `app/test/lan_simulim_test.dart` rrjeti, `app/test/skedaret_simulim_test.dart` faturat dhe importi të rastit, `app/test/rrjeti_keq_test.dart` (me `SERVER=`) dhe `app/test/lan_keq_test.dart` rrjeti i ngadaltë, i prerë dhe i ndarë; `app/test/gjithcka_test.dart` disa markete me disa Wi-Fi të këqija njëherësh (përgatitja: `simulimi/markete.py`) |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
 | Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
 | Ndryshimet e 1.6.0: kutia, porosia e gatshme, menyja, butonat e kartelës | `docs/LEHTESIMI.md`, skicat te `docs/skica/` |
-| Plani i 1.7.0: pakoja dhe copa (i pandërtuar) | `docs/PAKOT.md` |
+| Plani i pakos dhe copës (i pandërtuar) | `docs/PAKOT.md` |
 | Idetë e pranuara për më vonë (të pandërtuara) | `docs/IDETE.md` |
-| Certifikimi te ATK-ja: kërkesat dhe çka mungon | `docs/FISKALIZIMI.md` |
+| Certifikimi te ATK-ja (1.7.0): kërkesat, si janë bërë dhe çka mungon | `docs/FISKALIZIMI.md` |
 | Plani për lidhjen me terminalin e bankës (i pandërtuar) | `docs/KARTELA.md` |
 | Udhëzuesi për pronarin (PDF) | `docs/udhezuesi-i-pronarit.pdf` |
 | Kopjet rezervë | `deploy/kopje.sh`, `deploy/backup.Dockerfile` |
 
 ## Kur doni të ndryshoni diçka
 
-- **Një fushë e re te një faqe:** skedar i ri `V9__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
+- **Një fushë e re te një faqe:** skedar i ri `V11__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
 - **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
 - **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`, dhe vendi i saj te `_groups` ose `_more`.
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.

@@ -280,8 +280,8 @@ void main() {
     await d.said('Cilësimet u ruajtën.');
     await d.choose('Gjendja', 'Provë (nuk vlen si kupon fiskal)');
     await d.type('Numri i fiskalizimit', 'F-1');
-    await d.type('Application ID', '1234');
-    await d.type('Nr. i degës: ${session.store.s('name')}', '1');
+    await d.type('Kodi i softuerit për provë (Application ID)', '1234');
+    await d.type('Numri i njësisë: ${session.store.s('name')}', '5130484');
     await d.type('Qyteti: ${session.store.s('name')}', 'Prishtinë');
     await d.tap(panel('Kuponi fiskal (Kosovë)', 'Ruaj'));
     await d.press('Regjistro këtë pajisje');
@@ -307,7 +307,7 @@ void main() {
     await plug();
     final list = (await coupons()).l('rows');
     // Nënshkrimin e kontrollon serveri; kuponi i gabuar do të ishte «failed» me këtë shënim.
-    expect(list.map((c) => '${c.i('couponNo')} ${c.s('error').contains('ënshkrim')}'), ['20103 false', '10103 false']);
+    expect(list.map((c) => '${c.i('couponNo')} ${c.s('error').contains('ënshkrim')}'), ['1000000002 false', '1000000001 false']);
     await d.go('sales');
     final last = J.of(await api.call('/sales')).l('rows').first;
     await d.tap(text('#${last.i('number')}'));
@@ -318,7 +318,7 @@ void main() {
     await d.said('Kthimi u regjistrua');
     await d.shut();
     final back = (await coupons()).l('rows').first;
-    expect([back.i('type'), back.i('couponNo'), back.n('total')], [3, 30103, 1.7]);
+    expect([back.i('type'), back.i('couponNo'), back.n('total')], [3, 1000000003, 1.7]);
     d.step('kuponi fiskal: shitja me dhe pa internet, kthimi; serveri e pranon nënshkrimin');
 
     /* ── Kyçja me dy hapa ── */

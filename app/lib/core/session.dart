@@ -89,7 +89,12 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     _warmed = null;
     _to(Stage.ready);
     unawaited(refresh().then((_) => tick()).catchError((_) {}));
+    // Hyrja me PIN bëhet në pajisje: serveri e mëson që historia të jetë e plotë.
+    unawaited(act('Hyrje me PIN', '/auth/entered', {'where': _here}).then((_) {}, onError: (_) {}));
   }
+
+  /// Emri i kësaj pajisjeje te historia.
+  static String get _here => Platform.localHostname.length > 60 ? Platform.localHostname.substring(0, 60) : Platform.localHostname;
 
   /// Hap faqen e kyçjes pa e nxjerrë përdoruesin e tanishëm: ai kthehet me PIN.
   void another() {
@@ -211,7 +216,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> login(String user, String password, {String? code, String? ticket, bool trust = false}) async {
     final mark = 'trust:${user.toLowerCase()}';
-    final r = await api.call('/auth/login', body: {'username': user, 'password': password, 'code': code, 'ticket': ticket, 'device': local.get(mark), 'trust': trust}) as Map;
+    final r = await api.call('/auth/login', body: {'username': user, 'password': password, 'code': code, 'ticket': ticket, 'device': local.get(mark), 'trust': trust, 'where': _here}) as Map;
     if (r['device'] case final String d) local.set(mark, d);
     api.setToken(r['token'] as String);
     fresh = password;
@@ -282,6 +287,8 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         if (_ticks++ % 4 == 0) await api.prefer();
         if (_ticks % 20 == 1 && api.online.value) await lan.hello().onError<ApiError>((_, _) {});
         await loadLogo();
+        // Me kuponin fiskal të ndezur të dhënat në pajisje janë gjithmonë të enkriptuara.
+        if (business.s('fiscalMode') == 'live' && !local.vault.encrypted) local.setEncrypted(true);
         if (_warmed == null || DateTime.now().difference(_warmed!).inMinutes >= 15) await warm();
         unawaited(updater.daily());
       }

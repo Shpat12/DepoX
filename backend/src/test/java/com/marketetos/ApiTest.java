@@ -1225,9 +1225,10 @@ class ApiTest {
             m.owner.put("/fiscal/settings", settings).fails(400); // pa NUI
             db.exec("update businesses set tax_number = '601234567' where id = :b", "b", UUID.fromString(m.businessId));
             m.owner.put("/fiscal/settings", settings).ok();
-            m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "mode", "test", "publicKey", "x")).fails(400);
+            m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "serials", true, "mode", "test", "publicKey", "x")).fails(400);
+            m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "mode", "test", "publicKey", pem)).fails(409); // versioni para 1.7.0
             m.owner.post("/sales", m.sale("1", "1.99", "cash", "1.99")).ok(); // para fiskalizimit, nuk numërohet si mungesë
-            m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "mode", "test", "publicKey", pem)).ok();
+            m.owner.put("/fiscal/registers/" + m.register, Map.of("pos", 1, "serials", true, "mode", "test", "publicKey", pem)).ok();
 
             var sale = m.sale("1", "1.99", "cash", "1.99");
             sale.put("fiscal", coupon(m, key.getPrivate(), 1, "1.99"));
@@ -1243,6 +1244,9 @@ class ApiTest {
             String list = "/fiscal/coupons?from=" + today() + "&to=" + today();
             var sender = app.getBean(com.marketetos.fiscal.FiscalSender.class);
             sender.send();
+            assertTrue(got.isEmpty()); // disa sekonda i lihen arkës që ta kërkojë vetë
+            aged();
+            sender.send();
             assertEquals(sale.get("fiscal") instanceof Map<?, ?> f ? f.get("details") : null, got.take().get("details").asString());
             var after = m.owner.get(list).ok();
             assertEquals(1, after.get("totals").get("pending").asInt());
@@ -1250,19 +1254,20 @@ class ApiTest {
             assertEquals(1, after.get("missing").asInt());
             sender.send(); // ende s'ka ardhur koha e provës së dytë
             assertTrue(got.isEmpty());
-            db.exec("update fiscal_coupons set next_try = now() where status = 'pending'");
+            sender.wake("test");
             answer.set(new String[]{"200", "{\"message\":\"ok\",\"transaction_id\":77}"});
             sender.send();
             assertEquals(1, m.owner.get(list).ok().get("totals").get("sent").asInt());
             assertEquals("77", m.owner.get("/sales/" + sale.get("id")).ok().get("coupons").get(0).get("transactionNo").asString());
 
-            var back = new HashMap<String, Object>(coupon(m, key.getPrivate(), 70101, "1.99"));
+            var back = new HashMap<String, Object>(coupon(m, key.getPrivate(), 1_000_000_007L, "1.99"));
             back.put("reference", 1);
             m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "x", "fiscal", back)).ok();
             answer.set(new String[]{"400", "{\"error\":\"invalid reference\"}"});
+            aged();
             sender.send();
             assertTrue(m.owner.get(list + "&status=failed").ok().get("rows").toString().contains("invalid reference"));
-            assertEquals(7, m.owner.get("/fiscal/registers").ok().get(0).get("lastSeq").asInt());
+            assertEquals(1, m.owner.get("/fiscal/registers").ok().get(0).get("fiscalSerial").asInt());
 
             // Regjistrimi te ATK-ja: konfirmimi i biznesit dhe certifikata.
             String register = "/fiscal/registers/" + m.register;
@@ -1272,10 +1277,12 @@ class ApiTest {
             got.clear();
             assertEquals("K1", m.owner.post(register + "/verify", Map.of("pos", 2)).ok().get("verificationCode").asString());
             assertEquals("F-1", got.take().get("fiscalization_no").asString());
-            var device = Map.of("pos", 2, "mode", "test", "publicKey", pem, "csr", "CSR", "businessName", "Prova", "verificationCode", "K1");
-            assertEquals("CERT", m.owner.put(register, device).ok().get("certificate").asString());
+            var device = Map.of("pos", 2, "serials", true, "mode", "test", "publicKey", pem, "csr", "CSR", "businessName", "Prova", "verificationCode", "K1");
+            var done = m.owner.put(register, device).ok();
+            assertEquals("CERT", done.get("certificate").asString());
+            assertEquals(2, done.get("serial").asInt()); // regjistrim i ri, numra të rinj
             assertEquals(601234567, got.take().get("business_id").asInt());
-            m.owner.put(register, Map.of("pos", 2, "mode", "live", "publicKey", pem)).fails(400); // e vërteta kërkon ATK-në
+            m.owner.put(register, Map.of("pos", 2, "serials", true, "mode", "live", "publicKey", pem)).fails(400); // e vërteta kërkon ATK-në
             assertEquals(0, new Market().owner.get(list).ok().get("rows").size());
         } finally {
             atk.stop(0);
@@ -1289,14 +1296,310 @@ class ApiTest {
         x.close();
     }
 
-    private Map<String, Object> coupon(Market m, java.security.PrivateKey key, int no, String total) throws Exception {
-        String details = Base64.getEncoder().encodeToString(("kuponi " + no + m.tag).getBytes());
+    private Map<String, Object> coupon(Market m, java.security.PrivateKey key, long no, String total) throws Exception {
+        String details = Base64.getEncoder().encodeToString(("kuponi " + no + "#" + m.tag).getBytes());
         var s = java.security.Signature.getInstance("SHA256withECDSA");
         s.initSign(key);
         s.update(details.getBytes());
         String sig = Base64.getEncoder().encodeToString(s.sign());
         return new HashMap<>(Map.ofEntries(Map.entry("id", UUID.randomUUID().toString()), Map.entry("registerId", m.register), Map.entry("no", no), Map.entry("reference", 0), Map.entry("verificationNo", "V" + no), Map.entry("total", total),
                 Map.entry("vat", "0.30"), Map.entry("mode", "test"), Map.entry("issuedAt", java.time.Instant.now().toString()), Map.entry("details", details), Map.entry("signature", sig), Map.entry("qr", details + "|" + sig)));
+    }
+
+    private void aged() { db.exec("update fiscal_coupons set created_at = created_at - interval '1 minute' where status = 'pending'"); }
+
+    /** Market me arkë të regjistruar për kupon fiskal dhe një ATK të rreme. */
+    class Fiscal implements AutoCloseable {
+        final Market m = new Market();
+        final java.security.PrivateKey key;
+        final com.sun.net.httpserver.HttpServer atk;
+        final List<String> got = Collections.synchronizedList(new ArrayList<>());
+        volatile String answer = "{\"message\":\"ok\",\"transaction_id\":77}";
+        volatile int status = 200, delay = 0;
+        final com.marketetos.fiscal.FiscalSender sender = app.getBean(com.marketetos.fiscal.FiscalSender.class);
+        long serial, seq = 0;
+        final String pem;
+
+        Fiscal(String mode) throws Exception {
+            atk = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", mode.equals("live") ? 18098 : 18099), 0);
+            atk.setExecutor(Executors.newCachedThreadPool());
+            atk.createContext("/pos/coupon", x -> {
+                String d = new String(Base64.getDecoder().decode(json.readTree(x.getRequestBody().readAllBytes()).get("details").asString()));
+                got.add(d.split(" ")[1].split("#")[0]);
+                try { Thread.sleep(delay); } catch (InterruptedException e) { throw new RuntimeException(e); }
+                byte[] out = answer.getBytes();
+                x.sendResponseHeaders(status, out.length);
+                x.getResponseBody().write(out);
+                x.close();
+            });
+            atk.createContext("/ca/", x -> {
+                x.getRequestBody().readAllBytes();
+                byte[] out = (x.getRequestURI().getPath().contains("verify") ? "{\"business_name\":\"Prova\",\"verification_code\":\"K1\"}" : "{\"signed_certificate\":\"CERT\"}").getBytes();
+                x.sendResponseHeaders(200, out.length);
+                x.getResponseBody().write(out);
+                x.close();
+            });
+            atk.start();
+            sender.wake(mode);
+            var gen = java.security.KeyPairGenerator.getInstance("EC");
+            gen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+            var pair = gen.generateKeyPair();
+            key = pair.getPrivate();
+            pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()) + "\n-----END PUBLIC KEY-----";
+            db.exec("update businesses set tax_number = '601234567' where id = :b", "b", UUID.fromString(m.businessId));
+            m.owner.put("/fiscal/settings", settings(mode, 5130484)).ok();
+            register(mode);
+        }
+        Map<String, Object> settings(String mode, long branch) {
+            return Map.of("mode", mode, "fiscalNo", "F-1", "appId", 1234, "legalName", "Prova SH.P.K.", "vatNumber", "330123456", "stores", List.of(Map.of("id", m.store, "branch", branch, "city", "Prishtinë")));
+        }
+        void register(String mode) {
+            var d = new HashMap<String, Object>(Map.of("pos", 1, "serials", true, "mode", mode, "publicKey", pem));
+            if (mode.equals("live")) d.putAll(Map.of("csr", "CSR", "businessName", "Prova", "verificationCode", "K1"));
+            serial = m.owner.put("/fiscal/registers/" + m.register, d).ok().get("serial").asLong();
+        }
+        Map<String, Object> next(String total, String mode) throws Exception {
+            var c = coupon(m, key, serial * 1_000_000_000L + ++seq, total);
+            c.put("mode", mode);
+            c.put("dayNo", seq);
+            c.put("branch", 5130484);
+            c.put("pos", 1);
+            return c;
+        }
+        Map<String, Object> sale(String mode) throws Exception {
+            var s = m.sale("1", "1.99", "cash", "1.99");
+            s.put("fiscal", next("1.99", mode));
+            return s;
+        }
+        JsonNode send(Map<String, Object> sale) { return m.owner.post("/fiscal/coupons/" + ((Map<?, ?>) sale.get("fiscal")).get("id") + "/send", Map.of()).ok(); }
+        @Override public void close() { atk.stop(0); sender.wake("test"); sender.wake("live"); }
+    }
+
+    @Test
+    void theTillAsksTheTaxOfficeBeforePrinting() throws Exception {
+        try (var f = new Fiscal("test")) {
+            var first = f.sale("test");
+            f.m.owner.post("/sales", first).ok();
+            var r = f.send(first);
+            assertEquals("sent", r.get("status").asString());
+            assertFalse(r.get("offline").asBoolean());
+            assertEquals("sent", f.send(first).get("status").asString()); // e dyta nuk e dërgon përsëri
+            assertEquals(1, f.got.size());
+
+            // ATK-ja hesht: arka pret pak, pastaj «OFFLINE»; tjetra nuk pret fare.
+            f.delay = 7000;
+            var second = f.sale("test");
+            f.m.owner.post("/sales", second).ok();
+            long t = System.currentTimeMillis();
+            r = f.send(second);
+            assertTrue(System.currentTimeMillis() - t < 6500);
+            assertEquals("pending", r.get("status").asString());
+            assertTrue(r.get("offline").asBoolean() && r.get("down").asBoolean());
+            f.delay = 0;
+            var third = f.sale("test");
+            f.m.owner.post("/sales", third).ok();
+            t = System.currentTimeMillis();
+            assertTrue(f.send(third).get("offline").asBoolean());
+            assertTrue(System.currentTimeMillis() - t < 1000);
+
+            // Lidhja kthehet, por para tij presin dy të tjerë: radha e numrave ruhet.
+            f.sender.wake("test");
+            var fourth = f.sale("test");
+            f.m.owner.post("/sales", fourth).ok();
+            assertEquals("pending", f.send(fourth).get("status").asString());
+            f.got.clear();
+            aged();
+            f.sender.send();
+            assertEquals(List.of("1000000002", "1000000003", "1000000004"), f.got);
+            r = f.m.owner.get("/fiscal/waiting?storeId=" + f.m.store).ok();
+            assertEquals(0, r.get("waiting").asInt());
+            assertFalse(r.get("down").asBoolean());
+            var c = f.m.owner.get("/sales/" + second.get("id")).ok().get("coupons").get(0);
+            assertEquals("sent", c.get("status").asString());
+            assertTrue(c.get("offline").asBoolean()); // kopja mbetet «OFFLINE», si origjinali
+            assertEquals(5130484, c.get("branch").asInt());
+
+            // I refuzuari: nuk printohet, dhe shitja merr një kupon tjetër.
+            f.status = 400;
+            f.answer = "{\"error\":\"invalid unit\"}";
+            var bad = f.sale("test");
+            f.m.owner.post("/sales", bad).ok();
+            r = f.send(bad);
+            assertEquals("failed", r.get("status").asString());
+            assertEquals(1, r.get("refused").asInt());
+            assertTrue(r.get("error").asString().contains("invalid unit"));
+            assertFalse(f.m.owner.get("/sales/" + bad.get("id")).ok().get("coupons").get(0).get("printed").asBoolean());
+            var item = f.m.owner.get("/sales/" + bad.get("id")).ok().get("items").get(0).get("id").asString();
+            f.m.owner.post("/sales/" + bad.get("id") + "/return", Map.of("id", UUID.randomUUID().toString(), "registerId", f.m.register, "reason", "x", "method", "cash", "restock", true, "items", List.of(Map.of("saleItemId", item, "qty", 1)))).fails(409);
+            f.status = 200;
+            f.answer = "{\"transaction_id\":78}";
+            var again = f.next("1.99", "test");
+            f.m.owner.post("/fiscal/sales/" + bad.get("id") + "/coupon", again).ok();
+            f.m.owner.post("/fiscal/sales/" + bad.get("id") + "/coupon", again).ok(); // i njëjti
+            f.m.owner.post("/fiscal/sales/" + bad.get("id") + "/coupon", f.next("1.99", "test")).fails(409); // e ka tashmë
+            assertEquals("sent", f.m.owner.post("/fiscal/coupons/" + again.get("id") + "/send", Map.of()).ok().get("status").asString());
+            var list = f.m.owner.get("/sales/" + bad.get("id")).ok().get("coupons");
+            assertEquals(1, list.size());
+            assertEquals("sent", list.get(0).get("status").asString());
+
+            // Një market tjetër nuk e prek kuponin; arkëtari pa këtë pikë as.
+            new Market().owner.post("/fiscal/coupons/" + again.get("id") + "/send", Map.of()).fails(404);
+        }
+    }
+
+    @Test
+    void manyTillsSendAtTheSameTimeAndEachCouponGoesOnce() throws Exception {
+        try (var f = new Fiscal("test")) {
+            f.delay = 40;
+            var sales = new ArrayList<Map<String, Object>>();
+            for (int i = 0; i < 24; i++) {
+                var s = f.sale("test");
+                f.m.owner.post("/sales", s).ok();
+                sales.add(s);
+            }
+            aged(); // edhe puna në prapavijë i sheh
+            try (var pool = Executors.newFixedThreadPool(12)) {
+                pool.submit(f.sender::send);
+                for (var s : sales) for (int k = 0; k < 2; k++) pool.submit(() -> f.send(s));
+            }
+            f.sender.send();
+            assertEquals(24, f.got.size(), () -> "" + f.got);
+            assertEquals(24, new HashSet<>(f.got).size());
+            assertEquals(0, f.m.owner.get("/fiscal/waiting?storeId=" + f.m.store).ok().get("waiting").asInt());
+        }
+    }
+
+    @Test
+    void withTheLiveCouponNothingIsSoldWithoutIt() throws Exception {
+        try (var f = new Fiscal("live")) {
+            var none = f.m.sale("1", "1.99", "cash", "1.99");
+            assertEquals("coupon_required", f.m.owner.post("/sales", none).fails(409).body().get("code").asString());
+            none.put("offline", true); // ka ndodhur pa internet: nuk humbet, por shihet
+            none.put("soldAt", java.time.Instant.now().toString());
+            f.m.owner.post("/sales", none).ok();
+            var free = f.m.sale("1", "1.99", "cash", "1.99");
+            free.put("items", List.of(Map.of("productId", f.m.product, "qty", 1, "unitPrice", "1.99", "discount", "1.99")));
+            free.put("payments", List.of());
+            f.m.owner.post("/sales", free).ok(); // zero euro
+            var sale = f.sale("live");
+            f.m.owner.post("/sales", sale).ok();
+            assertEquals("sent", f.send(sale).get("status").asString());
+            String list = "/fiscal/coupons?from=" + today() + "&to=" + today();
+            assertEquals(1, f.m.owner.get(list).ok().get("missing").asInt());
+
+            assertTrue(f.m.owner.get("/sales/" + none.get("id")).ok().get("couponDue").asBoolean());
+            assertFalse(f.m.owner.get("/sales/" + sale.get("id")).ok().get("couponDue").asBoolean());
+            var due = f.m.owner.get("/sales?status=uncouponed&from=" + today() + "&to=" + today()).ok();
+            assertEquals(none.get("id"), due.get("rows").get(0).get("id").asString());
+            assertEquals(1, due.get("rows").size());
+
+            // Anulimi pa kupon nuk pranohet kur ATK-ja e ka shitjen.
+            f.m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "gabim")).fails(409);
+            var back = f.next("1.99", "live");
+            back.put("reference", ((Map<?, ?>) sale.get("fiscal")).get("no"));
+            f.m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "gabim", "fiscal", back)).ok();
+            assertEquals("sent", f.send(Map.of("fiscal", back)).get("status").asString());
+
+            // Anulimi i një kuponi që ATK-ja ende nuk e ka: nuk niset para tij.
+            var late = f.sale("live");
+            f.m.owner.post("/sales", late).ok();
+            var cancel = f.next("1.99", "live");
+            cancel.put("reference", ((Map<?, ?>) late.get("fiscal")).get("no"));
+            f.m.owner.post("/sales/" + late.get("id") + "/void", Map.of("reason", "gabim", "fiscal", cancel)).ok();
+            db.exec("update fiscal_coupons set attempts = 1 where status = 'pending' and type = 1"); // sikur shitja të ishte e një arke tjetër
+            assertEquals("pending", f.send(Map.of("fiscal", cancel)).get("status").asString());
+            f.got.clear();
+            aged();
+            f.sender.send();
+            assertEquals(List.of("" + ((Map<?, ?>) late.get("fiscal")).get("no")), f.got);
+            f.sender.send();
+            assertEquals(2, f.got.size());
+
+            // Një shitje me kupon të refuzuar anulohet pa kupon: nuk ka çka t'i anulohet ATK-së.
+            f.status = 400;
+            f.answer = "{\"error\":\"x\"}";
+            var bad = f.sale("live");
+            f.m.owner.post("/sales", bad).ok();
+            f.send(bad);
+            f.m.owner.post("/sales/" + bad.get("id") + "/void", Map.of("reason", "gabim")).ok();
+            assertEquals(0, f.m.owner.get("/fiscal/waiting?storeId=" + f.m.store).ok().get("refused").asInt());
+
+            // Kuponi nga blloku i letrës: me datën e vet, vetëm një herë, vetëm nga kush ka të drejtë.
+            var paper = f.sale("live");
+            paper.put("offline", true);
+            paper.put("paperNo", "000145");
+            f.m.owner.post("/sales", paper).fails(400); // pa datë
+            String when = java.time.Instant.now().minusSeconds(5400).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString();
+            paper.put("soldAt", when);
+            var bare = new HashMap<>(paper);
+            bare.remove("fiscal");
+            f.m.owner.post("/sales", bare).fails(409);
+            f.m.staff("ark", List.of("pos.sell")).post("/sales", paper).fails(403);
+            f.m.owner.post("/sales", paper).ok();
+            var twice = f.sale("live");
+            twice.putAll(Map.of("offline", true, "paperNo", "000145", "soldAt", when));
+            f.m.owner.post("/sales", twice).fails(409);
+            var kept = f.m.owner.get("/sales/" + paper.get("id")).ok();
+            assertEquals("000145", kept.get("paperNo").asString());
+            assertEquals(when, kept.get("soldAt").asString());
+            assertTrue(kept.get("coupons").get(0).get("offline").asBoolean());
+
+            // Eksporti për ATK-në, dhe shënimi i tij.
+            for (String part : List.of("coupons", "waiting", "log")) {
+                var e = f.m.owner.post("/fiscal/export", Map.of("part", part, "from", today(), "to", today())).ok();
+                assertEquals("Prova SH.P.K.", e.get("business").get("name").asString());
+                assertTrue(e.get("rows").size() > 0, part);
+            }
+            String log = f.m.owner.post("/fiscal/export", Map.of("part", "log", "from", today(), "to", today())).ok().get("rows").toString();
+            for (String x : List.of("Nxori të dhënat për ATK-në (kuponët)", "atk.refused", "atk.sent", "Hyri në program", "Shitja #")) assertTrue(log.contains(x), x);
+            f.m.staff("fin", List.of("reports.view", "audit.view")).post("/fiscal/export", Map.of("part", "log", "from", today(), "to", today())).fails(403);
+
+            // Numri i njësisë ndryshon: arka duhet regjistruar përsëri, me numra të rinj.
+            long before = f.serial;
+            f.m.owner.put("/fiscal/settings", f.settings("live", 5130484)).ok();
+            assertFalse(f.m.owner.get("/fiscal/registers").ok().get(0).get("fiscalKey").isNull());
+            f.m.owner.put("/fiscal/settings", f.settings("live", 5130485)).ok();
+            assertTrue(f.m.owner.get("/fiscal/registers").ok().get(0).get("fiscalKey").isNull());
+            f.register("live");
+            assertTrue(f.serial > before);
+        }
+    }
+
+    @Test
+    void theHistoryIsEncryptedAndAnyChangeIsFound() {
+        Market m = new Market();
+        m.owner.post("/auth/entered", Map.of("where", "ARKA-1")).ok();
+        var sealer = app.getBean(com.marketetos.core.AuditSealer.class);
+        sealer.seal();
+        UUID b = UUID.fromString(m.businessId);
+        for (var r : db.list("select summary, seal_no from audit_log where business_id = :b", "b", b)) assertTrue(r.str("summary").startsWith("h1:") && r.get("sealNo") != null);
+        String seen = m.owner.get("/audit?from=" + today() + "&to=" + today()).ok().toString();
+        for (String x : List.of("Hyri në program", "Hyri me PIN te pajisja «ARKA-1»", "Hapi arkën")) assertTrue(seen.contains(x), x);
+        var ok = m.owner.get("/audit/check").ok();
+        assertTrue(ok.get("protected").asBoolean() && ok.get("checked").asInt() >= 3 && !ok.has("broken"));
+
+        // Një tekst i ndryshuar, një rresht i kopjuar nga tjetri, një rresht i fshirë në mes, dhe i fundit i fshirë.
+        var rows = db.list("select id, seal_no, summary, user_name, seal from audit_log where business_id = :b order by seal_no", "b", b);
+        var x = rows.get(1);
+        db.exec("update audit_log set summary = 'Asgjë' where id = :i", "i", x.get("id"));
+        assertEquals(2, m.owner.get("/audit/check").ok().get("broken").get("no").asInt());
+        db.exec("update audit_log set summary = :s where id = :i", "s", rows.get(0).str("summary"), "i", x.get("id"));
+        assertEquals(2, m.owner.get("/audit/check").ok().get("broken").get("no").asInt());
+        db.exec("update audit_log set summary = :s, user_name = 'Dikush' where id = :i", "s", x.str("summary"), "i", x.get("id"));
+        assertEquals(2, m.owner.get("/audit/check").ok().get("broken").get("no").asInt());
+        db.exec("update audit_log set user_name = :s where id = :i", "s", x.str("userName"), "i", x.get("id"));
+        assertFalse(m.owner.get("/audit/check").ok().has("broken"));
+        db.exec("delete from audit_log where id = :i", "i", rows.getLast().get("id"));
+        assertEquals(rows.size(), m.owner.get("/audit/check").ok().get("broken").get("no").asInt());
+
+        // Historia e një versioni të mëparshëm, me tekst të hapur, mbyllet në herën e parë.
+        Market old = new Market();
+        db.exec("update audit_log set summary = 'E vjetër', seal = null, seal_no = null where business_id = :b", "b", UUID.fromString(old.businessId));
+        db.exec("delete from audit_heads where business_id = :b", "b", UUID.fromString(old.businessId));
+        sealer.seal();
+        assertFalse(old.owner.get("/audit/check").ok().has("broken"));
+        assertTrue(old.owner.get("/audit?from=" + today() + "&to=" + today()).ok().toString().contains("E vjetër"));
+        m.staff("dep", List.of("stock.view")).get("/audit/check").fails(403);
     }
 
     @Test
@@ -1403,7 +1706,7 @@ class ApiTest {
 
         assertEquals(409, raw("POST", "/admin/restore", admin(), copy).statusCode()); // ekziston
         UUID b = UUID.fromString(m.businessId);
-        String before = print(b);
+        String before = print(b), history = history(b);
         for (String t : com.marketetos.copy.CopyTables.reversed()) db.exec("delete from " + t + " where business_id = :b", "b", b);
         db.exec("delete from businesses where id = :b", "b", b);
         assertEquals(400, raw("POST", "/admin/restore", admin(), Arrays.copyOf(copy, copy.length / 2)).statusCode()); // e prerë
@@ -1413,6 +1716,8 @@ class ApiTest {
         var back = raw("POST", "/admin/restore", admin(), copy);
         assertEquals(200, back.statusCode(), new String(back.body()));
         assertEquals(before, print(b));
+        assertEquals(history, history(b));
+        assertTrue(text.contains("Hyri në program")); // kopja hapet edhe në një server me çelës tjetër
 
         assertEquals(401, new Client().post("/auth/login", Map.of("username", "own" + m.tag, "password", "fjalekalim1-ri")).status());
         admin().post("/admin/businesses/" + b + "/reset-owner", Map.of("password", "fjalekalim1")).ok();
@@ -1420,10 +1725,15 @@ class ApiTest {
         eq("13", again.get("/products").ok().get(0).get("qty").decimalValue()); // 10 - 2 - 1 + 1 + 5
     }
 
+    private String history(UUID business) {
+        var key = app.getBean(com.marketetos.core.LogKey.class);
+        return db.list("select summary from audit_log where business_id = :b order by id", "b", business).stream().map(x -> key.open(x.str("summary"))).collect(java.util.stream.Collectors.joining("|"));
+    }
+
     private String print(UUID business) {
         var out = new StringBuilder();
         for (String t : com.marketetos.copy.CopyTables.kept()) {
-            String row = t.equals("users") ? "to_jsonb(x) - array['password_hash','must_change_password','last_login_at']" : Set.of("audit_log", "stock_movements", "customer_ledger").contains(t) ? "to_jsonb(x) - 'id'" : "to_jsonb(x)";
+            String row = t.equals("users") ? "to_jsonb(x) - array['password_hash','must_change_password','last_login_at']" : t.equals("audit_log") ? "to_jsonb(x) - array['id','summary','seal','seal_no']" : Set.of("fiscal_log", "stock_movements", "customer_ledger").contains(t) ? "to_jsonb(x) - 'id'" : "to_jsonb(x)";
             var r = db.one("select count(*) as n, md5(coalesce(string_agg((" + row + ")::text, '' order by (" + row + ")::text), '')) as h from " + t + " x where business_id = :b", "b", business);
             out.append(t).append(' ').append(r.get("n")).append(' ').append(r.get("h")).append('\n');
         }

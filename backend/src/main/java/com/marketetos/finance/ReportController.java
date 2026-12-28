@@ -17,8 +17,10 @@ import java.util.*;
 public class ReportController {
     private final Db db;
     private final Audit audit;
+    private final AuditSealer sealer;
 
-    public ReportController(Db db, Audit audit) {
+    public ReportController(Db db, Audit audit, AuditSealer sealer) {
+        this.sealer = sealer;
         this.db = db;
         this.audit = audit;
     }
@@ -109,7 +111,7 @@ public class ReportController {
                     + " where p.store_id = any(:s) and p.due_date < :d and p.paid < p.total group by s.id, s.name order by since, s.name limit 20", "s", stores, "d", today));
         if (Ctx.can(Perm.CUSTOMERS)) out.put("customerDebt", db.one("select coalesce(sum(amount), 0) as total from customer_ledger"));
         if (Ctx.can(Perm.AUDIT))
-            out.put("activity", db.list("select id, user_name, action, summary, created_at from audit_log where store_id is null or store_id = any(:s) order by id desc limit 8", "s", stores));
+            out.put("activity", audit.open(db.list("select id, user_name, action, summary, created_at from audit_log where (store_id is null or store_id = any(:s)) and action not in ('staff.login', 'staff.logout') order by id desc limit 8", "s", stores)));
         return out;
     }
 
@@ -341,8 +343,13 @@ public class ReportController {
     @GetMapping("/audit")
     public List<Db.Row> audit(@RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to, @RequestParam(required = false) UUID userId, @RequestParam(defaultValue = "") String type) {
         Range r = Range.of(from, to);
-        return db.list("select a.id, a.user_name, a.action, a.summary, a.created_at, s.name as store from audit_log a left join stores s on s.id = a.store_id where (a.store_id is null or a.store_id = any(:s))"
+        return audit.open(db.list("select a.id, a.user_name, a.action, a.summary, a.created_at, s.name as store from audit_log a left join stores s on s.id = a.store_id where (a.store_id is null or a.store_id = any(:s))"
                         + " and (:u::uuid is null or a.user_id = :u::uuid) and (:t = '' or a.action like :t || '.%') and " + Range.on("a.created_at") + " order by a.id desc limit 1000",
-                "s", Ctx.stores(null), "u", userId, "t", type, "from", r.from(), "to", r.to(), "tz", Range.tz());
+                "s", Ctx.stores(null), "u", userId, "t", type, "from", r.from(), "to", r.to(), "tz", Range.tz()));
     }
+
+    /** A është historia e plotë dhe e pandryshuar. */
+    @Access(Perm.AUDIT)
+    @GetMapping("/audit/check")
+    public Map<String, Object> check() { return sealer.check(Ctx.user().businessId()); }
 }

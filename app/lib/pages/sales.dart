@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
+import '../core/coupon.dart';
 import '../core/dates.dart';
 import '../core/fiscal.dart';
 import '../core/json.dart';
@@ -11,6 +14,8 @@ import '../core/session.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'fiscal.dart' show againCoupon, paperSale;
+import 'paper.dart';
 import 'pos.dart' show byWeight, newId;
 
 Widget _status(J r) => r.s('status') == 'voided' ? const Pill('Anuluar', Tone.bad) : r.n('returned') > 0 ? Pill(r.n('returned') >= r.n('total') ? 'Kthyer' : 'Kthyer pjesërisht', Tone.warn) : const Pill('Në rregull', Tone.good);
@@ -41,11 +46,13 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
     q.use('/sales${qs({'storeId': session.storeId, 'from': p.from, 'to': p.to, 'q': text.trim(), 'status': status, 'method': method, 'userId': user, 'fromHour': fromHour == '0' ? '' : fromHour, 'toHour': toHour == '24' ? '' : toHour, 'page': at})}');
     names.use(session.can('sales.view') ? '/staff/names' : null);
     final t = q.row?.j('totals'), rows = q.row?.l('rows') ?? const [];
-    return PageBody(title: 'Historia e shitjeve', sub: t == null ? null : '${t.i('count')} shitje, ${money(t.n('total'))}', onRefresh: q.reload, children: [
+    return PageBody(title: 'Historia e shitjeve', sub: t == null ? null : '${t.i('count')} shitje, ${money(t.n('total'))}', onRefresh: q.reload, actions: [
+      if (session.can('sales.void') && (session.business.sn('fiscalMode') ?? 'off') != 'off') Btn('Kupon nga blloku i letrës', () => paperSale(context, q.reload)),
+    ], children: [
       PeriodPicker(p, (v) => set(() => p = v)),
       Filters([
         SearchBox('Nr. i shitjes ose produkti', (v) => set(() => text = v)),
-        Sel('Statusi', status, const [('', 'Çdo status'), ('completed', 'Të kryera'), ('voided', 'Të anuluara'), ('returned', 'Me kthime')], (v) => set(() => status = v), bare: true),
+        Sel('Statusi', status, [const ('', 'Çdo status'), const ('completed', 'Të kryera'), const ('voided', 'Të anuluara'), const ('returned', 'Me kthime'), if ((session.business.sn('fiscalMode') ?? 'off') != 'off') const ('uncouponed', 'Pa kupon fiskal')], (v) => set(() => status = v), bare: true),
         Sel('Pagesa', method, const [('', 'Çdo pagesë'), ('cash', 'Cash'), ('card', 'Kartelë'), ('credit', 'Borxh')], (v) => set(() => method = v), bare: true),
         Sel('Nga ora', fromHour, [('0', 'Nga çdo orë'), for (var h = 1; h < 24; h++) ('$h', 'Nga ora $h:00')], (v) => set(() {
               fromHour = v;
@@ -70,7 +77,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
   void open(J r) => modal<void>(context, 'Shitja #${r.i('number')}', wide: true, (_) => Fetch('/sales/${r.s('id')}', (context, d) => Load(d, () => _detail(context, d))));
 
   Widget _detail(BuildContext context, Q d) {
-    final s = d.row!, items = s.l('items'), returns = s.l('returns'), done = s.s('status') == 'completed', vid = newId();
+    final s = d.row!, items = s.l('items'), returns = s.l('returns'), done = s.s('status') == 'completed', vid = newId(), kept = s.l('coupons'), tax = soldCoupon(s);
     void changed() {
       d.reload();
       q.reload();
@@ -84,32 +91,72 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
         Col('Zbritja', (i) => i.n('discount') > 0 ? money(i.n('discount')) : '—', right: true, hide: true), Col('Totali', (i) => money(i.n('total')), right: true),
       ]),
       PL([if (s.n('discount') > 0) ('Zbritje gjithsej', money(s.n('discount')), 0), for (final p in s.l('payments')) (kMethods[p.s('method')]!, money(p.n('amount')), 0), ('Totali', money(s.n('total')), 2)]),
+      for (final c in kept) if (c.s('status') == 'failed') Note('ATK-ja nuk e pranoi kuponin ${c.i('no')}: ${c.sn('error') ?? 'pa arsye'}', bad: true),
+      if (s.sn('paperNo') case final n?) Muted('Nga kuponi nr. $n i bllokut të letrës'),
       for (final r in returns)
-        Row(children: [Expanded(child: two('Kthim: ${r.s('reason')}', '${fmtTime(r.sn('createdAt'))}, ${r.s('userName')}, ${kMethods[r.s('method')]}${r.b('restock') ? '' : ', malli nuk u fut në stok'}')), Amount('-${money(r.n('total'))}', color: context.p.bad)]),
+        Row(children: [Expanded(child: two('Kthim: ${r.s('reason')}', '${fmtTime(r.sn('createdAt'))}, ${r.s('userName')}, ${kMethods[r.s('method')]}${r.b('restock') ? '' : ', malli nuk u fut në stok'}')), Amount('-${money(r.n('total'))}', color: context.p.bad), if (kept.where((c) => c.s('returnId') == r.s('id') && c.s('status') != 'failed').firstOrNull case final c?) ...[const SizedBox(width: 6), IcoBtn(LucideIcons.printer, 'Printo kuponin e kthimit', () => printCoupon(s, c, back: _back(s, r)).catchError(fail))]]),
       Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
         if (done && session.can('sales.void') && !s.has('shiftClosedAt') && returns.isEmpty)
           Btn('Anulo shitjen', () => ask(context, 'Anulo shitjen #${s.i('number')}', text: 'Malli kthehet në stok dhe paratë dalin nga arka.', label: 'Arsyeja', submit: 'Anulo shitjen', onOk: (reason) async {
-                final tax = _coupon(s, kCancel, [for (final i in items) J({...i.m})], s.l('payments'));
+                final tax = _coupon(s, kCancel, items, s.l('payments'));
+                final how = {'status': 'voided', 'voidedByName': session.me.s('name'), 'voidedByNo': session.me.m['staffNo'], 'voidReason': reason};
                 final r = await session.act('Anulim i shitjes #${s.i('number')}', '/sales/${s.s('id')}/void', {'reason': reason, 'fiscal': tax}, key: vid, total: s.n('total'), queued: () {
                   _patchSale(s, {'status': 'voided', 'voidedByName': session.me.s('name'), 'voidedAt': DateTime.now().toUtc().toIso8601String(), 'voidReason': reason}, {'status': 'voided'});
                   session.patchStock(s.s('storeId'), {for (final i in items) i.s('productId'): i.n('qty')});
                 });
                 toast(said(r, 'Shitja u anulua.'));
+                if (tax != null) unawaited(_issued(J({...s.m, ...how}), tax, r != null));
                 changed();
               }), kind: K.danger),
         if (done && session.can('sales.refund') && items.any((i) => i.n('returnedQty') < i.n('qty'))) Btn('Kthim malli', () => _return(context, s, changed)),
-        Btn('Printo', () => printer.receipt(s, session.business, session.stores.where((x) => x.s('id') == s.s('storeId')).firstOrNull).catchError(fail), icon: LucideIcons.printer),
+        if (done && (s.b('couponDue') || kept.any((c) => c.s('status') == 'failed')) && returns.isEmpty && session.canAny(['sales.void', 'settings.manage']) && fiscal.registerIn(session.business, s.s('storeId')) != null)
+          Btn('Lësho kupon të ri', () => againCoupon(s).then((_) => changed()).catchError(fail)),
+        if (tax == null)
+          Btn('Printo', () => printer.receipt(s, session.business, storeOf(s)).catchError(fail), icon: LucideIcons.printer)
+        else if (tax.s('status') != 'failed') ...[
+          Btn('Shfaq kuponin me QR', () => showCoupon(context, s, tax).catchError(fail), icon: LucideIcons.qrCode),
+          Btn(tax.b('printed') ? 'Printo kopje' : 'Printo kuponin', () => printCoupon(s, tax).then((_) => changed()).catchError(fail), icon: LucideIcons.printer),
+        ],
+        if (kept.where((c) => c.i('type') == kCancel && c.s('status') != 'failed').firstOrNull case final c?) Btn('Printo anulimin', () => printCoupon(s, c).catchError(fail), icon: LucideIcons.printer),
       ]),
     ]);
   }
 
   /// Kuponi fiskal i anulimit ose i kthimit, kur shitja kishte kupon fiskal.
   Map<String, dynamic>? _coupon(J s, int type, List<J> items, List<J> payments) {
-    final sold = s.l('coupons').where((c) => c.i('type') == kSale).firstOrNull;
+    final sold = soldCoupon(s);
     if (sold == null) return null;
+    // Çka ATK-ja nuk e ka pranuar nuk ka nevojë t'i anulohet; për kthim duhet rregulluar së pari.
+    if (sold.s('status') == 'failed') {
+      if (type == kCancel) return null;
+      throw const Fail('Kuponin e kësaj shitjeje ATK-ja nuk e ka pranuar. Lëshoni fillimisht kupon të ri, pastaj kthejeni mallin.');
+    }
     final reg = fiscal.registerIn(session.business, s.s('storeId'));
     if (reg == null) throw const Fail('Kjo shitje ka kupon fiskal. Kthimin ose anulimin bëjeni në një arkë të regjistruar për kupon fiskal.');
-    return fiscal.issue(reg, type, items: items, payments: payments, operator: session.me.s('name'), registered: session.business.b('vatRegistered'), at: DateTime.now(), reference: sold.i('no'));
+    return fiscal.issue(reg, type, items: items, payments: payments, operator: operatorId(), registered: session.business.b('vatRegistered'), at: api.now, reference: sold.i('no'));
+  }
+
+  /// Kuponi i sapo lëshuar i anulimit ose i kthimit: te ATK-ja, pastaj në letër. [served]: serveri e mori veprimin tani.
+  Future<void> _issued(J s, Map<String, dynamic> tax, bool served, {J? back}) async {
+    try {
+      final r = served ? await sendCoupon(tax['id'] as String) : J({'status': 'pending', 'offline': true});
+      if (r.s('status') == 'failed') throw Fail('ATK-ja nuk e pranoi kuponin: ${r.sn('error') ?? 'pa arsye'}');
+      await printCoupon(s, J({...tax, 'status': r.s('status'), 'offline': r.b('offline')}), back: back, first: true);
+    } catch (e) {
+      fail(e);
+    } finally {
+      if (mounted) q.reload();
+    }
+  }
+
+  /// Artikujt e një kthimi të mëparshëm, dhe sa ishte kthyer para tij.
+  J _back(J s, J r) {
+    final by = {for (final i in s.l('items')) i.s('id'): i};
+    return J({
+      ...r.m,
+      'items': [for (final x in s.l('returnItems').where((x) => x.s('returnId') == r.s('id'))) {...by[x.s('saleItemId')]!.m, 'qty': x.n('qty'), 'total': x.n('total'), 'discount': 0}],
+      'earlier': s.l('returns').where((o) => o.s('createdAt').compareTo(r.s('createdAt')) < 0).fold(0.0, (a, o) => a + o.n('total')),
+    });
   }
 
   /// Shitja e ruajtur në pajisje dhe rreshti i saj në lista, pas një veprimi pa internet.
@@ -145,6 +192,12 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
               if (method == 'credit') session.patchDebt(s.s('customerId'), -sum);
             });
             toast(said(r, 'Kthimi u regjistrua: ${money(r == null ? sum : (r['total'] as num).toDouble())}.'));
+            if (tax != null) {
+              unawaited(_issued(s, tax, r != null, back: J({
+                'items': [for (final (i, n) in items) {...i.m, 'qty': n, 'discount': 0, 'total': euro(partOf(i.n('total'), i.n('qty'), i.n('returnedQty'), n))}],
+                'total': sum, 'earlier': s.l('returns').fold(0.0, (a, x) => a + x.n('total')), 'reason': why, 'userName': session.me.s('name'), 'staffNo': session.me.m['staffNo'],
+              })));
+            }
             if (m.mounted) Navigator.pop(m);
             changed();
           }, children: [

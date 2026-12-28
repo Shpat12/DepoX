@@ -70,7 +70,7 @@ void main() {
     item(l, '2');
     l.set('register:s', 'r1');
     l.set('token', 'i vjetër');
-    Fiscal(l).save('r', mode: 'test', key: sign, nui: 1, branch: 1, pos: 1, app: 1, city: 'X', seq: 7);
+    Fiscal(l).save('r', mode: 'test', key: sign, nui: 1, branch: 1, pos: 1, app: 1, city: 'X', serial: 7, at: DateTime(2026));
     l.db.close();
     File('$f.celes').deleteSync();
 

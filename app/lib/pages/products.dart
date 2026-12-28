@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/barcode.dart';
+import '../core/fiscal.dart';
 import '../core/json.dart';
 import '../core/money.dart';
 import '../core/session.dart';
@@ -87,24 +88,32 @@ class _ProductsPageState extends State<ProductsPage> with Queries {
   }
 
   void categories(BuildContext context) {
-    final name = ctl();
+    final name = ctl(), tax = (session.business.sn('fiscalMode') ?? 'off') != 'off';
     J? edit;
+    var kind = '';
     modal<void>(context, 'Kategoritë', (m) => Live(builder: (_, set) => Fetch('/categories', (_, l) => Gap([
-              FormBox(cancel: false, submit: edit == null ? 'Shto' : 'Riemërto', extra: edit == null ? null : Btn('Anulo', () => set(() {
+              FormBox(cancel: false, submit: edit == null ? 'Shto' : tax ? 'Ruaj' : 'Riemërto', extra: edit == null ? null : Btn('Anulo', () => set(() {
                     edit = null;
+                    kind = '';
                     name.clear();
                   })), onSave: () async {
-                await api.call('/categories${edit == null ? '' : '/${edit!.s('id')}'}', method: edit == null ? 'POST' : 'PUT', body: {'name': name.text.trim()});
+                await api.call('/categories${edit == null ? '' : '/${edit!.s('id')}'}', method: edit == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), if (kind.isNotEmpty) 'fiscalCode': kind});
                 name.clear();
-                set(() => edit = null);
+                set(() {
+                  edit = null;
+                  kind = '';
+                });
                 l.reload();
-              }, children: [Txt(edit == null ? 'Kategori e re' : 'Emri i ri për «${edit!.s('name')}»', name, required: true)]),
+              }, children: [Txt(edit == null ? 'Kategori e re' : 'Emri i ri për «${edit!.s('name')}»', name, required: true),
+                if (tax) Sel('Kategoria te kuponi fiskal', kind, [('', 'Sipas emrit'), for (final k in kKinds.entries) (k.key, '${k.value} (${k.key})')], (v) => set(() => kind = v)),
+              ]),
               Load(l, () => Gap(by: 6, [
                     for (final c in l.list)
                       Row(children: [
-                        Expanded(child: Text(c.s('name'))),
-                        Btn('Riemërto', () => set(() {
+                        Expanded(child: two(c.s('name'), tax ? 'Te kuponi: ${kKinds[kindCode(c.sn('fiscalCode'), c.s('name'))] ?? c.s('fiscalCode')}' : null)),
+                        Btn(tax ? 'Ndrysho' : 'Riemërto', () => set(() {
                               edit = c;
+                              kind = c.s('fiscalCode');
                               name.text = c.s('name');
                             }), small: true),
                         const SizedBox(width: 6),

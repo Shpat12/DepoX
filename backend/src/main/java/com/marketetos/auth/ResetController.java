@@ -18,14 +18,16 @@ import java.util.*;
 public class ResetController {
     private static final int HOUR = 3_600_000;
     private final Db db;
+    private final Audit audit;
     private final Factors factors;
     private final MailService mail;
     private final Passwords passwords;
     private final SessionService sessions;
     private final LoginGuard guard;
 
-    ResetController(Db db, Factors factors, MailService mail, Passwords passwords, SessionService sessions, LoginGuard guard) {
+    ResetController(Db db, Factors factors, MailService mail, Passwords passwords, SessionService sessions, LoginGuard guard, Audit audit) {
         this.db = db;
+        this.audit = audit;
         this.factors = factors;
         this.mail = mail;
         this.passwords = passwords;
@@ -107,7 +109,7 @@ public class ResetController {
         db.exec("update users set password_hash = :p, must_change_password = false, temp_until = null, failed_logins = 0, locked_until = null where id = :id", "p", hash, "id", user);
         db.exec("delete from sessions where user_id = :u", "u", user);
         db.exec("delete from auth_tickets where user_id = :u", "u", user);
-        if (u.id("businessId") != null) db.exec("insert into audit_log (business_id, user_id, user_name, action, entity_id, summary) values (:b, :u, :n, 'staff.password', :u, 'Rivendosi fjalëkalimin e vet me kod')", "b", u.id("businessId"), "u", user, "n", u.str("fullName"));
+        if (u.id("businessId") != null) audit.log(u.id("businessId"), user, u.str("fullName"), "staff.password", user, "Rivendosi fjalëkalimin e vet me kod");
         mail.later(u.str("email"), "Fjalëkalimi juaj u ndryshua", "Fjalëkalimi i llogarisë «" + u.str("username") + "» u rivendos dhe të gjitha pajisjet dolën nga llogaria.\n\nNëse nuk e bëtë ju, telefononi menjëherë administratorin.");
         return Map.of("token", sessions.create(user, u.id("businessId"), req.getHeader("User-Agent")));
     }

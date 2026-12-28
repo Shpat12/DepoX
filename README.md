@@ -125,13 +125,15 @@ Secili kyçet një herë me fjalëkalim dhe vendos PIN-in e vet te Cilësimet. P
 
 ### Kuponi fiskal (Kosovë)
 
-Te **Cilësimet → Kuponi fiskal** ka tri gjendje: i fikur, provë dhe i vërtetë. Lidhja është shkruar sipas dokumentimit publik të ATK-së ([shembulli i tyre](https://github.com/fiskalizimi/pos-csharp)), por **nuk është provuar me shërbimin e ATK-së dhe programi nuk është i certifikuar**. Para përdorimit të vërtetë duhen:
+Te **Cilësimet → Kuponi fiskal** ka tri gjendje: i fikur, provë dhe i vërtetë. Kuponi, dërgimi dhe regjistrat janë bërë sipas kërkesave të ATK-së ([docs/FISKALIZIMI.md](docs/FISKALIZIMI.md)), por **nuk janë provuar me shërbimin e saj dhe programi nuk është i certifikuar**. Para përdorimit të vërtetë duhen:
 
-1. certifikimi i programit te ATK-ja, prej nga vjen «Application ID»;
-2. numri fiskal i biznesit nga EDI, dhe numri i degës e i arkës;
-3. prova në gjendjen «Provë», me kontrollin e një kontabilisti.
+1. certifikimi i programit te ATK-ja; kodi që jep ajo dhe NUI i zhvilluesit shkruhen te `.env` i serverit (`FISCAL_APP_ID`, `FISCAL_DEVELOPER`) dhe vlejnë për të gjitha marketet;
+2. te çdo market: emri i tatimpaguesit, numri i TVSH-së, numri i fiskalizimit nga EDI, numri i njësisë nga regjistri;
+3. regjistrimi i çdo arke nga kompjuteri ku punon.
 
-Çelësi me të cilin nënshkruhen kuponët krijohet në pajisjen e arkës dhe nuk del prej saj. Kur ndërrohet kompjuteri i arkës, regjistrohet përsëri.
+Kuponi shkon te ATK-ja para se të printohet. Kur ajo nuk përgjigjet, del me «OFFLINE» dhe dërgohet vetë më vonë; kur e refuzon, nuk printohet dhe arsyeja shihet te arka. Me gjendjen «I vërtetë», një pajisje e paregjistruar nuk shet.
+
+Çelësi me të cilin nënshkruhen kuponët krijohet në pajisjen e arkës dhe nuk del prej saj. Kur ndërrohet kompjuteri i arkës, ose numri i njësisë, arka regjistrohet përsëri.
 
 **Printeri:** te Cilësimet zgjidhni printerin e pajisjes (USB, Bluetooth) ose një printer termik në rrjet me IP (ESC/POS, porta 9100), i cili hap edhe sirtarin e parave.
 

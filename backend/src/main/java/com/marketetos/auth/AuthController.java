@@ -18,6 +18,9 @@ public class AuthController {
     /** Kufi i përgjithshëm për llogari, kundër tentimeve nga shumë vende njëherësh; ai i zakonshmi është te {@link LoginGuard}. */
     private static final int MAX_FAILS = 50;
     private final Db db;
+    private final Audit audit;
+    private final Once once;
+    private final AppProps props;
     private final SessionService sessions;
     private final PasswordEncoder encoder;
     private final Passwords passwords;
@@ -27,8 +30,11 @@ public class AuthController {
     private final MailService mail;
     private final String dummyHash;
 
-    AuthController(Db db, SessionService sessions, PasswordEncoder encoder, Passwords passwords, LoginGuard guard, Reauth reauth, Factors factors, MailService mail) {
+    AuthController(Db db, SessionService sessions, PasswordEncoder encoder, Passwords passwords, LoginGuard guard, Reauth reauth, Factors factors, MailService mail, Audit audit, Once once, AppProps props) {
+        this.props = props;
         this.db = db;
+        this.audit = audit;
+        this.once = once;
         this.sessions = sessions;
         this.encoder = encoder;
         this.passwords = passwords;
@@ -40,7 +46,8 @@ public class AuthController {
     }
 
     /** device: shenja e pajisjes së besuar; trust: mos e kërko kodin këtu për 30 ditë. */
-    public record Login(@NotBlank @Size(max = 60) String username, @NotBlank @Size(max = 72) String password, @Size(max = 20) String code, @Size(max = 80) String ticket, @Size(max = 80) String device, Boolean trust) {}
+    public record Login(@NotBlank @Size(max = 60) String username, @NotBlank @Size(max = 72) String password, @Size(max = 20) String code, @Size(max = 80) String ticket, @Size(max = 80) String device, Boolean trust, @Size(max = 60) String where) {}
+    public record Entered(@Size(max = 60) String where) {}
     public record Confirm(@NotBlank @Size(max = 20) String code) {}
     public record Secret(@NotBlank @Size(max = 72) String password, @Size(max = 20) String code, @Size(max = 80) String ticket) {}
     public record Email(@NotBlank @Size(max = 72) String password, @Size(max = 20) String code, @Size(max = 80) String ticket,
@@ -56,8 +63,7 @@ public class AuthController {
                 select u.id, u.business_id, u.username, u.full_name, u.password_hash, u.active, u.locked_until, u.totp_secret, u.email, u.temp_until, b.status
                 from users u left join businesses b on b.id = u.business_id where lower(u.username) = lower(:n)""", "n", name);
         if (blocked) {
-            found.filter(u -> u.id("businessId") != null).ifPresent(u -> db.exec("insert into audit_log (business_id, user_id, user_name, action, entity_id, summary) values (:b, :u, :n, 'staff.locked', :u, :t)",
-                    "b", u.id("businessId"), "u", u.id("id"), "n", u.str("fullName"), "t", "Kyçja te llogaria «" + u.str("username") + "» u bllokua për 10 minuta pas shumë fjalëkalimeve të gabuara nga " + ip));
+            found.filter(u -> u.id("businessId") != null).ifPresent(u -> audit.log(u.id("businessId"), u.id("id"), u.str("fullName"), "staff.locked", u.id("id"), "Kyçja te llogaria «" + u.str("username") + "» u bllokua për 10 minuta pas shumë fjalëkalimeve të gabuara nga " + ip));
             throw LoginGuard.locked();
         }
         boolean locked = found.map(u -> u.time("lockedUntil")).filter(t -> t.isAfter(Instant.now())).isPresent();
@@ -92,8 +98,22 @@ public class AuthController {
         if (u.time("tempUntil") != null && u.time("tempUntil").isBefore(Instant.now())) throw ApiException.forbidden("Fjalëkalimi i përkohshëm ka skaduar. Kërkojini administratorit një të ri.");
         db.exec("update users set failed_logins = 0, locked_until = null, last_login_at = now() where id = :id", "id", u.id("id"));
         var out = new HashMap<String, Object>(Map.of("token", sessions.create(u.id("id"), u.id("businessId"), req.getHeader("User-Agent"))));
+        if (u.id("businessId") != null) audit.log(u.id("businessId"), u.id("id"), u.str("fullName"), "staff.login", u.id("id"), "Hyri në program" + at(in.where()));
         if (second && Boolean.TRUE.equals(in.trust())) out.put("device", factors.trust(u));
         return out;
+    }
+
+    private static String at(String device) { return device == null || device.isBlank() ? "" : " te pajisja «" + device.trim() + "»"; }
+
+    /** Ndërrimi i punëtorit me PIN bëhet në pajisje: këtu vetëm shënohet, edhe kur ka ndodhur pa internet. */
+    @Access(kind = Kind.SIGNED_IN)
+    @org.springframework.transaction.annotation.Transactional
+    @PostMapping("/entered")
+    public Map<String, Object> entered(@Valid @RequestBody Entered in) {
+        return once.run(() -> {
+            if (Ctx.user().businessId() != null) audit.log("staff.login", null, Ctx.user().id(), "Hyri me PIN" + at(in.where()));
+            return Map.of("ok", true);
+        });
     }
 
     /** Kod me email si hap i dytë i kyçjes: vetëm pasi fjalëkalimi është i saktë. */
@@ -115,7 +135,7 @@ public class AuthController {
 
     private void note(String action, String text) {
         CurrentUser u = Ctx.user();
-        if (u.businessId() != null) db.exec("insert into audit_log (business_id, user_id, user_name, action, entity_id, summary) values (:b, :u, :n, :a, :u, :t)", "b", u.businessId(), "u", u.id(), "n", u.name(), "a", action, "t", text);
+        if (u.businessId() != null) audit.log(u.businessId(), u.id(), u.name(), action, u.id(), text);
     }
 
     private void tell(String to, String subject, String text) { mail.later(to, subject, "Llogaria «" + Ctx.user().username() + "»: " + text + "\n\nNëse nuk e bëtë ju, ndryshojeni menjëherë fjalëkalimin dhe telefononi administratorin."); }
@@ -209,6 +229,7 @@ public class AuthController {
     @Access(kind = Kind.PUBLIC)
     @PostMapping("/logout")
     public Map<String, Object> logout(HttpServletRequest req) {
+        sessions.authenticate(req).filter(u -> u.businessId() != null).ifPresent(u -> audit.log(u.businessId(), u.id(), u.name(), "staff.logout", u.id(), "Doli nga programi"));
         SessionService.token(req).ifPresent(sessions::delete);
         return Map.of("ok", true);
     }
@@ -236,6 +257,7 @@ public class AuthController {
         out.put("username", u.username());
         out.put("kind", u.kind());
         out.put("permissions", u.permissions());
+        out.put("staffNo", db.one("select staff_no from users where id = :id", "id", u.id()).get("staffNo"));
         out.put("mustChangePassword", u.mustChangePassword());
         out.put("subscriptionExpired", u.subscriptionExpired());
         var own = self();
@@ -247,9 +269,12 @@ public class AuthController {
         out.put("mailReady", mail.ready());
         if (u.businessId() != null) {
             out.put("utcOffset", java.time.ZoneId.of(u.timezone()).getRules().getOffset(Instant.now()).getTotalSeconds());
-            out.put("business", db.one("""
-                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id, md5(logo) as logo_hash
-                    from businesses where id = :id""", "id", u.businessId()));
+            var b = db.one("""
+                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id, legal_name, vat_number, md5(logo) as logo_hash
+                    from businesses where id = :id""", "id", u.businessId());
+            if (props.fiscalAppId() != null) b.put("fiscalAppId", props.fiscalAppId());
+            b.put("fiscalDeveloper", props.fiscalDeveloper());
+            out.put("business", b);
             out.put("stores", db.list("select id, name, address, phone, city, fiscal_branch from stores where id = any(:ids) order by created_at",
                     "ids", u.stores().toArray(UUID[]::new)));
         }

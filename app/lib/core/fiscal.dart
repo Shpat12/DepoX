@@ -6,6 +6,7 @@ import 'package:pointycastle/export.dart';
 import 'package:uuid/uuid.dart';
 
 import 'api.dart' show Fail;
+import 'dates.dart';
 import 'json.dart';
 import 'local.dart';
 import 'money.dart';
@@ -151,6 +152,24 @@ class FiscalKey {
   }
 }
 
+/// Njësitë matëse sipas listës së ATK-së; ato që nuk janë aty dërgohen me emrin e tyre.
+const _units = {'copë': 'CP', 'kg': 'KGN', 'g': 'GRM', 'l': 'LTR', 'pako': 'PK', 'm': 'LM', 'arkë': 'XBX', 'kuti': 'XBX', 'palë': 'PAL', 'set': 'SET', 'm2': 'MTS', 'm3': 'MTV', 'ton': 'TN'};
+String unitCode(String unit) => _units[unit.trim().toLowerCase()] ?? unit;
+
+/// Kategoritë e ATK-së që i duhen një marketi. «PM» është kodi i saj për miellin, edhe pse e njëjta shkronjë del edhe te pajisjet mjekësore.
+const kKinds = {
+  'AU': 'Artikuj ushqimorë', 'PJA': 'Pije joalkoolike', 'PAL': 'Pije alkoolike', 'DUH': 'Duhan', 'PP': 'Pemë dhe perime', 'MPM': 'Mish dhe produkte të mishit', 'PM': 'Produkte të miellit (bukë, byrek)',
+  'KO': 'Kozmetikë', 'PS': 'Pajisje shtëpiake', 'PE': 'Pajisje elektronike', 'VM': 'Veshmbathje', 'PPP': 'Produkte të plastikës', 'PBS': 'Prodhimi bimor dhe shtazor (lule, ushqim për kafshë)', 'BM': 'Barna mjekësore',
+  'MN': 'Materiale ndërtimore', 'SDG': 'Shtyp dhe dizajn grafik', 'UR': 'Ushqime restoranti', 'ST': 'Shërbime të tjera', 'TT': 'Të tjera',
+};
+final _guess = [
+  (RegExp('duhan|cigar'), 'DUH'), (RegExp('(?<!jo)alkool|birr|ver[ëe](?![a-z])|raki|uiski|vodk'), 'PAL'), (RegExp('pije|l[ëe]ng|uj[ëe](?![a-z])|kafe|[çc]aj'), 'PJA'), (RegExp('pem[ëe]|perime|frut'), 'PP'), (RegExp('mish|sallam|suxhuk|pul[ëe]'), 'MPM'),
+  (RegExp('buk[ëe]|miell|furr|byrek'), 'PM'), (RegExp('kozmetik|higjien|parfum|shampo'), 'KO'), (RegExp('ushqim|bulmet|qum[ëe]sht|djath|[ëe]mb[ëe]lsi|[çc]okoll|ngrir|konserv|vaj|sheqer|vez[ëe]|akullor'), 'AU'), (RegExp('veshje|rrob|k[ëe]puc'), 'VM'),
+];
+
+/// Kodi i kategorisë: ai që zgjodhi pronari, ose sipas emrit të saj.
+String kindCode(String? chosen, String? category) => chosen ?? (category == null ? 'TT' : _guess.where((g) => g.$1.hasMatch(category.toLowerCase())).firstOrNull?.$2 ?? 'TT');
+
 /// Norma e TVSH-së si shkronjë: A e liruar, C 0%, D 8%, E 18%.
 String rateLetter(double rate, {required bool registered}) => !registered
     ? 'A'
@@ -171,27 +190,39 @@ class Fiscal {
   static String _k(String register) => 'fiscal:$register';
   J? device(String register) => local.json(_k(register)) == null ? null : J.of(local.json(_k(register)));
 
-  /// [serverKey] është çelësi që njeh serveri për këtë arkë: nëse një pajisje tjetër e ka marrë vendin, kjo nuk lëshon më kuponë.
-  FiscalState state(J business, String? register, {String? serverKey}) {
+  /// [reg]: arka siç e njeh serveri. Nëse një pajisje tjetër e ka marrë vendin, ose arka duhet regjistruar përsëri, kjo nuk lëshon më kuponë.
+  FiscalState state(J business, String? register, {J? reg}) {
     final mode = business.sn('fiscalMode') ?? 'off';
     if (mode == 'off') return FiscalState.off;
     final d = register == null ? null : device(register);
-    return d == null || d.s('mode') != mode || (serverKey != null && serverKey != d.s('public')) ? FiscalState.missing : FiscalState.ready;
+    return d == null || d.s('mode') != mode || !d.has('serial') || (reg != null && reg.m.containsKey('fiscalKey') && reg.sn('fiscalKey') != d.s('public')) ? FiscalState.missing : FiscalState.ready;
   }
 
   /// Arka fiskale e kësaj pajisjeje në një pikë; null kur pajisja nuk është e regjistruar aty.
   String? registerIn(J business, String store) {
     final c = local.catalog(store), all = c == null ? const <J>[] : J.of(c).l('registers'), id = local.get('register:$store');
     final r = all.where((r) => r.s('id') == id).firstOrNull ?? (all.length == 1 ? all.first : null);
-    return r != null && state(business, r.s('id'), serverKey: r.sn('fiscalKey')) == FiscalState.ready ? r.s('id') : null;
+    return r != null && state(business, r.s('id'), reg: r) == FiscalState.ready ? r.s('id') : null;
   }
 
-  void save(String register, {required String mode, required FiscalKey key, required int nui, required int branch, required int pos, required int app, required String city, required int seq, String? certificate}) =>
-      local.setJson(_k(register), {'mode': mode, 'sealed': local.vault.sealText(key.secret), 'public': key.public, 'nui': nui, 'branch': branch, 'pos': pos, 'app': app, 'city': city, 'seq': max(seq, device(register)?.i('seq') ?? 0), 'certificate': certificate});
+  /// [serial] jepet nga serveri për çdo regjistrim; [today] janë kuponët që kjo arkë ka lëshuar sot nga një pajisje tjetër.
+  void save(String register, {required String mode, required FiscalKey key, required int nui, required int branch, required int pos, required int app, required String city, required int serial, int today = 0, required DateTime at, String? certificate}) =>
+      local.setJson(_k(register), {'mode': mode, 'sealed': local.vault.sealText(key.secret), 'public': key.public, 'nui': nui, 'branch': branch, 'pos': pos, 'app': app, 'city': city, 'serial': serial, 'seq': 0, 'day': isoDate(at), 'dayNo': today, 'certificate': certificate});
 
-  /// Krijon dhe nënshkruan kuponin. [items]: name, unit, qty, unitPrice, discount, total, vatRate, category.
+  /// Një artikull del në një rresht të vetëm: peshimet e të njëjtit mall mblidhen.
+  static List<J> grouped(List<J> items) {
+    final out = <String, J>{};
+    for (final i in items) {
+      final k = '${i.sn('productId') ?? i.s('name')}|${i.n('unitPrice')}|${i.n('vatRate')}', old = out[k];
+      out[k] = old == null ? i : J({...old.m, 'qty': round3(old.n('qty') + i.n('qty')), for (final f in ['total', 'discount', 'vat', 'returnedQty']) if (old.has(f) || i.has(f)) f: f == 'returnedQty' ? round3(old.n(f) + i.n(f)) : euro(cents(old.n(f)) + cents(i.n(f)))});
+    }
+    return [...out.values];
+  }
+
+  /// Krijon dhe nënshkruan kuponin. [items]: productId, name, unit, qty, unitPrice, discount, total, vatRate, category, fiscalCode. [printed]: del menjëherë në letër.
   /// Për kthimet, [items] kanë edhe «vat»: pjesën e TVSH-së që kthehet.
-  Map<String, dynamic> issue(String register, int type, {required List<J> items, required List<J> payments, required String operator, required bool registered, required DateTime at, int reference = 0}) {
+  Map<String, dynamic> issue(String register, int type, {required List<J> items, required List<J> payments, required String operator, required bool registered, required DateTime at, int reference = 0, bool printed = true}) {
+    items = grouped(items);
     final d = device(register)!;
     if (type != kSale && reference == 0) throw const Fail('Shitja origjinale nuk ka numër kuponi fiskal.');
     final sums = <String, ({int gross, int tax, double rate})>{};
@@ -199,7 +230,7 @@ class Fiscal {
     for (final i in items) {
       final rate = registered ? i.n('vatRate') : 0.0, letter = rateLetter(rate, registered: registered), total = cents(i.n('total')), old = sums[letter];
       sums[letter] = (gross: (old?.gross ?? 0) + total, tax: (old?.tax ?? 0) + (i.has('vat') ? cents(i.n('vat')) : 0), rate: rate);
-      lines.add((name: i.s('name'), price: (i.n('unitPrice') * 10000).round(), unit: i.s('unit'), qty: i.n('qty'), total: total, rate: letter, type: i.sn('category') ?? 'Mall'));
+      lines.add((name: i.s('name'), price: (i.n('unitPrice') * 10000).round(), unit: unitCode(i.s('unit')), qty: i.n('qty'), total: total, rate: letter, type: kindCode(i.sn('fiscalCode'), i.sn('category'))));
     }
     final byLine = items.every((i) => i.has('vat'));
     final groups = <FGroup>[
@@ -209,9 +240,9 @@ class Fiscal {
           return (rate: e.key, net: e.value.gross - tax, tax: tax);
         }(),
     ];
-    final seq = d.i('seq') + 1;
+    final seq = d.i('seq') + 1, day = isoDate(at.toLocal()), dayNo = d.s('day') == day ? d.i('dayNo') + 1 : 1;
     final c = Coupon(
-      nui: d.i('nui'), no: number(seq, d.i('branch'), d.i('pos')), branch: d.i('branch'), city: d.s('city'), operator: operator, pos: d.i('pos'), app: d.i('app'), verification: const Uuid().v4().replaceAll('-', '').substring(0, 16).toUpperCase(),
+      nui: d.i('nui'), no: number(d.i('serial'), seq), branch: d.i('branch'), city: d.s('city'), operator: operator, pos: d.i('pos'), app: d.i('app'), verification: const Uuid().v4().replaceAll('-', '').substring(0, 16).toUpperCase(),
       type: type, time: at.millisecondsSinceEpoch ~/ 1000, items: lines, groups: groups, reference: reference, discount: items.fold(0, (a, i) => a + cents(i.n('discount'))),
       payments: [for (final p in payments) if (p.n('amount') > 0) (_pay[p.s('method')] ?? 6, cents(p.n('amount')))],
     );
@@ -219,13 +250,13 @@ class Fiscal {
     if (secret == null) throw const Fail('Çelësi fiskal i kësaj arke nuk hapet. Regjistrojeni përsëri arkën te Cilësimet.');
     final key = FiscalKey.of(secret), details = base64Encode(c.pos_()), citizen = base64Encode(c.citizen()), signature = key.sign(details), qr = '$citizen|${key.sign(citizen)}';
     // Numri shpenzohet para se kuponi të përdoret: më mirë një vrimë në numërim sesa dy kuponë me të njëjtin numër.
-    local.setJson(_k(register), {...d.m, 'seq': seq});
+    local.setJson(_k(register), {...d.m, 'seq': seq, 'day': day, 'dayNo': dayNo});
     return {
       'id': const Uuid().v4(), 'registerId': register, 'type': type, 'no': c.no, 'reference': reference, 'verificationNo': c.verification, 'total': euro(c.total), 'vat': euro(c.tax), 'mode': d.s('mode'),
-      'issuedAt': at.toUtc().toIso8601String(), 'details': details, 'signature': signature, 'qr': qr,
+      'issuedAt': at.toUtc().toIso8601String(), 'details': details, 'signature': signature, 'qr': qr, 'dayNo': dayNo, 'branch': d.i('branch'), 'pos': d.i('pos'), 'printed': printed,
     };
   }
 
-  /// Numri i kuponit është i vetëm në krejt biznesin edhe kur arkat punojnë pa internet: radha, dega dhe arka.
-  static int number(int seq, int branch, int pos) => seq * 10000 + branch * 100 + pos;
+  /// Numri i kuponit është i vetëm në krejt biznesin edhe kur arkat punojnë pa internet: numri i regjistrimit dhe radha, p.sh. 1000000321.
+  static int number(int serial, int seq) => serial * 1000000000 + seq;
 }

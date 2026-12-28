@@ -33,12 +33,12 @@ public class SaleController {
         Ctx.store(storeId);
         var out = new LinkedHashMap<String, Object>();
         out.put("products", db.list("""
-                select p.id, p.name, p.category_id, (select c.name from categories c where c.id = p.category_id) as category, p.unit, p.sale_price, p.vat_rate, p.scale_code, p.quick, p.price_at, coalesce(s.qty, 0) as qty,
+                select p.id, p.name, p.category_id, (select c.name from categories c where c.id = p.category_id) as category, (select c.fiscal_code from categories c where c.id = p.category_id) as fiscal_code, p.unit, p.sale_price, p.vat_rate, p.scale_code, p.quick, p.price_at, coalesce(s.qty, 0) as qty,
                   coalesce((select array_agg(b.barcode) from product_barcodes b where b.product_id = p.id), '{}') as barcodes
                 from products p left join stock s on s.product_id = p.id and s.store_id = :s where p.active order by p.name""", "s", storeId));
         out.put("categories", db.list("select id, name from categories order by name"));
         out.put("registers", db.list("""
-                select r.id, r.name, r.fiscal_key, sh.id as shift_id, sh.opened_at, u.full_name as opened_by from registers r
+                select r.id, r.name, r.fiscal_key, r.fiscal_serial, sh.id as shift_id, sh.opened_at, u.full_name as opened_by from registers r
                 left join shifts sh on sh.register_id = r.id and sh.closed_at is null left join users u on u.id = sh.opened_by
                 where r.store_id = :s and r.active order by r.name""", "s", storeId));
         out.put("customers", !Ctx.can(Perm.CREDIT) ? List.of() : db.list("""
@@ -64,7 +64,8 @@ public class SaleController {
         String where = " from sales s where s.store_id = any(:stores) and " + Range.on("s.sold_at") + """
                  and (:u::uuid is null or s.user_id = :u::uuid)
                  and ((:h1 <= 0 and :h2 >= 24) or (extract(hour from s.sold_at at time zone :tz) >= :h1 and extract(hour from s.sold_at at time zone :tz) < :h2))
-                 and (:st = '' or (:st = 'returned' and exists (select from returns r where r.sale_id = s.id)) or s.status = :st)
+                 and (:st = '' or (:st = 'returned' and exists (select from returns r where r.sale_id = s.id)) or (:st = 'uncouponed' and exists (select from sales x where x.id = s.id and """ + FiscalService.MISSING + """
+                 )) or s.status = :st)
                  and (:m = '' or exists (select from sale_payments p where p.sale_id = s.id and p.method = :m))
                  and (:q = '' or s.number = :n::bigint or exists (select from sale_items i where i.sale_id = s.id and i.name ilike :like))""";
         Object[] p = {"stores", Ctx.stores(storeId), "from", r.from(), "to", r.to(), "tz", Range.tz(), "u", who, "st", status, "m", method, "q", q.trim(), "n", number, "h1", fromHour, "h2", toHour,
@@ -101,12 +102,14 @@ public class SaleController {
         var parts = new LinkedHashMap<String, List<Db.Row>>();
         parts.put("items", db.list("select sale_id, id, product_id, name, unit, qty, unit_price, discount, total, vat_rate, vat, returned_qty from sale_items where sale_id = any(:ids) order by name, id", "ids", ids));
         parts.put("payments", db.list("select sale_id, method, amount from sale_payments where sale_id = any(:ids)", "ids", ids));
-        parts.put("returns", db.list("select r.sale_id, r.id, r.created_at, r.total, r.method, r.reason, r.restock, u.full_name as user_name from returns r join users u on u.id = r.user_id where r.sale_id = any(:ids) order by r.created_at", "ids", ids));
-        parts.put("coupons", db.list("select sale_id, type, coupon_no as no, reference_no as reference, verification_no, qr, status, transaction_no, mode, issued_at from fiscal_coupons where sale_id = any(:ids) order by issued_at", "ids", ids));
+        parts.put("returns", db.list("select r.sale_id, r.id, r.created_at, r.total, r.method, r.reason, r.restock, u.full_name as user_name, u.staff_no from returns r join users u on u.id = r.user_id where r.sale_id = any(:ids) order by r.created_at", "ids", ids));
+        parts.put("returnItems", db.list("select r.sale_id, i.return_id, i.sale_item_id, i.qty, i.total from return_items i join returns r on r.id = i.return_id where r.sale_id = any(:ids) order by i.id", "ids", ids));
+        parts.put("coupons", db.list("select sale_id, type, coupon_no as no, reference_no as reference, verification_no, qr, status, transaction_no, mode, issued_at, id, return_id, day_no, offline, printed, error, pos, branch from fiscal_coupons where sale_id = any(:ids) and status <> 'replaced' order by issued_at", "ids", ids));
         var by = new HashMap<String, Map<Object, List<Db.Row>>>();
         parts.forEach((k, rows) -> by.put(k, rows.stream().collect(java.util.stream.Collectors.groupingBy(r -> r.remove("saleId")))));
         return db.list("""
-                select s.*, u.full_name as user_name, st.name as store, r.name as register, c.name as customer, v.full_name as voided_by_name, sh.closed_at as shift_closed_at
+                select s.*, exists (select from sales x where x.id = s.id and """ + FiscalService.MISSING + """
+                ) as coupon_due, u.full_name as user_name, u.staff_no, v.staff_no as voided_by_no, st.name as store, r.name as register, c.name as customer, v.full_name as voided_by_name, sh.closed_at as shift_closed_at
                 from sales s join users u on u.id = s.user_id join stores st on st.id = s.store_id join registers r on r.id = s.register_id
                 join shifts sh on sh.id = s.shift_id left join customers c on c.id = s.customer_id left join users v on v.id = s.voided_by where s.id = any(:ids) order by s.sold_at desc""", "ids", ids).stream().map(s -> {
             Map<String, Object> out = new LinkedHashMap<>(s);

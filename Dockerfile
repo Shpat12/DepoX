@@ -10,7 +10,8 @@ COPY app/assets/ocr /app/assets/ocr
 RUN mvn -q -DskipTests package
 
 FROM eclipse-temurin:21-jre
-RUN useradd --system --uid 10001 app
+# /historia i takon programit edhe kur bosh: vëllimi i Docker-it e merr pronësinë nga këtu.
+RUN useradd --system --uid 10001 app && install -d -o app -m 700 /historia
 WORKDIR /app
 COPY --from=server /srv/target/marketetos.jar app.jar
 COPY --from=server /srv/native native

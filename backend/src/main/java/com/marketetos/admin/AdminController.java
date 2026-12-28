@@ -18,13 +18,15 @@ import java.util.*;
 @Transactional
 public class AdminController {
     private final Db db;
+    private final Audit audit;
     private final Once once;
     private final BusinessSetup setup;
     private final Passwords passwords;
     private final com.marketetos.auth.MailService mail;
 
-    public AdminController(Db db, Once once, BusinessSetup setup, Passwords passwords, com.marketetos.auth.MailService mail) {
+    public AdminController(Db db, Once once, BusinessSetup setup, Passwords passwords, com.marketetos.auth.MailService mail, Audit audit) {
         this.db = db;
+        this.audit = audit;
         this.once = once;
         this.setup = setup;
         this.passwords = passwords;
@@ -100,7 +102,7 @@ public class AdminController {
                 + (drop ? ", totp_secret = null, totp_pending = null, totp_codes = '{}'" : "") + " where id = :u", "h", passwords.hash(in.password(), o.str("username")), "u", o.id("id"));
         db.exec("delete from sessions where user_id = :u", "u", o.id("id"));
         String what = "Vendosi fjalëkalim të përkohshëm për pronarin" + (drop ? " dhe fiku kyçjen me dy hapa" : "");
-        db.exec("insert into audit_log (business_id, user_id, user_name, action, entity_id, summary) values (:b, :a, 'Super Admin', 'staff.password', :u, :t)", "b", id, "a", Ctx.user().id(), "u", o.id("id"), "t", what);
+        audit.log(id, Ctx.user().id(), "Super Admin", "staff.password", o.id("id"), what);
         mail.later(o.str("email"), "Administratori rivendosi fjalëkalimin", "Llogaria «" + o.str("username") + "» mori fjalëkalim të përkohshëm nga administratori" + (drop ? ", dhe kyçja me dy hapa u fik" : "") + ".\n\nNëse nuk e kërkuat ju, telefononi menjëherë administratorin.");
         return Map.of("username", o.str("username"));
     }

@@ -13,6 +13,7 @@ import 'package:printing/printing.dart';
 import 'api.dart' show Fail;
 import 'barcode.dart';
 import 'dates.dart';
+import 'fiscal.dart';
 import 'json.dart';
 import 'local.dart';
 import 'logo.dart';
@@ -23,25 +24,37 @@ const kMethods = {'cash': 'Cash', 'card': 'Kartelë', 'credit': 'Borxh', 'till':
 /// Reklama në fund të çdo fature.
 const kAdvert = ('MarketetOS', 'Program për markete', 'Tel. 043 505 299');
 
-enum PKind { text, rule, qr, logo, edges }
+enum PKind { text, rule, qr, logo, edges, cols, mark, line, hash }
 
 /// Një rresht fature; i njëjti dokument shkon te PDF dhe te printeri termik.
 class PLine {
-  const PLine(this.left, [this.right = '', this.big = false]) : kind = PKind.text, center = false, bold = big, small = false, logo = null;
-  const PLine.bold(this.left, [this.right = '']) : kind = PKind.text, big = false, center = false, bold = true, small = false, logo = null;
-  const PLine.center(this.left, {this.big = false, bool bold = false, this.small = false}) : kind = PKind.text, right = '', center = true, bold = big || bold, logo = null;
-  const PLine.qr(this.left) : kind = PKind.qr, right = '', big = false, center = true, bold = false, small = false, logo = null;
-  const PLine.rule() : kind = PKind.rule, left = '', right = '', big = false, center = false, bold = false, small = false, logo = null;
-  const PLine.logo(Uint8List this.logo) : kind = PKind.logo, left = '', right = '', big = false, center = true, bold = false, small = false;
+  const PLine(this.left, [this.right = '', this.big = false]) : kind = PKind.text, center = false, bold = big, small = false, logo = null, mid = null;
+  const PLine.bold(this.left, [this.right = '']) : kind = PKind.text, big = false, center = false, bold = true, small = false, logo = null, mid = null;
+  const PLine.center(this.left, {this.big = false, bool bold = false, this.small = false}) : kind = PKind.text, right = '', center = true, bold = big || bold, logo = null, mid = null;
+  const PLine.qr(this.left) : kind = PKind.qr, right = '', big = false, center = true, bold = false, small = false, logo = null, mid = null;
+  const PLine.rule() : kind = PKind.rule, left = '', right = '', big = false, center = false, bold = false, small = false, logo = null, mid = null;
+  const PLine.logo(Uint8List this.logo) : kind = PKind.logo, left = '', right = '', big = false, center = true, bold = false, small = false, mid = null;
 
   /// Vija te të dy skajet, për provën e pozicionit.
-  const PLine.edges() : kind = PKind.edges, left = '', right = '', big = false, center = false, bold = false, small = false, logo = null;
+  const PLine.edges() : kind = PKind.edges, left = '', right = '', big = false, center = false, bold = false, small = false, logo = null, mid = null;
+
+  /// Tri kolona: artikulli, sasia dhe çmimi, shuma. Emri që nuk zë në kolonën e vet merr rreshtin e vet.
+  const PLine.cols(this.left, String this.mid, this.right) : kind = PKind.cols, big = false, center = false, bold = false, small = false, logo = null;
+
+  /// Shenja e ministrisë: 19 mm, brenda 15–20 mm që kërkon ATK-ja.
+  const PLine.mark(Uint8List this.logo) : kind = PKind.mark, left = '', right = '', big = false, center = true, bold = false, small = false, mid = null;
+
+  /// Vijë e plotë, dhe vija me «#» si te shembujt e ATK-së.
+  const PLine.line() : kind = PKind.line, left = '', right = '', big = false, center = false, bold = false, small = false, logo = null, mid = null;
+  const PLine.hash() : kind = PKind.hash, left = '', right = '', big = false, center = false, bold = false, small = false, logo = null, mid = null;
   final PKind kind;
   final String left, right;
+  final String? mid;
   final bool big, center, bold, small;
   final Uint8List? logo;
 }
 
+/// Fatura e zakonshme, kur marketi nuk lëshon kupon fiskal me këtë program.
 List<PLine> receiptLines(J r, J b, J? store, {Uint8List? logo}) {
   // Si në server: mblidhen rreshtat e së njëjtës normë, pastaj rrumbullakohet një herë.
   final vat = <double, int>{};
@@ -53,7 +66,6 @@ List<PLine> receiptLines(J r, J b, J? store, {Uint8List? logo}) {
   }
   final cash = r.l('payments').where((p) => p.s('method') == 'cash').fold(0.0, (a, p) => a + p.n('amount'));
   final change = r.has('tendered') ? r.n('tendered') - cash : 0.0;
-  final fiscal = r.has('fiscal') ? r.j('fiscal') : r.l('coupons').where((c) => c.i('type') == 1).firstOrNull;
   String? pick(String k) => store?.sn(k) ?? b.sn(k);
   return [
     if (logo != null) PLine.logo(logo),
@@ -79,19 +91,111 @@ List<PLine> receiptLines(J r, J b, J? store, {Uint8List? logo}) {
     for (final p in r.l('payments')) PLine(kMethods[p.s('method')] ?? '', money(p.n('amount'))),
     if (change > 0.004) ...[PLine('Dhënë', money(r.n('tendered'))), PLine.bold('Kusuri', money(change))],
     const PLine.rule(),
-    if (fiscal != null) ...[
-      PLine.center(fiscal.s('mode') == 'live' ? 'KUPON FISKAL' : 'PROVË E KUPONIT FISKAL'),
-      PLine('Nr. i kuponit', '${fiscal.i('no')}'),
-      PLine('Nr. i verifikimit', fiscal.s('verificationNo')),
-      PLine.qr(fiscal.s('qr')),
-      const PLine.rule(),
-    ],
     if (b.sn('receiptFooter') case final f?) PLine.center(f),
-    if (fiscal?.s('mode') != 'live') const PLine.center('Ky dokument nuk është kupon fiskal', small: true),
+    const PLine.center('Ky dokument nuk është kupon fiskal', small: true),
     const PLine.rule(),
     PLine.center(kAdvert.$1, bold: true),
     PLine.center(kAdvert.$2, small: true),
     PLine.center(kAdvert.$3, bold: true),
+  ];
+}
+
+/// Numrat në kupon shkruhen me pikë, si te shembujt e ATK-së.
+String _dot(double v) => v.toStringAsFixed(2);
+String _many(double v) => v.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+String _when(String iso) {
+  final d = DateTime.parse(iso).toLocal();
+  String p(int n) => '$n'.padLeft(2, '0');
+  return '${p(d.day)}/${p(d.month)}/${d.year} ${p(d.hour)}:${p(d.minute)}';
+}
+
+const _paid = {'cash': 'KESH', 'card': 'POS', 'credit': 'BORXH'};
+
+/// Kuponi fiskal sipas shtojcës «F» të kërkesave të ATK-së: i rregullt, kthim ose anulim.
+/// [sale]: shitja me artikujt dhe pagesat; [coupon]: kuponi që printohet; [back]: kthimi (artikujt e kthyer, dhe sa ishte kthyer më herët te «earlier»).
+List<PLine> couponLines(J sale, J coupon, J b, J? store, {Uint8List? logo, Uint8List? mark, bool copy = false, J? back}) {
+  final registered = b.b('vatRegistered'), type = coupon.i('type'), live = coupon.s('mode') == 'live', items = Fiscal.grouped(sale.l('items'));
+  final sold = type == kSale ? null : sale.l('coupons').where((c) => c.i('type') == kSale).firstOrNull;
+  String? pick(String k) => store?.sn(k) ?? b.sn(k);
+  String letter(J i) => rateLetter(registered ? i.n('vatRate') : 0, registered: registered);
+  final sums = <String, ({int gross, double rate})>{};
+  for (final i in items) {
+    final k = letter(i), old = sums[k];
+    sums[k] = (gross: (old?.gross ?? 0) + cents(i.n('total')), rate: registered ? i.n('vatRate') : 0);
+  }
+  final rates = [for (final e in (sums.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))) (letter: e.key, rate: e.value.rate, tax: vatIn(e.value.gross, e.value.rate))];
+  final total = cents(sale.n('total')), tax = rates.fold(0, (a, r) => a + r.tax);
+  final who = type == kSale ? (sale.sn('cashier') ?? sale.s('userName'), sale.sn('staffNo')) : type == kCancel ? (sale.s('voidedByName'), sale.sn('voidedByNo')) : (back!.s('userName'), back.sn('staffNo'));
+  List<PLine> list(List<J> l, {bool minus = false}) => [
+        for (final i in l) ...[
+          PLine.cols(i.s('name').toUpperCase(), '${_many(i.n('qty'))} X ${_dot(i.n('unitPrice'))}', '${minus ? '-' : ''}${_dot(i.n('total') + (minus ? 0 : i.n('discount')))} ${letter(i)}'),
+          if (!minus && i.n('discount') > 0)
+            () {
+              final of = i.n('total') + i.n('discount'), pct = (i.n('discount') / of * 100).round();
+              // Përqindja shkruhet vetëm kur është ajo që u zbrit vërtet.
+              return PLine('Ulje${(cents(of) * pct / 100).round() == cents(i.n('discount')) ? ' $pct%' : ''}', '-${_dot(i.n('discount'))}  ');
+            }(),
+        ],
+      ];
+  final change = sale.has('tendered') ? cents(sale.n('tendered')) - cents(sale.l('payments').where((p) => p.s('method') == 'cash').fold(0.0, (a, p) => a + p.n('amount'))) : 0;
+  final returned = back == null ? const <J>[] : Fiscal.grouped(back.l('items'));
+  final title = switch (type) { kCancel => 'KUPON FISKAL I ANULUAR', kReturn => 'KUPON FISKAL KTHIMI', _ => 'KUPON FISKAL' };
+  return [
+    if (copy) const PLine.center('KOPJE E KUPONIT', big: true),
+    if (logo != null) PLine.logo(logo),
+    PLine.center(b.s('name').toUpperCase(), big: true),
+    PLine.center('TATIMPAGUESI: ${(b.sn('legalName') ?? b.s('name')).toUpperCase()}'),
+    if (store != null) PLine.center('EMRI I NJËSISË: ${store.s('name').toUpperCase()}'),
+    if (pick('address') case final a?) PLine.center('ADRESA E NJËSISË: ${a.toUpperCase()}'),
+    if (store?.sn('city') case final c?) PLine.center('VENDI: ${c.toUpperCase()}'),
+    if (pick('phone') case final p?) PLine.center('TELEFONI: $p'),
+    PLine.center('NF-NUI: ${b.s('taxNumber')}', bold: true),
+    if (registered && b.has('vatNumber')) PLine.center('NUMRI I TVSH-SË: ${b.s('vatNumber')}', bold: true),
+    const PLine.hash(),
+    PLine('', 'EMRI I PUNËTORIT: ${who.$1.toUpperCase()}${who.$2 == null ? '' : ' (Nr. ${who.$2!.padLeft(2, '0')})'}'),
+    if (!live) const PLine.center('PROVË', big: true),
+    PLine.center(title, big: true),
+    if (coupon.b('offline')) const PLine.center('* * *  OFFLINE  * * *', big: true),
+    if (type != kSale) PLine.center('KUPON FISKAL NR. ${coupon.i('reference')}'),
+    if (sold != null) PLine.center('DATË: ${_when(sold.s('issuedAt'))}'),
+    if (type == kCancel) PLine.center('ARSYEJA E ANULIMIT: ${sale.s('voidReason').toUpperCase()}'),
+    if (sale.sn('customer') case final c?) PLine('KLIENTI', c),
+    if (sale.sn('paperNo') case final n?) PLine('KUPONI NGA BLLOKU', n),
+    const PLine.cols('ARTIKULLI', 'SASIA X ÇMIMI', 'SHUMA'),
+    const PLine.line(),
+    ...list(items),
+    const PLine.line(),
+    PLine('TOTALI PËR PAGESË', '${_dot(euro(total))}€', type != kReturn),
+    if (sale.l('payments').length < 2) PLine('MËNYRA E PAGESËS', _paid[sale.l('payments').firstOrNull?.s('method')] ?? 'KESH')
+    else for (final p in sale.l('payments')) PLine('MËNYRA E PAGESËS: ${_paid[p.s('method')] ?? ''}', '${_dot(p.n('amount'))}€'),
+    if (change > 0 && type == kSale) ...[PLine('DHËNË', '${_dot(sale.n('tendered'))}€'), PLine.bold('KUSURI', '${_dot(euro(change))}€')],
+    if (registered) for (final r in rates) PLine('TVSH ${r.letter} ${_many(r.rate)}%', '${_dot(euro(r.tax))}€'),
+    PLine('TOTALI PA TVSH', '${_dot(euro(total - tax))}€'),
+    if (type == kReturn) ...[
+      const PLine.hash(),
+      const PLine.center('KTHIMI I ARTIKUJVE'),
+      const PLine.hash(),
+      ...list(returned, minus: true),
+      const PLine.line(),
+      PLine('TOTALI I KTHIMIT', '-${_dot(back!.n('total'))}€'),
+      if (back.n('earlier') > 0) PLine('KTHYER MË HERËT', '-${_dot(back.n('earlier'))}€'),
+      if (back.sn('reason') case final x?) PLine('ARSYEJA', x),
+      PLine('TOTALI I MBETUR', '${_dot(euro(total - cents(back.n('total')) - cents(back.n('earlier'))))}€', true),
+    ],
+    const PLine.rule(),
+    PLine('', type == kReturn ? 'ARTIKUJ TË KTHYER - ${returned.length}' : 'ARTIKUJ - ${items.length}'),
+    PLine('${coupon.i('no')}'.padLeft(10, '0')),
+    PLine('DATA DHE ORA', _when(coupon.s('issuedAt'))),
+    PLine('NR. IDENTIFIKUES I SEF', '${coupon.i('branch')}-${b.s('taxNumber').replaceAll(' ', '')}-${coupon.i('pos')}'),
+    PLine.bold('NUIKF: ${coupon.s('verificationNo')}'),
+    PLine.center('KUPON FISKAL DITOR NR. ${'${coupon.i('dayNo')}'.padLeft(4, '0')}'),
+    PLine.qr(coupon.s('qr')),
+    if (mark != null) PLine.mark(mark),
+    const PLine.center('e-kupon', bold: true),
+    if (b.sn('receiptFooter') case final f?) PLine.center(f),
+    if (!live) const PLine.center('Ky dokument nuk është kupon fiskal', small: true),
+    const PLine.rule(),
+    PLine.center('${kAdvert.$1}, ${kAdvert.$3}', small: true),
   ];
 }
 
@@ -120,8 +224,28 @@ Uint8List escPos(List<PLine> lines, {int cols = 48, bool drawer = false, int shi
       o.add([0x1D, 0x21, 0, 0x1B, 0x61, 0, ...cp858('|${' ' * (cols - 2)}|'), 10]);
       continue;
     }
-    if (l.kind == PKind.rule) {
-      o.add([0x1D, 0x21, 0, 0x1B, 0x45, 0, ...cp858('-' * cols), 10]);
+    if (l.kind == PKind.mark) {
+      o.add([0x1B, 0x61, 1, ...logoRaster(l.logo!, cols * 8), 10, 0x1B, 0x61, 0]);
+      continue;
+    }
+    if (const {PKind.rule, PKind.line, PKind.hash}.contains(l.kind)) {
+      o.add([0x1D, 0x21, 0, 0x1B, 0x61, 0, 0x1B, 0x45, 0, ...cp858((l.kind == PKind.hash ? '#' : l.kind == PKind.line ? '_' : '-') * cols), 10]);
+      continue;
+    }
+    if (l.kind == PKind.cols) {
+      o.add([0x1B, 0x61, 0, 0x1D, 0x21, size, 0x1B, 0x45, 0]);
+      final r = cols < 40 ? 10 : 11, m = cols < 40 ? cols - r : 17, left = cols - r - m;
+      if (left < 8 || l.left.length >= left) {
+        var name = l.left;
+        while (name.isNotEmpty) {
+          final cut = min(cols, name.length), space = cut < name.length ? name.substring(0, cut).lastIndexOf(' ') : -1, at = space > cols ~/ 2 ? space : cut;
+          o.add([...cp858(name.substring(0, at)), 10]);
+          name = name.substring(at).trimLeft();
+        }
+        o.add([...cp858(' ' * left + l.mid!.padLeft(left == 0 ? 0 : m).padRight(m) + l.right.padLeft(r)), 10]);
+      } else {
+        o.add([...cp858(l.left.padRight(left) + l.mid!.padLeft(m) + l.right.padLeft(r)), 10]);
+      }
       continue;
     }
     if (l.kind == PKind.qr) {
@@ -138,9 +262,10 @@ Uint8List escPos(List<PLine> lines, {int cols = 48, bool drawer = false, int shi
     }
     final width = l.big ? cols ~/ 2 : cols;
     o.add([0x1B, 0x61, l.center ? 1 : 0, 0x1D, 0x21, l.big ? 0x11 : l.small ? 0 : size, 0x1B, 0x45, l.bold ? 1 : 0]);
-    var left = l.left;
+    var left = l.left, right = l.right;
+    if (right.length > width) (left, right) = ('$left $right'.trim(), ''); // vlera që nuk zë në një rresht thyhet si tekst
     // Teksti i gjatë thyhet; shuma qëndron gjithmonë e plotë në rreshtin e fundit, djathtas.
-    final room = l.right.isEmpty ? width : width - l.right.length - 1;
+    final room = right.isEmpty ? width : width - right.length - 1;
     while (left.length > (room < 1 ? width : room)) {
       final cut = left.length < width ? left.length : width;
       final space = left.substring(0, cut).trimRight().lastIndexOf(' ');
@@ -148,7 +273,7 @@ Uint8List escPos(List<PLine> lines, {int cols = 48, bool drawer = false, int shi
       o.add([...cp858(left.substring(0, at)), 10]);
       left = left.substring(at).trimLeft();
     }
-    o.add([...cp858(l.right.isEmpty ? left : left.padRight(width - l.right.length) + l.right), 10]);
+    o.add([...cp858(right.isEmpty ? left : left.padRight(width - right.length) + right), 10]);
   }
   // Largo letrën nga thika dhe prite.
   o.add([0x1D, 0x21, 0, 0x1B, 0x45, 0, 0x1B, 0x61, 0, 0x1B, 0x64, 4, 0x1D, 0x56, 66, 0]);
@@ -225,6 +350,20 @@ class PrintService {
       );
     }
 
+    pw.Widget cols(PLine l) {
+      final style = pw.TextStyle(fontSize: size), narrow = w < 60 * _mm, own = narrow || l.left.length > 20;
+      final last = pw.SizedBox(width: w * .24, child: pw.Text(l.right, textAlign: pw.TextAlign.right, style: style));
+      pw.Widget fit(String t) => pw.FittedBox(fit: pw.BoxFit.scaleDown, child: pw.Text(t, style: style));
+      return pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: .9), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+        if (own) pw.Text(l.left, style: style),
+        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Expanded(child: own ? pw.SizedBox() : pw.Text(l.left, style: style)),
+          pw.SizedBox(width: w * (narrow ? .5 : .32), child: pw.Center(child: fit(l.mid!))),
+          last,
+        ]),
+      ]));
+    }
+
     doc.addPage(pw.Page(
       pageFormat: PdfPageFormat(at.page, double.infinity, marginLeft: at.left, marginRight: at.page - at.left - w, marginTop: 2 * _mm, marginBottom: 5 * _mm),
       build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, mainAxisSize: pw.MainAxisSize.min, children: [
@@ -234,6 +373,10 @@ class PrintService {
             PKind.qr => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 6), child: pw.Center(child: pw.BarcodeWidget(barcode: Barcode.qrCode(), data: l.left, width: min(w * .82, 46 * _mm), height: min(w * .82, 46 * _mm), drawText: false))),
             PKind.rule => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 4), child: pw.Divider(height: 1, thickness: .7, borderStyle: pw.BorderStyle.dashed)),
             PKind.edges => pw.Container(height: 26, decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(width: 1.4), right: pw.BorderSide(width: 1.4)))),
+            PKind.line => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2), child: pw.Divider(height: 1, thickness: .9)),
+            PKind.hash => pw.Container(height: size, alignment: pw.Alignment.center, child: pw.FittedBox(fit: pw.BoxFit.fitWidth, child: pw.Text('#' * 58, style: pw.TextStyle(fontSize: size * .7)))),
+            PKind.mark => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 3), child: pw.Center(child: pw.Image(pw.MemoryImage(l.logo!), width: 19 * _mm))),
+            PKind.cols => cols(l),
             PKind.text => text(l),
           },
       ]),
@@ -242,6 +385,12 @@ class PrintService {
   }
 
   Future<void> receipt(J r, J business, J? store, {bool drawer = false}) => lines(receiptLines(r, business, store, logo: logo(business.s('id'))), 'Fatura', drawer: drawer);
+
+  /// Shenja «RKS MF» e kuponit fiskal.
+  Uint8List? _mark;
+  Future<Uint8List> mark() async => _mark ??= (await rootBundle.load('assets/sef/rks.png')).buffer.asUint8List();
+
+  Future<List<PLine>> couponPaper(J sale, J coupon, J business, J? store, {bool copy = false, J? back}) async => couponLines(sale, coupon, business, store, logo: logo(business.s('id')), mark: await mark(), copy: copy, back: back);
 
   /// Prova e printerit: vijat anash tregojnë a është fatura brenda letrës.
   Future<void> trial(J business) => lines([

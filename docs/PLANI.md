@@ -40,12 +40,12 @@ Fletorja e borxheve të klientëve me limit · skadencat · sugjerimet për poro
 
 ## Hapat e ardhshëm, sipas rëndësisë
 
-1. **Certifikimi te ATK-ja (Kosovë)**, me krahasimin e kërkesave te [FISKALIZIMI.md](FISKALIZIMI.md). Kodi është gati sipas dokumentimit publik; duhen Application ID, prova me shërbimin e tyre dhe konfirmimi i formatit të nënshkrimit (tani DER).
+1. **Certifikimi te ATK-ja (Kosovë)**, me krahasimin e kërkesave te [FISKALIZIMI.md](FISKALIZIMI.md). Që nga 1.7.0 kodi i ndjek kërkesat në fuqi; duhen kompania, prova me shërbimin e ATK-së, dokumentet e aplikimit dhe konfirmimi i formatit të nënshkrimit (tani DER).
 2. **Prova me pajisje të vërteta**: printer termik, sirtar, skaner dhe peshore në kompjuterin e një marketi.
 3. **Llogaritë e dyqaneve**: Apple Developer dhe Google Play, çelësi i Android-it, certifikata e Windows-it.
 4. Zgjedhja e depos me qira për kopjet, njoftimi me email kur një kopje dështon, kontrolli i sigurisë nga një ekspert i pavarur; lidhja me terminalin e bankës ([KARTELA.md](KARTELA.md), pret dokumentacionin nga banka); njoftimet push për stok, skadencë dhe diferenca.
 5. Idetë e pranuara më 28 dhjetor 2026 ([IDETE.md](IDETE.md)): paratë e javës, kthimi te distributori, numërimi i përditshëm, borxhet dhe të tjera.
-6. 1.7.0, pakoja dhe copa ([PAKOT.md](PAKOT.md)). Më vonë: çmime të ndryshme sipas pikës, karta e besnikërisë.
+6. Pakoja dhe copa ([PAKOT.md](PAKOT.md)). Më vonë: çmime të ndryshme sipas pikës, karta e besnikërisë.
 7. Gjuhë të tjera. Leximi i faturave është ndërtuar ([FATURAT.md](FATURAT.md)), por pret provën me fatura të vërteta.
 8. Klienti e mban sistemin në serverin e vet; aplikacioni për macOS.
 9. **Prova me pajisje të vërteta në Wi-Fi** e punës pa server ([RRJETI-LOKAL.md](RRJETI-LOKAL.md)).

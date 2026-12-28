@@ -16,7 +16,7 @@ import java.util.*;
 class Atk {
     private final AppProps props;
     private final ObjectMapper json;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build();
 
     Atk(AppProps props, ObjectMapper json) {
         this.props = props;
@@ -28,8 +28,8 @@ class Atk {
         String text(String field) { return body == null || !body.hasNonNull(field) ? null : body.get(field).asString(); }
     }
 
-    Answer post(String mode, String path, Object body) throws IOException, InterruptedException {
-        var q = HttpRequest.newBuilder(URI.create((mode.equals("live") ? props.fiscalLiveUrl() : props.fiscalTestUrl()) + path)).timeout(Duration.ofSeconds(15))
+    Answer post(String mode, String path, Object body, Duration limit) throws IOException, InterruptedException {
+        var q = HttpRequest.newBuilder(URI.create((mode.equals("live") ? props.fiscalLiveUrl() : props.fiscalTestUrl()) + path)).timeout(limit)
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
         var r = http.send(q, HttpResponse.BodyHandlers.ofString());
         try {
@@ -41,7 +41,7 @@ class Atk {
 
     private Answer ask(String mode, String path, Map<String, ?> body) {
         try {
-            var r = post(mode, path, body);
+            var r = post(mode, path, body, Duration.ofSeconds(15));
             if (!r.ok()) throw ApiException.conflict("ATK-ja e refuzoi: " + Optional.ofNullable(r.text("error")).orElse("gabim " + r.status()));
             return r;
         } catch (IOException e) {
@@ -55,13 +55,13 @@ class Atk {
     private static long nui(Db.Row b) { return Long.parseLong(b.str("taxNumber").replaceAll("\\s", "")); }
 
     Map<String, String> verify(String mode, Db.Row b, long branch, long pos) {
-        var r = ask(mode, "/ca/verify/" + nui(b), Map.of("fiscalization_no", b.str("fiscalNo"), "pos_id", pos, "branch_id", branch, "application_id", b.lng("fiscalAppId")));
+        var r = ask(mode, "/ca/verify/" + nui(b), Map.of("fiscalization_no", b.str("fiscalNo"), "pos_id", pos, "branch_id", branch, "application_id", b.get("fiscalAppId")));
         if (r.text("business_name") == null || r.text("verification_code") == null) throw ApiException.conflict("Përgjigje e papritur nga ATK-ja.");
         return Map.of("businessName", r.text("business_name"), "verificationCode", r.text("verification_code"));
     }
 
     String certificate(String mode, Db.Row b, long branch, long pos, String name, String code, String csr) {
-        var r = ask(mode, "/ca/signcsr", Map.of("business_name", name, "business_id", nui(b), "branch_id", branch, "verification_code", code, "pos_id", pos, "application_id", b.lng("fiscalAppId"), "csr", csr));
+        var r = ask(mode, "/ca/signcsr", Map.of("business_name", name, "business_id", nui(b), "branch_id", branch, "verification_code", code, "pos_id", pos, "application_id", b.get("fiscalAppId"), "csr", csr));
         if (r.text("signed_certificate") == null) throw ApiException.conflict("Përgjigje e papritur nga ATK-ja.");
         return r.text("signed_certificate");
     }

@@ -32,7 +32,7 @@ class _StaffPageState extends State<StaffPage> with Queries {
       Seg(tab, const [('u', 'Llogaritë'), ('r', 'Rolet')], (v) => setState(() => tab = v)),
       if (tab == 'u')
         Load(users, () => Panel(flush: true, child: Tbl<J>(users.list, [
-              Col('Emri', (u) => two(u.s('fullName'), u.s('username'))), Col('Rolet', (u) => names(u).isEmpty ? '—' : names(u)), Col('Kyçja e fundit', (u) => fmtTime(u.sn('lastLoginAt')), hide: true), Col('Statusi', (u) => Pill(u.b('active') ? 'Aktiv' : 'Joaktiv', u.b('active') ? Tone.good : Tone.bad), right: true),
+              Col('Emri', (u) => two(u.s('fullName'), u.s('username'))), Col('Nr.', (u) => u.s('staffNo'), w: 56, hide: true), Col('Rolet', (u) => names(u).isEmpty ? '—' : names(u)), Col('Kyçja e fundit', (u) => fmtTime(u.sn('lastLoginAt')), hide: true), Col('Statusi', (u) => Pill(u.b('active') ? 'Aktiv' : 'Joaktiv', u.b('active') ? Tone.good : Tone.bad), right: true),
             ], onRow: (u) => u.s('kind') == 'owner' || u.s('id') == session.me.s('id') ? toast('Kjo llogari nuk ndryshohet këtu.') : ready ? user(u) : null)))
       else
         Load(roles, () => Panel(flush: true, child: Tbl<J>(roles.list, [Col('Roli', (r) => r.s('name')), Col('Privilegje', (r) => r.ss('permissions').length, right: true), Col('Punëtorë', (r) => r.i('users'), right: true)], onRow: perms.data == null ? null : role))),

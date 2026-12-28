@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/api.dart';
 import '../core/barcode.dart';
+import '../core/coupon.dart';
 import '../core/dates.dart';
 import '../core/fiscal.dart';
 import '../core/json.dart';
@@ -18,6 +19,8 @@ import '../main.dart';
 import '../scanner.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'fiscal.dart' show refusedCoupons;
+import 'paper.dart';
 import 'shifts.dart';
 
 const _uuid = Uuid();
@@ -90,7 +93,7 @@ class _PosPageState extends State<PosPage> with Wishes {
   bool sheet = false, hadQueue = false;
   Paid? paid;
   final search = TextEditingController(), focus = FocusNode(), cart = ValueNotifier(0);
-  late final Timer timer;
+  late final Timer timer, coupons;
   final store = session.store;
   String get storeId => store.s('id');
   J? get last => local.json(session.own('lastReceipt')) == null ? null : J.of(local.json(session.own('lastReceipt')));
@@ -105,6 +108,10 @@ class _PosPageState extends State<PosPage> with Wishes {
     timer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (api.online.value) load();
     });
+    // Sa kohë presin kuponë, shiriti «OFFLINE» largohet sapo ata të dërgohen.
+    coupons = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (api.online.value && (fiscalNet.value.waiting > 0 || fiscalNet.value.down)) unawaited(lookCoupons(storeId));
+    });
     hadQueue = offline.waiting(session.businessId);
     offline.addListener(_queue);
     lan.changed.addListener(_others);
@@ -115,6 +122,7 @@ class _PosPageState extends State<PosPage> with Wishes {
   @override
   void dispose() {
     timer.cancel();
+    coupons.cancel();
     api.online.removeListener(_online);
     offline.removeListener(_queue);
     lan.changed.removeListener(_others);
@@ -165,6 +173,7 @@ class _PosPageState extends State<PosPage> with Wishes {
       // Derisa hapja ose mbyllja e arkës pret të dërgohet, turni mbahet nga kopja lokale.
       _patch(offline.overlay(c, session.businessId), fresh: true);
       _reprice();
+      if (reg case final r? when fiscalState(r) == FiscalState.ready) unawaited(lookCoupons(storeId));
     } catch (e) {
       if (!mounted) return;
       setState(() => error = e);
@@ -180,7 +189,18 @@ class _PosPageState extends State<PosPage> with Wishes {
     toast('Çmimet në shportë u përditësuan sipas katalogut.');
   }
 
+  /// Një artikull ka një rresht: çmimi i fundit vlen për të gjithë sasinë.
+  static List<Line> _joined(List<Line> l) {
+    final out = <String, Line>{};
+    for (final x in l) {
+      final old = out[x.id];
+      out[x.id] = old == null ? x : old.copy(qty: round3(old.qty + x.qty), price: x.price);
+    }
+    return out.length == l.length ? l : [...out.values];
+  }
+
   void setLines(List<Line> l) {
+    l = _joined(l);
     local.setJson(session.own('cart'), [for (final x in l) x.json()]);
     if (!mounted) return;
     setState(() {
@@ -208,6 +228,10 @@ class _PosPageState extends State<PosPage> with Wishes {
   /// Kontrolli para pagesës: stoku sipas rregullit të biznesit dhe sasitë që duken gabim shkrimi.
   Future<bool> _checked() async {
     if (_asking) return false;
+    if (_blocked(reg!)) {
+      toast('Kjo pajisje nuk është regjistruar për kupon fiskal, prandaj nuk mund të shesë.', bad: true);
+      return false;
+    }
     final rule = session.business.sn('stockPolicy') ?? 'warn', have = {for (final p in products) p.s('id'): p.n('qty')}, sum = <String, double>{};
     for (final l in lines) {
       sum[l.id] = round3((sum[l.id] ?? 0) + l.qty);
@@ -241,9 +265,9 @@ class _PosPageState extends State<PosPage> with Wishes {
   void add(J p, double q) {
     if (q > 9999) return toast('Sasia ${qty(q)} është shumë e madhe.', bad: true);
     if (!byWeight(p.s('unit')) && q != q.roundToDouble()) return toast('«${p.s('name')}» shitet me ${p.s('unit')} të plota.', bad: true);
-    final i = lines.indexWhere((l) => l.id == p.s('id') && l.price == p.n('salePrice'));
+    final i = lines.indexWhere((l) => l.id == p.s('id'));
     if (i < 0) return setLines([...lines, Line(id: p.s('id'), name: p.s('name'), unit: p.s('unit'), price: p.n('salePrice'), vat: p.n('vatRate'), qty: q)]);
-    final l = lines[i].copy(qty: round3(lines[i].qty + q));
+    final l = lines[i].copy(qty: round3(lines[i].qty + q), price: p.n('salePrice'));
     setLines([for (final x in lines) if (x != lines[i]) x, l]);
   }
 
@@ -323,12 +347,12 @@ class _PosPageState extends State<PosPage> with Wishes {
 
   /* ── Pagesa ── */
   Future<void> finish(List<Map<String, dynamic>> payments, {double? tendered, J? customer, required bool print}) async {
-    final r = reg!, sold = lines, moment = DateTime.now(), at = moment.toUtc().toIso8601String(), sum = euro(total);
-    final group = {for (final p in products) p.s('id'): p.sn('category')};
-    final items = [for (final l in sold) {'name': l.name, 'qty': l.qty, 'unit': l.unit, 'unitPrice': l.price, 'discount': euro(l.disc), 'total': euro(l.net), 'vatRate': l.vat, 'category': group[l.id]}];
+    final r = reg!, sold = lines, moment = api.now, at = moment.toUtc().toIso8601String(), sum = euro(total);
+    final group = {for (final p in products) p.s('id'): p};
+    final items = [for (final l in sold) {'productId': l.id, 'name': l.name, 'qty': l.qty, 'unit': l.unit, 'unitPrice': l.price, 'discount': euro(l.disc), 'total': euro(l.net), 'vatRate': l.vat, 'category': group[l.id]?.sn('category'), 'fiscalCode': group[l.id]?.sn('fiscalCode')}];
     // Kuponi fiskal nënshkruhet këtu, në arkë, edhe pa internet; serveri ia dërgon ATK-së.
     final coupon = total > 0 && fiscalState(r) == FiscalState.ready
-        ? fiscal.issue(r.s('id'), kSale, items: J.list(items), payments: J.list(payments), operator: session.me.s('name'), registered: session.business.b('vatRegistered'), at: moment)
+        ? fiscal.issue(r.s('id'), kSale, items: J.list(items), payments: J.list(payments), operator: operatorId(), registered: session.business.b('vatRegistered'), at: moment, printed: print)
         : null;
     int? number;
     try {
@@ -345,8 +369,8 @@ class _PosPageState extends State<PosPage> with Wishes {
       rethrow;
     }
     final receipt = <String, dynamic>{
-      'number': number, 'soldAt': at, 'cashier': session.me.s('name'), 'customer': customer?.s('name'), 'discount': euro(sold.fold(0, (a, l) => a + l.disc)), 'total': sum, 'tendered': tendered, 'payments': payments, 'items': items,
-      if (coupon != null) 'fiscal': {for (final k in ['no', 'verificationNo', 'qr', 'mode']) k: coupon[k]},
+      'number': number, 'storeId': storeId, 'soldAt': at, 'cashier': session.me.s('name'), 'staffNo': session.me.sn('staffNo'), 'customer': customer?.s('name'), 'discount': euro(sold.fold(0, (a, l) => a + l.disc)), 'total': sum, 'tendered': tendered, 'payments': payments, 'items': items,
+      if (coupon != null) 'fiscal': {...coupon, 'status': 'pending', 'offline': number == null}..remove('details')..remove('signature'),
     };
     local.setJson(session.own('lastReceipt'), receipt);
     final used = <String, double>{};
@@ -364,15 +388,45 @@ class _PosPageState extends State<PosPage> with Wishes {
     final cash = payments.where((p) => p['method'] == 'cash').fold(0.0, (a, p) => a + (p['amount'] as double));
     final change = tendered == null ? 0 : cents(tendered) - cents(cash);
     setState(() => paid = (how: payments.isEmpty ? 'cash' : payments.first['method'] as String, total: sum, given: change > 0 ? tendered : null, change: euro(change), receipt: receipt));
-    toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}${print ? ' · Po printohet fatura' : ''}');
-    if (print) {
+    toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}${print && coupon == null ? ' · Po printohet fatura' : ''}');
+    if (print && coupon == null) {
       unawaited(_print(J(receipt), drawer: cash > 0));
     } else if (cash > 0 && printer.network && local.flag('drawer')) {
       unawaited(printer.openDrawer().catchError(fail));
     }
+    if (coupon != null) unawaited(_deliver(receipt, print: print));
   }
 
-  Future<void> _print(J r, {bool drawer = false}) => printer.receipt(r, session.business, store, drawer: drawer).catchError(fail);
+  /// Së pari ATK-ja, pastaj printeri. Sirtari dhe kusuri nuk e presin përgjigjen, dhe shporta tjetër mund të fillojë.
+  Future<void> _deliver(Map<String, dynamic> receipt, {required bool print}) async {
+    final c = receipt['fiscal'] as Map<String, dynamic>;
+    if (c['offline'] != true) await _send(receipt);
+    if (print && c['status'] != 'failed') await _print(J(receipt), first: true);
+  }
+
+  Future<void> _send(Map<String, dynamic> receipt) async {
+    final c = receipt['fiscal'] as Map<String, dynamic>, r = await sendCoupon(c['id'] as String);
+    c.addAll({'status': r.s('status'), 'offline': r.b('offline'), 'error': r.sn('error')});
+    if (r.s('status') == 'failed') c['printed'] = false;
+    if (!mounted) return;
+    if (last?.sn('soldAt') == receipt['soldAt']) local.setJson(session.own('lastReceipt'), receipt);
+    setState(() {});
+    if (r.s('status') == 'failed') toast('ATK-ja nuk e pranoi kuponin: ${r.sn('error') ?? 'pa arsye'}', bad: true);
+  }
+
+  Future<void> _print(J r, {bool drawer = false, bool first = false}) async {
+    try {
+      if (!r.has('fiscal')) return await printer.receipt(r, session.business, store, drawer: drawer);
+      final c = r.j('fiscal');
+      // U krye pa letër dhe përgjigjja ende nuk ka ardhur, ose kuponi u refuzua dhe provohet përsëri.
+      if (!first && c.s('status') == 'pending' && !c.b('offline')) await _send(r.m);
+      await printCoupon(r, c, drawer: drawer, first: first);
+      if (last?.sn('soldAt') == r.s('soldAt')) local.setJson(session.own('lastReceipt'), r.m);
+      if (mounted) setState(() {});
+    } catch (e) {
+      fail(e);
+    }
+  }
 
   Future<void> cash() async {
     if (await _checked() && mounted) _cash();
@@ -424,11 +478,23 @@ class _PosPageState extends State<PosPage> with Wishes {
     await load();
   }
 
-  FiscalState fiscalState(J r) => fiscal.state(session.business, r.s('id'), serverKey: r.sn('fiscalKey'));
+  FiscalState fiscalState(J r) => fiscal.state(session.business, r.s('id'), reg: r);
+
+  /// Me kuponin fiskal të ndezur, pajisja e paregjistruar nuk shet. Në provë vetëm paralajmërohet.
+  bool _blocked(J r) => fiscalState(r) == FiscalState.missing && session.business.s('fiscalMode') == 'live';
+
+  Widget _fiscalNotes(J r) => ListenableBuilder(listenable: Listenable.merge([fiscalNet, api.online, offline]), builder: (context, _) {
+        final state = fiscalState(r), n = fiscalNet.value, wait = n.waiting + couponsHere();
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (state == FiscalState.missing) Note(_blocked(r) ? 'Kjo pajisje nuk është regjistruar për kupon fiskal, prandaj nuk mund të shesë. Regjistrojeni te Cilësimet.' : 'Kjo pajisje nuk është regjistruar për kupon fiskal: shitjet dalin pa të. Regjistrojeni te Cilësimet.', bad: true),
+          if (state == FiscalState.ready && (!api.online.value || n.down || wait > 0)) Note('OFFLINE. Kuponët ruhen dhe dërgohen vetë te ATK-ja.${wait > 0 ? ' Presin $wait.' : ''}'),
+          if (state == FiscalState.ready && n.refused > 0) Note('ATK-ja nuk pranoi ${n.refused == 1 ? 'një kupon' : '${n.refused} kuponë'}.${session.can('sales.void') ? '' : ' Tregojani pronarit.'}', bad: true, trailing: session.can('sales.void') ? Btn('Shiko', () => refusedCoupons(context).then((_) => lookCoupons(storeId)), small: true) : null),
+        ]);
+      });
 
   Future<void> openShift(double amount) async {
     final id = reg!.s('id');
-    final body = {'id': newId(), 'registerId': id, 'openingFloat': amount, 'openedAt': DateTime.now().toUtc().toIso8601String()};
+    final body = {'id': newId(), 'registerId': id, 'openingFloat': amount, 'openedAt': api.now.toUtc().toIso8601String()};
     try {
       // Mbyllja e mëparshme mund të jetë ende në radhë: hapja shkon pas saj.
       await offline.settle(session.businessId);
@@ -472,6 +538,7 @@ class _PosPageState extends State<PosPage> with Wishes {
       if (c.maxWidth >= 760) return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: _left()), SizedBox(width: c.maxWidth > 1600 ? 460 : c.maxWidth > 1250 ? 440 : c.maxWidth > 1050 ? 400 : 340, child: _cart(r, false))]);
       return Stack(children: [
         Column(children: [
+          if (!sheet) _fiscalNotes(r),
           Expanded(child: _left()),
           Material(
             color: Pal.tag,
@@ -577,7 +644,7 @@ class _PosPageState extends State<PosPage> with Wishes {
   }
 
   Widget _cart(J r, bool phone) {
-    final p = context.p, any = lines.isNotEmpty, tax = fiscalState(r), done = any ? null : paid;
+    final p = context.p, any = lines.isNotEmpty, done = any ? null : paid;
     return LayoutBuilder(builder: (context, box) => Container(
       decoration: BoxDecoration(color: p.surface, border: Border(left: BorderSide(color: p.line))),
       child: Material(
@@ -601,14 +668,14 @@ class _PosPageState extends State<PosPage> with Wishes {
               if (phone) IcoBtn(LucideIcons.x, 'Mbyll shportën', () => setState(() => sheet = false)),
             ]),
           ),
-          if (tax == FiscalState.missing) const Note('Kjo pajisje nuk është regjistruar për kupon fiskal: shitjet dalin pa të. Regjistrojeni te Cilësimet.', bad: true),
+          _fiscalNotes(r),
           Expanded(
             child: done != null
                 ? _paid(done)
                 : !any
                 ? Center(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(children: [
                     Muted('Skanoni produktin e parë.', small: false), const SizedBox(height: 18),
-                    if (last != null) Btn('Printo faturën e fundit', () => _print(last!), icon: LucideIcons.printer, small: true),
+                    if (last != null) Btn(last!.has('fiscal') ? 'Printo kuponin e fundit' : 'Printo faturën e fundit', () => _print(last!), icon: LucideIcons.printer, small: true),
                     const SizedBox(height: 9),
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true)]),
                   ])))
@@ -623,10 +690,10 @@ class _PosPageState extends State<PosPage> with Wishes {
             padding: const EdgeInsets.all(13),
             child: Gap(by: 8, [
               Row(children: [
-                Expanded(child: SizedBox(height: 54, child: Btn('Cash', any ? cash : null, icon: LucideIcons.banknote, kind: K.primary))), const SizedBox(width: 8),
-                Expanded(child: SizedBox(height: 54, child: Btn('Kartelë', any && total > 0 ? card : null, icon: LucideIcons.creditCard))),
+                Expanded(child: SizedBox(height: 54, child: Btn('Cash', any && !_blocked(r) ? cash : null, icon: LucideIcons.banknote, kind: K.primary))), const SizedBox(width: 8),
+                Expanded(child: SizedBox(height: 54, child: Btn('Kartelë', any && total > 0 && !_blocked(r) ? card : null, icon: LucideIcons.creditCard))),
               ]),
-              if (session.can('pos.credit')) Btn('Me borxh', any && total > 0 ? credit : null),
+              if (session.can('pos.credit')) Btn('Me borxh', any && total > 0 && !_blocked(r) ? credit : null),
             ]),
           ),
         ]),
@@ -641,13 +708,38 @@ class _PosPageState extends State<PosPage> with Wishes {
       child: Gap(by: 6, [
         Row(children: [Icon(LucideIcons.circleCheck, size: 21, color: context.p.good), const SizedBox(width: 8), Text(d.how == 'credit' ? 'U shënua borxh' : d.how == 'card' ? 'U pagua me kartelë' : 'U pagua', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.p.good))]),
         if (d.change > 0) ...[row('Totali', money(d.total)), if (d.given case final g?) row('Klienti dha', money(g))],
+        if (d.receipt['fiscal'] != null) _couponState(J.of(d.receipt['fiscal'])),
         const Muted('Largohet kur të skanohet produkti tjetër.'),
         const SizedBox(height: 4),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          Btn('Printo faturën', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true), Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true),
+          if (d.receipt['fiscal'] == null) Btn('Printo faturën', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true)
+          else if (J.of(d.receipt['fiscal']) case final c) ...[
+            if (c.s('status') == 'failed') Btn('Provo përsëri', () => _retry(d.receipt), small: true)
+            else ...[
+              Btn('Shfaq kuponin me QR', () => showCoupon(context, J(d.receipt), c), icon: LucideIcons.qrCode, small: true),
+              Btn(c.b('printed') ? 'Printo kopje' : 'Printo kuponin', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true),
+            ],
+          ], Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true),
         ]),
       ]),
     );
+  }
+
+  Widget _couponState(J c) => switch (c.s('status')) {
+        'sent' => const Align(alignment: Alignment.centerLeft, child: Pill('Kuponi u pranua nga ATK-ja', Tone.good)),
+        'failed' => Note('ATK-ja nuk e pranoi kuponin: ${c.sn('error') ?? 'pa arsye'}', bad: true),
+        _ => c.b('offline') ? const Align(alignment: Alignment.centerLeft, child: Pill('Kuponi: OFFLINE, dërgohet vetë', Tone.warn)) : const Align(alignment: Alignment.centerLeft, child: Pill('Kuponi po dërgohet te ATK-ja')),
+      };
+
+  /// I njëjti kupon provohet edhe një herë; kur pranohet, printohet.
+  Future<void> _retry(Map<String, dynamic> receipt) async {
+    try {
+      await api.call('/fiscal/coupons/${(receipt['fiscal'] as Map)['id']}/retry', method: 'POST');
+      await _send(receipt);
+      if ((receipt['fiscal'] as Map)['status'] != 'failed') await _print(J(receipt));
+    } catch (e) {
+      fail(e);
+    }
   }
 
   /// Stoku i mbetur, kur shporta e kalon atë dhe biznesi do paralajmërim.
