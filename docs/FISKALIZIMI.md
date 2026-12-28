@@ -48,7 +48,19 @@ KP 7.4: ATK-ja njoftohet paraprakisht vetëm për ndryshimet që prekin krijimin
 - A mjafton vetëm shqipja.
 - A mund të kalojë certifikata nga personi te kompania.
 
-## Gjobat (nga përmbledhje kërkimi, teksti i ligjit 08/L-257 ende nuk është lexuar)
-- **Marketi, mos-lëshim i kuponit (neni 101):** 150, 250, 500, 1.000 ose 2.000 € sipas qarkullimit të vitit të kaluar. Tri gjoba në data të ndryshme brenda vitit: 7 ditë mbyllje; katër: 15 ditë.
-- **Marketi, pa pajisje ose SEF (neni 106):** 250 deri 3.000 €, e përsëritur çdo 15 ditë.
-- **Mirëmbajtësi:** ligji ka gjobë kur operatori i autorizuar i arkave nuk ndërhyn brenda 48 orësh. UA 49.2 thotë se gjobat për mosinstalim, furnizim dhe mirëmbajtje vlejnë përshtatshmërisht edhe për SEF. Shuma dhe zbatimi te zhvilluesi i SEF-it duhen lexuar te ligji.
+## Gjobat (ligji 08/L-257, Gazeta Zyrtare 12.01.2024; te portali ka edhe version të 31.03.2026, i palexuar)
+| Qarkullimi i vitit të kaluar | Mos-lëshim i kuponit (101.2, 101.6) | Pa pajisje fiskale (106.1) |
+|---|---|---|
+| deri 30.000 € | 150 € | 250 € |
+| deri 200.000 € | 250 € | 500 € |
+| deri 500.000 € | 500 € | 1.000 € |
+| deri 5.000.000 € | 1.000 € | 2.000 € |
+| mbi 5.000.000 € | 2.000 € | 3.000 € |
+
+- Tri ndëshkime në data të ndryshme brenda vitit kalendarik: 7 ditë mbyllje; katër: 15 ditë (101.7).
+- Kur prishet pajisja, rryma ose softueri lëshohen kuponë me dorë, të miratuar nga ATK-ja (101.6).
+- **Mirëmbajtësi (107):** 150 € kur nuk ndërhyn brenda 48 orësh, dhe përsëri për çdo 48 orë vonesë; 150 € kur gjendet pajisje e instaluar që nuk i plotëson kërkesat. Neni flet për operatorët e arkave fiskale; UA 49.2 thotë se vlen përshtatshmërisht edhe për SEF. A vlen për zhvilluesin e SEF-it, e thotë avokati ose ATK-ja.
+- **Manipulimi (106.3):** ndjekje penale për personin që përpiqet të regjistrojë të dhëna të pasakta.
+
+## Dërgimi para printimit (propozim, i pandërtuar)
+Arka nënshkruan, dërgon dhe pret pak sekonda. Pranuar: kupon i zakonshëm. Pa përgjigje: kupon «OFFLINE», dërgohet më vonë me radhë. I refuzuar: gabimi shfaqet. Koha e pritjes caktohet pas matjes me mjedisin e provës. Ridërgimi përdor të njëjtin kupon; sipas një zhvilluesi, ATK-ja nuk i bashkon dërgimet e dyfishta, prandaj duhet provuar.
