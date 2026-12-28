@@ -52,3 +52,15 @@ Formulari; letërnjoftimi ose certifikata e biznesit; përshkrimi teknik; përsh
 2. Kuponi sipas aneksit F dhe dërgimi para printimit.
 3. Auditimi, regjistrat, hash-et, fjalëkalimi.
 4. Provat me ATK-në, dokumentet, aplikimi. Mangësitë rregullohen brenda 7 ditëve të punës.
+
+## Çka u gjet në internet (28 dhjetor 2026)
+
+Nga përmbledhjet e kërkimit dhe shënimet e zhvilluesve të tjerë; asnjëra nuk është përgjigje me shkrim e ATK-së.
+
+- **Prova bëhet para aplikimit** te portali `apps.atk-ks.org/sefaplikimi` («Testo para aplikimit»), me të njëjtin NUI ose numër personal si aplikimi: regjistrimi i arkës, shitja, anulimi dhe kthimi. Numrin e fiskalizimit për provë e jep sistemi. Ka udhëzues të datës 04.06.2026.
+- **Pas refuzimit** aplikohet përsëri pas një muaji, me numër të kufizuar provash (sipas easyPos).
+- **Kërkesat teknike** u publikuan më 01.06.2026 dhe u **plotësuan më 22.06.2026**. Krahasimi më lart është bërë me tekstin anglisht të qershorit 2025: duhet përsëritur me tekstin shqip dhe plotësimin.
+- **Numri unik:** teksti anglisht jep numrin me datë (28 shenja), kurse ai shqip, sipas dy zhvilluesve, dhe kodi i ATK-së japin më së shumti 16 shenja. Programi ka 16, prandaj nuk ndryshohet derisa të lexohet teksti shqip.
+- **Përditësimet:** neni 7.4 i kushteve kërkon njoftim paraprak vetëm për ndryshimet që prekin krijimin, ruajtjen ose dërgimin e të dhënave fiskale. KT 26.8 kërkon certifikim për çdo përditësim. Mbetet për t'u pyetur.
+- **Çelësi fizik (dongle):** asnjë përgjigje.
+- **Për t'u provuar me ATK-në:** totali i artikullit në cent. Një zhvillues shkruan se kuponi pranohet, por portali i provës tregon mospërputhje në llogaritje. Programi ynë e dërgon në cent, si shembulli i ATK-së.
