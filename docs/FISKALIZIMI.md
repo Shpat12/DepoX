@@ -34,6 +34,11 @@ Moduli i auditimit me çelës fizik; fjalëkalimi me 12 shenja; UUID, MAC dhe nu
 | 12 | Njësitë matëse sipas listës (KT, fundi) | Duhen krahasuar |
 | 13 | Kodi i SEF-it dhe NUI i zhvilluesit në program (KT 26.15) | Vendi ekziston vetëm për kodin e aplikacionit |
 | 14 | Kodi burimor i mbrojtur (KT 26.8) | Repoja është publike |
+| 15 | Numri i njësisë nga regjistri, p.sh. 5130484 (KT 25.18, shtojca F) | Pranohet vetëm 1 deri në 99, dhe numri i kuponit ndërtohet mbi këtë kufi (`Fiscal.number`): duhet formulë e re dhe kalim i të dhënave |
+| 16 | Numri i TVSH-së, i ndarë nga NUI (KT 25.18) | Nuk ka fushë |
+| 17 | Hyrjet e punëtorëve te regjistri i veprimeve (KT 25.5.3) | Shënohen vetëm bllokimet, jo hyrjet |
+| 18 | Ora e kuponit e njëjtë me atë të ATK-së (KT 26.5) | Merret ora e pajisjes; programi vetëm paralajmëron kur dallon mbi 5 minuta |
+| 19 | Të dhënat lokale të enkriptuara (KT 26.4) | Po, por pronari mund ta fikë enkriptimin |
 
 ## Përditësimet
 KP 7.4: ATK-ja njoftohet paraprakisht vetëm për ndryshimet që prekin krijimin, ruajtjen ose dërgimin e të dhënave fiskale. KT 25.8: prova dhe certifikimi i përditësimit bëhen sipas kërkesave të komisionit.
@@ -64,3 +69,11 @@ KP 7.4: ATK-ja njoftohet paraprakisht vetëm për ndryshimet që prekin krijimin
 
 ## Dërgimi para printimit (propozim, i pandërtuar)
 Arka nënshkruan, dërgon dhe pret pak sekonda. Pranuar: kupon i zakonshëm. Pa përgjigje: kupon «OFFLINE», dërgohet më vonë me radhë. I refuzuar: gabimi shfaqet. Koha e pritjes caktohet pas matjes me mjedisin e provës. Ridërgimi përdor të njëjtin kupon; sipas një zhvilluesi, ATK-ja nuk i bashkon dërgimet e dyfishta, prandaj duhet provuar.
+
+## Radha e ndërtimit (propozim, i pandërtuar)
+1. **Numrat dhe të dhënat** (15, 16, 18, 12, 13, 6): numri i njësisë, numri rendor dhe ditor për arkë, TVSH-ja, ora nga serveri.
+2. **Kuponët** (1, 2, 4, 5): i zakonshëm, me zbritje, kthim, anulim, OFFLINE, kopje; në letër dhe në ekran.
+3. **Dërgimi para printimit** (3, 10): tri përgjigjet, dhe asnjë shitje pa kupon kur kuponi fiskal është i ndezur.
+4. **Kontrolli** (7, 8, 9, 17, 19): blloku i letrës, regjistri i veprimeve me zinxhir kontrolli, eksporti CSV dhe PDF.
+5. **Serbishtja** (11), vetëm nëse ATK-ja e kërkon.
+6. **Prova te ATK-ja**, pastaj dokumentet e aplikimit: përshkrimi, manuali, deklarata.
