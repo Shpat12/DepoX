@@ -47,3 +47,8 @@ KP 7.4: ATK-ja njoftohet paraprakisht vetëm për ndryshimet që prekin krijimin
 - Totali i artikullit në cent: një zhvillues shkruan se portali i provës tregon mospërputhje.
 - A mjafton vetëm shqipja.
 - A mund të kalojë certifikata nga personi te kompania.
+
+## Gjobat (nga përmbledhje kërkimi, teksti i ligjit 08/L-257 ende nuk është lexuar)
+- **Marketi, mos-lëshim i kuponit (neni 101):** 150, 250, 500, 1.000 ose 2.000 € sipas qarkullimit të vitit të kaluar. Tri gjoba në data të ndryshme brenda vitit: 7 ditë mbyllje; katër: 15 ditë.
+- **Marketi, pa pajisje ose SEF (neni 106):** 250 deri 3.000 €, e përsëritur çdo 15 ditë.
+- **Mirëmbajtësi:** ligji ka gjobë kur operatori i autorizuar i arkave nuk ndërhyn brenda 48 orësh. UA 49.2 thotë se gjobat për mosinstalim, furnizim dhe mirëmbajtje vlejnë përshtatshmërisht edhe për SEF. Shuma dhe zbatimi te zhvilluesi i SEF-it duhen lexuar te ligji.
