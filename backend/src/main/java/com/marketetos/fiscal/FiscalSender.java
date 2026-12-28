@@ -10,7 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.IOException;
 import java.time.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.*;
 
 /**
  * Dërgon kuponët te ATK-ja. Arka e kërkon dërgimin menjëherë pas shitjes dhe pret përgjigjen para se të printojë ({@link #now}).
@@ -23,6 +23,8 @@ public class FiscalSender {
     private static final int GIVE_UP = 8;
     /** Sa pret klienti te arka, dhe sa pret puna në prapavijë. */
     private static final Duration AT_TILL = Duration.ofSeconds(5), LATER = Duration.ofSeconds(15);
+    /** Sa arka dërgojnë njëkohësisht pas një ndërprerjeje, dhe sa kuponë të prapambetur dërgon arka vetë para të riut. */
+    private static final int TOGETHER = 12, CATCH_UP = 5;
     private static final String FREE = " and status = 'pending' and (claimed_at is null or claimed_at < now() - interval '40 seconds')";
 
     private final Db db;
@@ -41,20 +43,33 @@ public class FiscalSender {
     /** Njeriu kërkoi të provohet tani: nuk pritet më. */
     public void wake(String mode) { quiet.remove(mode); }
 
+    private boolean quiet(String mode) { return quiet.getOrDefault(mode, Instant.MIN).isAfter(Instant.now()); }
+
     public boolean down(String mode) { return misses.getOrDefault(mode, 0) > 0; }
 
-    /** Kuponi i sapo krijuar i lihet arkës disa sekonda: ajo e kërkon vetë dërgimin. */
+    /**
+     * Çka mbeti pa u dërguar. Kuponi i sapo krijuar i lihet arkës disa sekonda: ajo e kërkon vetë.
+     * Arkat dërgohen njëkohësisht, por çdo arkë sipas numrave të vet; i pari që nuk arrin i ndal të gjitha.
+     */
     @Scheduled(fixedDelay = 5_000, initialDelay = 15_000)
     public void send() {
         for (String mode : List.of("live", "test")) {
-            while (quiet.getOrDefault(mode, Instant.MIN).isBefore(Instant.now())) {
-                var due = db.list("select id, business_id, mode, details, signature, attempts from fiscal_coupons c where mode = :m and next_try <= now() and created_at < now() - interval '10 seconds'" + FREE
+            while (!quiet(mode)) {
+                var due = db.list("select id, business_id, register_id, mode, details, signature, attempts from fiscal_coupons c where mode = :m and next_try <= now() and created_at < now() - interval '10 seconds'" + FREE
                         + " and not exists (select from fiscal_coupons o where o.business_id = c.business_id and o.mode = c.mode and o.coupon_no = c.reference_no and o.status = 'pending')"
                         // Anulimi ose kthimi nga një arkë tjetër pret kuponin e shitjes: ATK-ja nuk njeh një numër që s'e ka marrë.
-                        + " order by register_id, coupon_no limit 100", "m", mode);
-                boolean reached = true;
-                for (var c : due) if (claim(c.id("id")) && !(reached = one(c, LATER))) break;
-                if (!reached || due.size() < 100) break;
+                        + " order by coupon_no limit 500", "m", mode);
+                if (due.isEmpty()) break;
+                // I pari provohet vetëm: kur ATK-ja nuk përgjigjet, të tjerat nuk e presin kot.
+                if (claim(due.getFirst().id("id")) && !one(due.getFirst(), LATER)) break;
+                var tills = new LinkedHashMap<UUID, List<Db.Row>>();
+                due.stream().skip(1).forEach(c -> tills.computeIfAbsent(c.id("registerId"), k -> new ArrayList<>()).add(c));
+                try (var pool = Executors.newFixedThreadPool(TOGETHER, Thread.ofVirtual().factory())) {
+                    tills.values().forEach(list -> pool.submit(() -> {
+                        for (var c : list) if (quiet(mode) || claim(c.id("id")) && !one(c, LATER)) return;
+                    }));
+                }
+                if (due.size() < 500) break;
             }
         }
     }
@@ -66,7 +81,7 @@ public class FiscalSender {
             Ctx.store(r.id("storeId"));
             return r;
         }));
-        if (c.str("status").equals("pending") && !quiet.getOrDefault(c.str("mode"), Instant.MIN).isAfter(Instant.now()) && first(c) && Boolean.TRUE.equals(tx.execute(t -> claim(id)))) one(c, AT_TILL);
+        if (c.str("status").equals("pending") && !quiet(c.str("mode")) && first(c) && Boolean.TRUE.equals(tx.execute(t -> claim(id)))) one(c, AT_TILL);
         return Objects.requireNonNull(tx.execute(t -> {
             // Pa përgjigje: klienti merr kuponin «OFFLINE». I refuzuari nuk printohet.
             db.exec("update fiscal_coupons set offline = offline or status = 'pending', printed = printed and status <> 'failed' where id = :id", "id", id);
@@ -83,21 +98,31 @@ public class FiscalSender {
         return r;
     }
 
-    /** Radha e numrave: para këtij kuponi nuk duhet të presë asnjë tjetër i së njëjtës arkë, as kuponi i shitjes që po anulohet a kthehet. Pritet vetëm ai që po dërgohet pikërisht tani. */
+    /**
+     * Radha e numrave: para këtij kuponi shkojnë të tjerët e së njëjtës arkë, dhe kuponi i shitjes që po anulohet a kthehet.
+     * Pak të tillë i dërgon arka vetë; pas një ndërprerjeje të gjatë i dërgon puna në prapavijë dhe ky del «OFFLINE».
+     */
     private boolean first(Db.Row c) {
-        for (int i = 0; i < 12; i++) {
-            var older = Objects.requireNonNull(tx.execute(t -> db.one("select count(*) as n, count(*) filter (where claimed_at > now() - interval '10 seconds') as busy from fiscal_coupons where status = 'pending' and mode = :m and business_id = :b and (attempts = 0 and register_id = :r and coupon_no < :n or coupon_no = :o)",
-                    "m", c.str("mode"), "b", c.id("businessId"), "r", c.id("registerId"), "n", c.get("couponNo"), "o", c.get("referenceNo"))));
-            if (older.lng("n") == 0) return true;
-            if (older.lng("busy") == 0) return false;
+        String mode = c.str("mode");
+        long until = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        while (true) {
+            var older = Objects.requireNonNull(tx.execute(t -> db.list("select id, business_id, mode, details, signature, attempts from fiscal_coupons where status = 'pending' and mode = :m and business_id = :b and (attempts = 0 and register_id = :r and coupon_no < :n or coupon_no = :o) order by coupon_no limit " + (CATCH_UP + 1),
+                    "m", mode, "b", c.id("businessId"), "r", c.id("registerId"), "n", c.get("couponNo"), "o", c.get("referenceNo"))));
+            if (older.isEmpty()) return true;
+            if (older.size() > CATCH_UP || System.nanoTime() > until || quiet(mode)) return false;
+            var next = older.getFirst();
+            if (next.lng("attempts") > 0) return false; // ATK-ja dha gabim për të: provohet më vonë
+            if (Boolean.TRUE.equals(tx.execute(t -> claim(next.id("id"))))) {
+                if (!one(next, AT_TILL)) return false;
+                continue;
+            }
             try {
-                Thread.sleep(250);
+                Thread.sleep(100); // po dërgohet pikërisht tani nga dikush tjetër
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;
             }
         }
-        return false;
     }
 
     private boolean claim(UUID id) { return db.exec("update fiscal_coupons set claimed_at = now() where id = :id" + FREE, "id", id) > 0; }

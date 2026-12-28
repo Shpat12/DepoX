@@ -71,7 +71,7 @@ public class FiscalController {
     public List<Db.Row> registers() {
         return db.list("""
                 select r.id, r.name, r.store_id, s.name as store, s.fiscal_branch, s.city, r.fiscal_pos, r.fiscal_mode, r.fiscal_key, r.fiscal_at, r.fiscal_serial,
-                  coalesce((select max(c.day_no) from fiscal_coupons c where c.register_id = r.id and (c.issued_at at time zone :tz)::date = (now() at time zone :tz)::date), 0) as today_no
+                  coalesce((select max(c.day_no) from fiscal_coupons c where c.store_id = r.store_id and c.register_id = r.id and c.issued_at >= (now() at time zone :tz)::date::timestamp at time zone :tz), 0) as today_no
                 from registers r join stores s on s.id = r.store_id where r.active and r.store_id = any(:s) order by s.created_at, r.name""", "s", Ctx.stores(null), "tz", Range.tz());
     }
 

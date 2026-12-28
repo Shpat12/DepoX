@@ -334,7 +334,9 @@ class PrintService {
     final size = (8 + (w / _mm - 46) * .058).clamp(7.0, 9.6) * scale;
     final doc = pw.Document(theme: await _fonts());
     pw.Widget text(PLine l) {
-      final style = pw.TextStyle(fontSize: size * (l.big ? 1.6 : l.small ? .78 : 1), fontWeight: l.bold ? pw.FontWeight.bold : pw.FontWeight.normal);
+      // Etiketa e shkurtër («TOTALI PËR PAGESË») zvogëlohet pak në vend që të thyhet në dy rreshta.
+      final room = w / _mm / size * (l.left == l.left.toUpperCase() ? 5.0 : 5.5) / (l.big ? 1.75 : 1), used = l.left.length + l.right.length + 2, fit = l.center || l.right.isEmpty || l.left.length > 24 ? 1.0 : (room / used).clamp(.72, 1.0);
+      final style = pw.TextStyle(fontSize: size * fit * (l.big ? 1.6 : l.small ? .78 : 1), fontWeight: l.bold ? pw.FontWeight.bold : pw.FontWeight.normal);
       return pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: .9),
         child: pw.DefaultTextStyle.merge(

@@ -1402,15 +1402,26 @@ class ApiTest {
             assertTrue(f.send(third).get("offline").asBoolean());
             assertTrue(System.currentTimeMillis() - t < 1000);
 
-            // Lidhja kthehet, por para tij presin dy të tjerë: radha e numrave ruhet.
+            // Lidhja kthehet: arka i dërgon së pari dy të prapambeturit, sipas numrave.
             f.sender.wake("test");
+            f.got.clear();
             var fourth = f.sale("test");
             f.m.owner.post("/sales", fourth).ok();
-            assertEquals("pending", f.send(fourth).get("status").asString());
+            r = f.send(fourth);
+            assertEquals("sent", r.get("status").asString());
+            assertFalse(r.get("offline").asBoolean());
+            assertEquals(List.of("1000000002", "1000000003", "1000000004"), f.got);
+
+            // Pas një ndërprerjeje të gjatë arka nuk i dërgon vetë: i riu del «OFFLINE» dhe të gjithë shkojnë me radhë.
             f.got.clear();
+            for (int i = 0; i < 9; i++) f.m.owner.post("/sales", f.sale("test")).ok();
+            var tenth = f.sale("test");
+            f.m.owner.post("/sales", tenth).ok();
+            assertTrue(f.send(tenth).get("offline").asBoolean());
+            assertTrue(f.got.isEmpty());
             aged();
             f.sender.send();
-            assertEquals(List.of("1000000002", "1000000003", "1000000004"), f.got);
+            assertEquals(java.util.stream.LongStream.rangeClosed(1_000_000_005L, 1_000_000_014L).mapToObj(String::valueOf).toList(), f.got);
             r = f.m.owner.get("/fiscal/waiting?storeId=" + f.m.store).ok();
             assertEquals(0, r.get("waiting").asInt());
             assertFalse(r.get("down").asBoolean());
