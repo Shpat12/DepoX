@@ -1474,9 +1474,11 @@ class ApiTest {
                 for (var s : sales) for (int k = 0; k < 2; k++) pool.submit(() -> f.send(s));
             }
             f.sender.send();
+            // Puna e orarit mund ta ketë ende një kupon në dorë: ATK-ja e ka marrë, përgjigjja po shkruhet.
+            for (int i = 0; i < 50 && f.m.owner.get("/fiscal/waiting?storeId=" + f.m.store).ok().get("waiting").asInt() > 0; i++) Thread.sleep(100);
+            assertEquals(0, f.m.owner.get("/fiscal/waiting?storeId=" + f.m.store).ok().get("waiting").asInt(), () -> "" + db.list("select coupon_no, status, attempts, error, claimed_at, now() as tani from fiscal_coupons where status = 'pending'"));
             assertEquals(24, f.got.size(), () -> "" + f.got);
             assertEquals(24, new HashSet<>(f.got).size());
-            assertEquals(0, f.m.owner.get("/fiscal/waiting?storeId=" + f.m.store).ok().get("waiting").asInt());
         }
     }
 

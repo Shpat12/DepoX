@@ -334,6 +334,7 @@ def main():
                 body[n] = value(t, n, v, ep['records'])
                 if n == 'registerId':  # arka lexohet vetëm kur paguhet prej saj
                     body.update({k: 'till' for k in ('method', 'payMethod') if k in body})
+                    body.update({k: 0 for k in ('fromDebt',) if k in body})  # përndryshe zbritet krejt nga borxhi dhe arka as nuk shihet
                 if body[n]:
                     s, r, _ = call(ep['method'], fill(ep, ids), body, owner)
                     # «orderId», «soldBy» e të ngjashme pa id të huaj nuk kanë çka të rrjedhin.

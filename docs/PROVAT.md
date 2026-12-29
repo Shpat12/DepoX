@@ -103,7 +103,7 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 | Databaza ndalet, ose disku i serverit mbushet | Arkat vazhdojnë pa server | `rrëzimi`, `situatat_test` |
 | Një shitje e vetme e rrëzon serverin | Të tjerat kalojnë, ajo provohet më vonë | `situatat_test` |
 | Serveri pa internet | Kuponët dalin «OFFLINE» dhe presin | `sef`, `Api` |
-| 30 markete, 90 arka njëherësh | — | `ngarkesa` |
+| 30 markete, 90 arka njëherësh | 200 shitje në sekondë, çdo kupon një herë te ATK-ja | `ngarkesa` |
 | Shumë punëtorë mbi të njëjtin produkt | Asgjë nuk bllokohet, çdo shumë del | `Api` (240 veprime, 12 njëherësh) |
 | Përditësimi nga versioni i mëparshëm; kthimi mbrapsht | Të njëjtat shuma | migrimi me 1.6.0 |
 | Rikthimi në server tjetër | Çdo rresht i njëjtë | `Api` |
@@ -144,7 +144,23 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 | Punëtori pa të drejtë, ose nga një market tjetër | `Api` (çdo pikë e serverit), `sulmi`, `gaps`, `roles` |
 | Skedarë të prishur ose të rremë | `import_test`, `skedaret_simulim_test`, `Api`, `sulmi` |
 
-## 3. Çka nuk është provuar
+## 3. Rezultati i fundit, 1.8.0, 29 dhjetor 2026
+
+| Prova | Rezultati |
+|---|---|
+| Serveri (`Api`) | 70 nga 70 |
+| Aplikacioni pa ekran | 128, asnjë gabim |
+| Me klikime, në kompjuter dhe në madhësi telefoni | 16 prova, të gjitha kaluan |
+| 40 ditë, 5 markete (`simulo`) | 12.205 shitje, 50.049 shifra të krahasuara, 0 gabime |
+| Serveri i vrarë 3 herë, databaza e ndalur 2 herë, disku plot (`rrëzimi`) | 1.508 shitje, asnjë e humbur, asnjë e dyfishtë |
+| 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.237 shitje, asnjë gabim |
+| Ngarkesa me kuponë (`ngarkesa`) | 3.080 kuponë, secili një herë |
+| Sulmi | 30.410 kontrolle, 0 vrima |
+| Aplikacioni 1.6.0 me serverin 1.8.0, dhe kalimi i databazës | në rregull |
+
+Gabimet që u gjetën dhe u rregulluan gjatë këtyre provave janë te historia e kodit (commit-et e 29 dhjetorit).
+
+## 4. Çka nuk është provuar
 
 - ATK-ja e vërtetë, dhe ngarkimi i librave te EDI i vërtetë.
 - Printer termik, skaner, peshore dhe kamerë e vërtetë.
@@ -152,7 +168,7 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 - iPhone: nuk ka instalues.
 - Windows: ky version nuk është ndërtuar ende; instaluesi provohet kur të publikohet.
 
-## 4. Si niset gjithçka
+## 5. Si niset gjithçka
 
 ```bash
 cd backend && mvn test
