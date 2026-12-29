@@ -6,6 +6,7 @@ import 'package:marketetos/core/api.dart';
 import 'package:marketetos/core/fiscal.dart';
 import 'package:marketetos/core/json.dart';
 import 'package:marketetos/core/local.dart';
+import 'package:marketetos/core/logo.dart';
 import 'package:marketetos/core/money.dart';
 import 'package:marketetos/core/print.dart';
 import 'package:marketetos/pages/fiscal.dart';
@@ -169,6 +170,12 @@ void main() {
       expect(r.split('\n').firstWhere((l) => l.contains('MBETUR')), endsWith('5.57€')); // 7.24 - 0.60 - 1.07
       final v = text(sale(c, {'voidReason': 'gabim në pagesë', 'voidedByName': 'Shefi', 'voidedByNo': 1}), J({...issue(kCancel, goods, reference: c['no'] as int), 'mode': 'live'}));
       expect(v, allOf(contains('KUPON FISKAL I ANULUAR'), contains('ARSYEJA E ANULIMIT: GABIM NË PAGESË'), contains('SHEFI (Nr. 01)')));
+    });
+
+    test('shenja «RKS MF» del në letër brenda masave të ATK-së: 15 × 8 deri 20 × 10 mm', () {
+      final r = logoRaster(File('assets/sef/rks.png').readAsBytesSync(), 384), w = r[4] + 256 * r[5], h = r[6] + 256 * r[7];
+      expect(w, inInclusiveRange(15, 20)); // bajti është 8 pika, pra 1 mm
+      expect(h / 8, inInclusiveRange(8, 10));
     });
 
     test('pa TVSH: shkronja A dhe asnjë rresht TVSH-je', () {

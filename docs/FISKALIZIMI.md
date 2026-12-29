@@ -40,7 +40,7 @@ Nuk preken: kuponi i nënshkruar me çelësin e arkës, protokolli sipas shembul
 |---|---|
 | Shumëgjuhësia (KT 25.14): shqip dhe serbisht | Vetëm shqip; bëhet nëse e kërkon ATK-ja |
 | Kodi burimor i mbrojtur (KT 26.8) | Repoja është publike |
-| Shenja «RKS MF» në formë zyrtare | E nxjerrë nga dokumenti i skanuar (`app/assets/sef/rks.png`); duhet skedari i ATK-së |
+| Shenja «RKS MF» si skedar zyrtar | Nuk u gjet si skedar: as te `pos-csharp` e `pos-golang` në GitHub-in e ATK-së, as te dokumentet e saj. `app/assets/sef/rks.png` është nxjerrë nga faqja e logos te KT (faqja 78). Versioni i 2025-ës shkruante «RKS MFPT»; në fuqi është «RKS MF» |
 
 ## Çelësi i historisë
 Rri te vëllimi `historia` i Docker-it, jashtë databazës. Kopja e natës e ruan te `backups/historia`, dhe `kopje rikthe` e kthen bashkë me databazën. Pa të, veprimet e vjetra të një kopjeje të rikthyer nuk lexohen dhe kontrolli i tregon si të prishura; shitjet dhe kuponët nuk varen prej tij.

@@ -41,7 +41,7 @@ class PLine {
   /// Tri kolona: artikulli, sasia dhe çmimi, shuma. Emri që nuk zë në kolonën e vet merr rreshtin e vet.
   const PLine.cols(this.left, String this.mid, this.right) : kind = PKind.cols, big = false, center = false, bold = false, small = false, logo = null;
 
-  /// Shenja e ministrisë: 19 mm, brenda 15–20 mm që kërkon ATK-ja.
+  /// Shenja e ministrisë: 17,5 × 9,9 mm; ATK-ja kërkon 15 × 8 deri 20 × 10 mm.
   const PLine.mark(Uint8List this.logo) : kind = PKind.mark, left = '', right = '', big = false, center = true, bold = false, small = false, mid = null;
 
   /// Vijë e plotë, dhe vija me «#» si te shembujt e ATK-së.
@@ -377,7 +377,7 @@ class PrintService {
             PKind.edges => pw.Container(height: 26, decoration: const pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(width: 1.4), right: pw.BorderSide(width: 1.4)))),
             PKind.line => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2), child: pw.Divider(height: 1, thickness: .9)),
             PKind.hash => pw.Container(height: size, alignment: pw.Alignment.center, child: pw.FittedBox(fit: pw.BoxFit.fitWidth, child: pw.Text('#' * 58, style: pw.TextStyle(fontSize: size * .7)))),
-            PKind.mark => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 3), child: pw.Center(child: pw.Image(pw.MemoryImage(l.logo!), width: 19 * _mm))),
+            PKind.mark => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 3), child: pw.Center(child: pw.Image(pw.MemoryImage(l.logo!), width: 17.5 * _mm))),
             PKind.cols => cols(l),
             PKind.text => text(l),
           },
