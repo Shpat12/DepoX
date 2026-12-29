@@ -5,7 +5,7 @@ import '../core/json.dart';
 import '../core/session.dart' show api;
 import '../ui.dart';
 
-const _types = [('', 'Çdo aktivitet'), ('product', 'Produktet dhe çmimet'), ('sale', 'Shitjet'), ('stock', 'Stoku'), ('shift', 'Arka'), ('cash', 'Lëvizje parash'), ('expense', 'Shpenzimet'), ('purchase', 'Pranimet'), ('supplier', 'Distributorët'), ('customer', 'Klientët'), ('staff', 'Punëtorët'), ('role', 'Rolet'), ('fiscal', 'Kuponi fiskal'), ('settings', 'Cilësimet')];
+const _types = [('', 'Çdo aktivitet'), ('product', 'Produktet dhe çmimet'), ('sale', 'Shitjet'), ('stock', 'Stoku'), ('shift', 'Arka'), ('cash', 'Lëvizje parash'), ('expense', 'Shpenzimet'), ('purchase', 'Pranimet'), ('supplier', 'Distributorët'), ('customer', 'Klientët'), ('staff', 'Punëtorët'), ('role', 'Rolet'), ('fiscal', 'Kuponi fiskal'), ('settings', 'Cilësimet'), ('device', 'Pajisjet'), ('system', 'Versionet e programit')];
 
 class AuditPage extends StatefulWidget {
   const AuditPage({super.key});

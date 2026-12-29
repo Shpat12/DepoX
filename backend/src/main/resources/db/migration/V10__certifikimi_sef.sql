@@ -49,6 +49,16 @@ create table fiscal_log (
 );
 create index on fiscal_log (business_id, at);
 
+-- ───────────── Versionet e programit ─────────────
+-- Çdo version i serverit që ka punuar, me shenjën e skedarit: edhe një program i ndryshuar me të njëjtin numër lë gjurmë.
+create table program_log (
+  id          bigint generated always as identity primary key,
+  at          timestamptz not null default now(),
+  version     text not null,
+  fingerprint text not null
+);
+alter table devices add column app_version text;
+
 -- ───────────── Historia e mbrojtur ─────────────
 -- Teksti ruhet i enkriptuar dhe çdo rresht mban shenjën e llogaritur nga i mëparshmi; çelësi është jashtë databazës (core/LogKey).
 alter table audit_log add column seal text, add column seal_no bigint;

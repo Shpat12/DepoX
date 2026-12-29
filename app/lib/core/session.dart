@@ -359,9 +359,10 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Kopja e çelësit të pajisjes te serveri, që të dhënat të hapen edhe nëse Windows-i e humb.
   Future<void> saveDevice() async {
-    final mark = 'device:$businessId', id = local.vault.id;
+    // Edhe pas një përditësimi: versioni i ri shënohet te historia.
+    final version = await updater.current().then<String?>((v) => '$v (${Platform.operatingSystem})').catchError((_) => null), mark = 'device:$businessId', id = '${local.vault.id} $version';
     if (local.get(mark) == id) return;
-    await api.call('/devices/$id', method: 'PUT', body: {'name': Platform.localHostname.isEmpty ? 'Pajisje' : Platform.localHostname, 'secret': local.vault.secret});
+    await api.call('/devices/${local.vault.id}', method: 'PUT', body: {'name': Platform.localHostname.isEmpty ? 'Pajisje' : Platform.localHostname, 'secret': local.vault.secret, 'version': version});
     local.set(mark, id);
   }
 

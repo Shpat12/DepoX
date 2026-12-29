@@ -30,7 +30,7 @@ public class DeviceController {
         this.reauth = reauth;
     }
 
-    public record Device(@NotBlank @Size(max = 80) String name, @NotNull @Pattern(regexp = "[A-Za-z0-9+/]{43}=") String secret) {}
+    public record Device(@NotBlank @Size(max = 80) String name, @NotNull @Pattern(regexp = "[A-Za-z0-9+/]{43}=") String secret, @Pattern(regexp = "[0-9A-Za-z. ()-]{1,40}") String version) {}
     public record Password(@NotBlank @Size(max = 72) String password) {}
     public record Encryption(@NotBlank @Size(max = 72) String password, boolean on) {}
 
@@ -38,17 +38,23 @@ public class DeviceController {
     @Access
     @PutMapping("/{id}")
     public Map<String, Object> save(@PathVariable UUID id, @Valid @RequestBody Device in) {
-        if (db.find("select id from devices where id = :id", "id", id).isEmpty()) {
+        String name = in.name().trim(), v = in.version();
+        var old = db.find("select name, app_version from devices where id = :id", "id", id);
+        if (old.isEmpty()) {
             if (db.one("select count(*) as n from devices").lng("n") >= MOST) throw ApiException.conflict("Janë regjistruar shumë pajisje. Kontaktoni administratorin.");
-            db.exec("insert into devices (id, name, secret, user_id) values (:id, :n, :s, :u) on conflict do nothing", "id", id, "n", in.name().trim(), "s", in.secret(), "u", Ctx.user().id());
-            audit.log("device.add", null, id, "Pajisje e re: " + in.name().trim());
+            db.exec("insert into devices (id, name, secret, user_id, app_version) values (:id, :n, :s, :u, :v) on conflict do nothing", "id", id, "n", name, "s", in.secret(), "u", Ctx.user().id(), "v", v);
+            audit.log("device.add", null, id, "Pajisje e re: " + name + (v == null ? "" : ", versioni " + v));
+        } else if (v != null && !v.equals(old.get().str("appVersion"))) {
+            db.exec("update devices set app_version = :v, updated_at = now() where id = :id", "v", v, "id", id);
+            String before = old.get().str("appVersion");
+            audit.log("system.app", null, id, "Aplikacioni te pajisja «" + old.get().str("name") + "»: versioni " + (before == null ? v : before + " → " + v));
         }
         return Map.of("ok", true);
     }
 
     @Access(Perm.SETTINGS)
     @GetMapping
-    public List<Db.Row> list() { return db.list("select d.id, d.name, d.encrypted, d.created_at, u.full_name as user_name from devices d join users u on u.id = d.user_id order by d.created_at desc"); }
+    public List<Db.Row> list() { return db.list("select d.id, d.name, d.encrypted, d.app_version, d.created_at, u.full_name as user_name from devices d join users u on u.id = d.user_id order by d.created_at desc"); }
 
     @Access(Perm.SETTINGS)
     @PostMapping("/keys")

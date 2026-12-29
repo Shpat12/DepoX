@@ -204,6 +204,7 @@ public class FiscalController {
 
     private Map<String, Object> software() {
         var out = new LinkedHashMap<String, Object>();
+        out.put("version", props.version());
         out.put("id", props.fiscalAppId());
         out.put("developer", props.fiscalDeveloper());
         return out;

@@ -42,6 +42,7 @@ management:
         include: health
 
 app:
+  version: '@project.version@'
   # Super Admin-i i parë krijohet vetëm nëse nuk ekziston asnjë.
   admin-username: ${ADMIN_USERNAME:admin}
   admin-password: ${ADMIN_PASSWORD:}

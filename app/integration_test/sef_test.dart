@@ -257,7 +257,7 @@ void main() {
     await d.wait(find.byType(Dialog), gone: true, s: 15);
     expect(saved.length, 3);
     final csv = utf8.decode(saved.entries.firstWhere((e) => e.key.startsWith('kuponet')).value);
-    for (final x in ['Market Demo SH.P.K., NUI 810000000, TVSH 330000000', '1000000001', 'pranuar', 'zëvendësuar', 'Kthim', 'Anulim', '5130484']) {
+    for (final x in ['Market Demo SH.P.K., NUI 810000000, TVSH 330000000', 'Softueri MarketetOS 1.7.0', '1000000001', 'pranuar', 'zëvendësuar', 'Kthim', 'Anulim', '5130484']) {
       expect(csv, contains(x));
     }
     await d.press('Nxirr të dhënat');
@@ -272,6 +272,8 @@ void main() {
     }
     await d.go('audit');
     await d.wait(find.textContaining('Nxori të dhënat për ATK-në'));
+    final versions = J.list(await api.call('/audit${qs({'type': 'system', 'from': today(), 'to': today()})}')).map((r) => r.s('summary')).join('\n');
+    expect(versions, contains('Programi i serverit: versioni 1.7.0, shenja '));
     await d.press('Kontrollo historinë');
     await d.said('të gjithë në rregull');
     await d.shot('10-historia');

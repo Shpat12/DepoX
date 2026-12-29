@@ -1614,6 +1614,37 @@ class ApiTest {
     }
 
     @Test
+    void newVersionsAreWrittenInTheHistory() throws Exception {
+        // Serveri dhe aplikacioni dalin gjithmonë bashkë, me të njëjtin numër.
+        String v = app.getBean(com.marketetos.core.AppProps.class).version();
+        assertTrue(java.nio.file.Files.readString(java.nio.file.Path.of("../app/pubspec.yaml")).contains("\nversion: " + v + "+"), v);
+
+        Market m = new Market();
+        var program = app.getBean(com.marketetos.core.ProgramLog.class);
+        db.exec("delete from program_log");
+        program.started("1.6.0", "aaaa");
+        program.started("1.6.0", "aaaa"); // një rindezje e zakonshme nuk shënohet
+        program.started("1.7.0", "bbbb");
+        program.started("1.7.0", "cccc");
+        String id = UUID.randomUUID().toString(), secret = "A".repeat(43) + "=";
+        var device = new HashMap<String, Object>(Map.of("name", "ARKA-1", "secret", secret));
+        m.owner.put("/devices/" + id, device).ok(); // versioni para 1.7.0 nuk e tregon numrin e vet
+        for (String x : List.of("1.7.0 (windows)", "1.7.0 (windows)", "1.8.0 (windows)")) {
+            device.put("version", x);
+            m.owner.put("/devices/" + id, device).ok();
+        }
+        device.put("version", "<script>");
+        m.owner.put("/devices/" + id, device).fails(400);
+        var seen = new ArrayList<String>();
+        for (JsonNode r : m.owner.get("/audit?type=system&from=" + today() + "&to=" + today()).ok()) seen.addFirst(r.get("summary").asString());
+        assertEquals(List.of("Programi i serverit: versioni 1.6.0, shenja aaaa", "Programi i serverit: versioni 1.6.0 → 1.7.0, shenja bbbb", "Programi i serverit u ndryshua pa ndryshuar versionin (1.7.0): shenja bbbb → cccc",
+                "Aplikacioni te pajisja «ARKA-1»: versioni 1.7.0 (windows)", "Aplikacioni te pajisja «ARKA-1»: versioni 1.7.0 (windows) → 1.8.0 (windows)"), seen);
+        app.getBean(com.marketetos.core.AuditSealer.class).seal();
+        assertFalse(m.owner.get("/audit/check").ok().has("broken"));
+        assertEquals(secret, m.owner.post("/devices/keys", Map.of("password", "fjalekalim1-ri")).ok().get(0).get("secret").asString());
+    }
+
+    @Test
     void stockPolicyWarnsBlocksOrAllows() {
         Market m = new Market();
         var business = new HashMap<String, Object>(Map.of("name", "X", "vatRegistered", true, "defaultVat", 18, "receiptFooter", "", "expiryAlertDays", 7));

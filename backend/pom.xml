@@ -9,7 +9,8 @@
   </parent>
   <groupId>com.marketetos</groupId>
   <artifactId>marketetos</artifactId>
-  <version>0.1.0</version>
+  <!-- I njëjti me app/pubspec.yaml; e kontrollon ApiTest. -->
+  <version>1.7.0</version>
   <properties>
     <java.version>21</java.version>
   </properties>
@@ -29,7 +30,9 @@
   <build>
     <finalName>marketetos</finalName>
     <resources>
-      <resource><directory>src/main/resources</directory><filtering>false</filtering></resource>
+      <!-- Vetëm këtu hyn numri i versionit. -->
+      <resource><directory>src/main/resources</directory><filtering>true</filtering><includes><include>application.yml</include></includes></resource>
+      <resource><directory>src/main/resources</directory><filtering>false</filtering><excludes><exclude>application.yml</exclude></excludes></resource>
       <!-- I njëjti model si te aplikacioni. -->
       <resource><directory>../app/assets/ocr</directory><targetPath>ocr</targetPath><filtering>false</filtering></resource>
     </resources>

@@ -276,7 +276,7 @@ void exportForm(BuildContext context) {
     if (parts.isEmpty) throw const Fail('Zgjidhni çka nxirret.');
     for (final part in _parts.keys.where(parts.contains)) {
       final r = J.of(await api.call('/fiscal/export', body: {'part': part, 'from': p.from, 'to': p.to})), b = r.j('business'), t = exportTable(part, r.l('rows'));
-      final top = ['${b.s('name')}, NUI ${b.s('taxNumber')}${b.has('vatNumber') ? ', TVSH ${b.s('vatNumber')}' : ''}', 'Periudha ${fmtDate(p.from)} deri ${fmtDate(p.to)}, nxjerrë më ${fmtTime(DateTime.now().toIso8601String())}', 'Softueri MarketetOS${r.j('app').has('id') ? ', nr. ${r.j('app').i('id')}' : ''}${r.j('app').sn('developer') == null ? '' : ', zhvilluesi NUI ${r.j('app').s('developer')}'}'];
+      final top = ['${b.s('name')}, NUI ${b.s('taxNumber')}${b.has('vatNumber') ? ', TVSH ${b.s('vatNumber')}' : ''}', 'Periudha ${fmtDate(p.from)} deri ${fmtDate(p.to)}, nxjerrë më ${fmtTime(DateTime.now().toIso8601String())}', 'Softueri MarketetOS ${r.j('app').s('version')}${r.j('app').has('id') ? ', nr. ${r.j('app').i('id')}' : ''}${r.j('app').sn('developer') == null ? '' : ', zhvilluesi NUI ${r.j('app').s('developer')}'}'];
       // Të dhënat e nënshkruara janë shumë të gjata për letër: ato janë te CSV.
       final cut = pdf && part == 'waiting' ? 2 : pdf && part == 'log' ? 1 : 0;
       final head = t.head.sublist(0, t.head.length - cut), rows = [for (final x in t.rows) x.sublist(0, x.length - cut)];
