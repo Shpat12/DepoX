@@ -295,13 +295,13 @@ void main() {
     await d.scan('3830001000011');
     await basket();
     await d.press('Cash');
-    await d.press('Përfundo');
+    await d.press('Përfundo + kuponi (Enter)');
     await d.said('u regjistrua');
     await cut();
     await d.scan('5449000000439');
     await basket();
     await d.press('Cash');
-    await d.press('Përfundo');
+    await d.press('Përfundo + kuponi (Enter)');
     await d.said('U ruajt në pajisje');
     await unbasket();
     await plug();

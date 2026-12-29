@@ -132,10 +132,10 @@ def psql(q):
 
 
 def fingerprint(business):
-    """Përmbajtja e të gjitha tabelave të një marketi, për të parë nëse dikush tjetër e ndryshoi."""
+    """Përmbajtja e të gjitha tabelave të një marketi, për të parë nëse dikush tjetër e ndryshoi. Historia dhe vula e saj shtohen vetë në sfond."""
     if not DB:
         return ''
-    tables = psql("select string_agg(table_name, ' ') from information_schema.columns where column_name = 'business_id' and table_schema = 'public' and table_name not in ('sessions', 'audit_log')").split()
+    tables = psql("select string_agg(table_name, ' ') from information_schema.columns where column_name = 'business_id' and table_schema = 'public' and table_name not in ('sessions', 'audit_log', 'audit_heads')").split()
     return {t: psql(f"select md5(coalesce(string_agg(x::text, '' order by x::text), '')) from {t} x where business_id = '{business}'") for t in tables}
 
 
@@ -165,9 +165,9 @@ def ids_of(token):
     sale = (call('GET', '/sales?from=2026-01-01', token=token)[1].get('rows') or [{}])[0]
     detail = call('GET', f"/sales/{sale['id']}", token=token)[1] if sale else {}
     first = lambda l: (l[0].get('id') if l else None)
-    return dict(business=me['business']['id'], user=me['id'], store=store, store2=me['stores'][-1]['id'], product=first(cat['products']), register=first(cat['registers']), shift=next((r['shiftId'] for r in cat['registers'] if r.get('shiftId')), None), category=first(cat['categories']),
+    return {**dict(business=me['business']['id'], user=me['id'], store=store, store2=me['stores'][-1]['id'], product=first(cat['products']), register=first(cat['registers']), shift=next((r['shiftId'] for r in cat['registers'] if r.get('shiftId')), None), category=first(cat['categories']),
                 customer=first(get('/customers')), supplier=first(get('/supply/suppliers')), purchase=first(get('/supply/purchases?from=2026-01-01')), sale=sale.get('id'), saleItem=(detail.get('items') or [{}])[0].get('id'),
-                staff=next((u['id'] for u in get('/staff') if u['kind'] == 'staff'), None), role=first(get('/staff/roles')), order=first(get('/supply/orders')), expense=first(get('/expenses?from=2026-01-01')), **papers(token, store, cat))
+                staff=next((u['id'] for u in get('/staff') if u['kind'] == 'staff'), None), role=first(get('/staff/roles')), order=first(get('/supply/orders')), expense=first(get('/expenses?from=2026-01-01'))), **papers(token, store, cat)}
 
 
 def fill(ep, ids):

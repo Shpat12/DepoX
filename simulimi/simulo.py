@@ -89,6 +89,8 @@ class Market:
         self.weeks = []
         self.sent, self.pay, self.worked, self.inside = collections.defaultdict(D), collections.defaultdict(D), collections.defaultdict(float), {}
         self.rent = START.replace(day=31)
+        # Bizneset: sa dokumente janë lëshuar në vit, dhe sa kalon nga një muaj te tjetri në librin e ATK-së.
+        self.firms, self.docs, self.moved = [], collections.Counter(), collections.defaultdict(D)
 
     # ── lidhja ──
     def call(self, who, method, path, body=None, ok=True, key=None, at=None):
@@ -143,7 +145,8 @@ class Market:
         self.ids['business'] = json.loads(raw)['id']
         self.enter('pronari', user)
         me = self.call('pronari', 'GET', '/auth/me')
-        self.call('pronari', 'PUT', '/settings/business', dict(name=self.name, taxNumber='', address='', phone='', vatRegistered=self.vat, defaultVat=18, receiptFooter='', expiryAlertDays=7, stockPolicy='warn'))
+        self.call('pronari', 'PUT', '/settings/business', dict(name=self.name, taxNumber=f'81000000{self.n}', address='Rr. 1', phone='', vatRegistered=self.vat, defaultVat=18, receiptFooter='', expiryAlertDays=7, stockPolicy='warn'))
+        self.call('pronari', 'PUT', '/settings/invoice', dict(legalName=f'{self.name} SH.P.K.', vatNumber=f'33000000{self.n}' if self.vat else ''))
         for i in range(1, self.want_stores):
             self.post('pronari', '/settings/stores', dict(name=f'Pika {i + 1} M{self.n}Q', active=True))
         self.stores = [x['id'] for x in self.call('pronari', 'GET', '/auth/me')['stores']]
@@ -174,6 +177,10 @@ class Market:
             debt, limit = D(self.rnd.randint(0, 4000)) / 100, None if i % 2 else D(150)
             cid = self.post('pronari', '/customers', dict(name=f'Klienti {i} M{self.n}Q', openingDebt=debt, creditLimit=limit))['id']
             self.customers[cid] = dict(debt=debt, limit=limit)
+        for i in range(2):
+            c = self.post('pronari', '/pos/buyers', dict(id=uid(), name=f'Biznesi {i} M{self.n}Q', taxNumber=f'8120{self.n}000{i}', address='Rr. 2'))['id']
+            self.customers[c] = dict(debt=D(0), limit=None)
+            self.firms.append(c)
 
     def agree(self):
         self.post('pronari', '/expenses/recurring', dict(id=uid(), storeId=self.stores[0], category='Qiraja', amount=D(150), day=31, every=1, startsOn=str(START)))
@@ -226,17 +233,21 @@ class Market:
                 pays = [('credit', total - cash)] + ([('cash', cash)] if cash else [])
         if not pays:
             pays = [('card' if k > .75 else 'cash', total)]
+        doc = None
+        if total > 0 and rnd.random() < .12:
+            doc, customer = rnd.choice(['invoice', 'monthly']), rnd.choice(self.firms)
+            pays = [('credit', total)] if doc == 'monthly' or rnd.random() < .5 else [('card' if total > 300 or rnd.random() < .5 else 'cash', total)]
         pays = [(m, a) for m, a in pays if a > 0]
-        s = dict(id=uid(), rows=rows, pays=pays, total=total, customer=customer, store=store, till=rid, shift=t['shift'], who=who, at=at or CL.now)
+        s = dict(doc=doc, issued=False, id=uid(), rows=rows, pays=pays, total=total, customer=customer, store=store, till=rid, shift=t['shift'], who=who, at=at or CL.now)
         body = dict(id=s['id'], registerId=rid, shiftId=t['shift'], customerId=customer, soldAt=s['at'].astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'), soldBy=self.ids['u:' + who], offline=late,
-                    items=[dict(productId=p, qty=q, unitPrice=pr, discount=d) for p, q, pr, d in rows], payments=[dict(method=m, amount=a) for m, a in pays])
+                    items=[dict(productId=p, qty=q, unitPrice=pr, discount=d) for p, q, pr, d in rows], payments=[dict(method=m, amount=a) for m, a in pays], doc=doc)
         if late:
             # Paratë dhe malli lëvizin menjëherë në dyqan; serveri i merr vesh më vonë.
             self.queue.append(('sale', s, body))
             for m, a in pays:
                 if m == 'cash':
                     t['cash'] += a
-            if customer:
+            if customer and pays[0][0] == 'credit':
                 self.customers[customer]['debt'] += pays[0][1]
             return s
         r = self.post(who, '/sales', body)
@@ -244,10 +255,59 @@ class Market:
         for m, a in pays:
             if m == 'cash':
                 t['cash'] += a
-        if customer:
+        if customer and pays[0][0] == 'credit':
             self.customers[customer]['debt'] += pays[0][1]
+        self.numbered(s, r)
         self.booked(s)
         return s
+
+    def numbered(self, s, r):
+        """Fatura menjëherë, me numrin e radhës; e muajit vetëm fletëdërgesë."""
+        if s['doc'] == 'invoice':
+            s['issued'] = True
+            self.same_text('numri i faturës', self.next_doc(), (r.get('invoice') or {}).get('number'))
+            self.log['fatura'] += 1
+        elif s['doc'] and not (r.get('deliveryNo') or '').startswith('D-'):
+            self.bad('fletëdërgesa pa numër')
+
+    def next_doc(self):
+        y = self.today().year
+        self.docs[y] += 1
+        return f'{y}-{self.docs[y]:05d}'
+
+    def same_text(self, what, mine, theirs):
+        with lock:
+            counts['shifra të krahasuara'] += 1
+        if mine != theirs:
+            self.bad(f'{what}: pritej {mine}, erdhi {theirs}')
+
+    def corrected(self, s, net):
+        """Kthimi ose anulimi: pas faturës del notë krediti te muaji i kthimit; para saj zvogëlohet vetë fatura."""
+        sold, now = s['at'].astimezone(TZ).date().replace(day=1), self.today().replace(day=1)
+        if s['doc'] and s['issued']:
+            self.next_doc()
+        return sold, now, net
+
+    def waiting(self, c, month):
+        return [s for s in self.sales if s['doc'] and not s['issued'] and s['state'] == 'ok' and s['customer'] == c and s['at'].astimezone(TZ).date().replace(day=1) == month]
+
+    def bills(self):
+        """Nga data 1 deri 14 lëshohen faturat e muajit që shkoi."""
+        day = self.today()
+        if day.day > 14:
+            return
+        month = (day.replace(day=1) - timedelta(1)).replace(day=1)
+        for c in self.firms:
+            mine = self.waiting(c, month)
+            total = sum((l['total'] - r2(l['total'] * l['back'] / l['q']) for s in mine for l in s['lines']), D(0))
+            if not total or day.day < 14 and self.rnd.random() < .6:
+                continue
+            r = self.post(self.role('menaxher', 'financier'), '/invoices/monthly', dict(customerId=c, month=str(month)))
+            self.same('fatura e muajit', total, r['total'])
+            self.same_text('numri i faturës së muajit', self.next_doc(), r['number'])
+            for s in mine:
+                s['issued'] = True
+            self.log['fatura muaji'] += 1
 
     def booked(self, s):
         """Regjistron shitjen në llogarinë e pavarur: TVSH-ja për secilën normë bashkë, kostoja mesatare e këtij çasti."""
@@ -284,6 +344,10 @@ class Market:
         self.post(self.role('menaxher'), f"/sales/{s['id']}/void", dict(reason='Gabim'))
         self.count(s, -1)
         s['state'] = 'void'
+        sold, now, net = self.corrected(s, s['total'] - s['vat'])
+        if s['issued'] and sold != now:  # fatura mbetet te muaji i vet, nota te ky
+            self.moved[sold] += net
+            self.moved[now] -= net
         for l in s['lines']:
             self.stock[s['store'], l['pid']] += l['q']
         for m, a in s['pays']:
@@ -321,6 +385,10 @@ class Market:
         d['back'] += total
         d['backvat'] += vat
         d['backcost'] += cost if restock else 0
+        sold, now, net = self.corrected(s, total - vat)
+        if s['doc'] and not s['issued'] and sold != now:
+            self.moved[sold] -= net
+            self.moved[now] += net
         for l, q in take:
             l['back'] += q
             if restock:
@@ -478,7 +546,7 @@ class Market:
                 z = zipfile.ZipFile(io.BytesIO(self.call('pronari', 'GET', f'/reports/edi?month={month}&book=sales')))
                 net = sum((D(v) for v in re.findall(r'<c r="[GMS](?:[4-9]|\d\d+)"[^>]*><v>([-\d.]+)</v>', z.read('xl/worksheets/sheet1.xml').decode())), D(0))
                 m = self.total(month, end)
-                self.same(f'libri i shitjes {month}', m['revenue'] - m['tax'], net)
+                self.same(f'libri i shitjes {month}', m['revenue'] - m['tax'] + self.moved[month], net)
 
     def spend(self):
         store, a, cat = self.rnd.choice(self.stores), D(self.rnd.randint(100, 9000)) / 100, self.rnd.choice(CATS)
@@ -496,15 +564,19 @@ class Market:
                 self.tills[rid]['cash'] += a
         self.log['shpenzime'] += 1
 
+    def waiting_any(self, c): return any(s['doc'] and not s['issued'] and s['state'] == 'ok' and s['customer'] == c for s in self.sales)
+    def plain(self, c): return sum((s['total'] for s in self.sales if not s['doc'] and s['customer'] == c and s['state'] == 'ok'), D(0))
+
     def customer_pays(self, rid):
         owing = [c for c, x in self.customers.items() if x['debt'] > 1]
         if not owing:
             return
         c = self.rnd.choice(owing)
         a = min(self.customers[c]['debt'], D(self.rnd.randint(100, 5000)) / 100)
-        self.post(self.role('menaxher', 'financier'), f'/customers/{c}/payments', dict(id=uid(), amount=a, method='till', registerId=rid))
+        firm = c in self.firms  # bizneset me bankë: një faturë e vetme mund të jetë mbi 300 €
+        self.post(self.role('menaxher', 'financier'), f'/customers/{c}/payments', dict(id=uid(), amount=a, method='bank' if firm else 'till', registerId=None if firm else rid))
         self.customers[c]['debt'] -= a
-        self.tills[rid]['cash'] += a
+        self.tills[rid]['cash'] += 0 if firm else a
         self.log['pagesa klientësh'] += 1
 
     def loss(self, store, pid, delta):
@@ -558,6 +630,7 @@ class Market:
         for kind, s, body in self.queue:
             r = self.post(s['who'], '/sales', body)
             self.same('totali i shitjes pa internet', s['total'], r['total'])
+            self.numbered(s, r)
             self.booked(s)
             self.log['shitje pa internet'] += 1
         self.queue = []
@@ -582,6 +655,12 @@ class Market:
             (cash, '/sales', base(customerId=c, items=[dict(productId=pid, qty=big, unitPrice=p['price'])], payments=[dict(method='credit', amount=r2(big * p['price']))]), 409),
             (cash, '/sales', base(payments=[dict(method='credit', amount=p['price'])]), 400),
             (cash, '/sales', base(shiftId=uid()), 409),
+            (cash, '/sales', base(doc='invoice'), 400),
+            (cash, '/sales', base(doc='monthly', customerId=self.firms[0]), 400),
+            (cash, '/sales', base(doc='invoice', customerId=self.firms[0], items=[dict(productId=pid, qty=big, unitPrice=p['price'])], payments=[dict(method='cash', amount=r2(big * p['price']))]), 409),
+            (cash, '/sales', base(doc='invoice', customerId=c), 409),  # personi nuk ka NUI
+            (cash, '/pos/buyers', dict(id=uid(), name='X', taxNumber='12', address='y'), 400),
+            (cash, '/invoices/monthly', dict(customerId=self.firms[0], month=str(self.today())), 403),
             (cash, f"/shifts/{t['shift']}/cash", dict(type='out', amount=-5, note='x'), 400),
             (cash, '/shifts/open', dict(id=uid(), registerId=rid, openingFloat=5), 409),
             (depot, '/stock/adjust', dict(storeId=self.stores[0], productId=pid, type='adjust', qty=0, note='x'), 400),
@@ -643,6 +722,17 @@ class Market:
         owed = {c['id']: c['balance'] for c in self.call('pronari', 'GET', '/customers')}
         for c, x in self.customers.items():
             self.same('borxhi i klientit', x['debt'], owed[c])
+        count = 0
+        for c in self.firms:
+            r = self.call('pronari', 'GET', f'/customers/{c}')
+            count += len(r['invoices'])
+            issued = [s for s in self.sales if s['doc'] and s['issued'] and s['customer'] == c]
+            self.same('faturat minus notat e kreditit', sum((s['total'] - sum(r2(l['total'] * l['back'] / l['q']) for l in s['lines']) for s in issued if s['state'] == 'ok'), D(0)), sum((num(i['total']) for i in r['invoices']), D(0)))
+            rest = self.customers[c]['debt'] - sum((num(i['open']) for i in r['invoices']), D(0))
+            if rest < 0 or not self.waiting_any(c) and self.plain(c) == 0 and rest != 0:
+                self.bad(f'faturat e hapura nuk japin borxhin e biznesit: mbeten {rest}')
+        if count < 500 * len(self.firms):
+            self.same('sa dokumente, pa vrima', sum(self.docs.values()), count)
         today = self.today()
         for s in self.call('pronari', 'GET', '/supply/suppliers'):
             self.same('borxhi ndaj furnitorit', self.suppliers[s['id']], s['debt'])
@@ -748,6 +838,8 @@ class Market:
                     f(rnd.choice(open_))
             if len(self.stores) > 1 and rnd.random() < .5:
                 self.transfer()
+            if part == 'mëngjesi':
+                self.bills()
             if self.clumsy:
                 self.mistakes(rnd.choice(open_))
             if part == ('nata' if self.night else 'mbyllja'):
