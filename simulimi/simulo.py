@@ -87,6 +87,8 @@ class Market:
         self.day = collections.defaultdict(lambda: collections.defaultdict(D))  # (data, pika) -> shumat
         self.shut, self.queue, self.net, self.log = {}, [], True, collections.Counter()
         self.weeks = []
+        self.sent, self.pay, self.worked, self.inside = collections.defaultdict(D), collections.defaultdict(D), collections.defaultdict(float), {}
+        self.rent = START.replace(day=31)
 
     # ── lidhja ──
     def call(self, who, method, path, body=None, ok=True, key=None, at=None):
@@ -172,6 +174,11 @@ class Market:
             debt, limit = D(self.rnd.randint(0, 4000)) / 100, None if i % 2 else D(150)
             cid = self.post('pronari', '/customers', dict(name=f'Klienti {i} M{self.n}Q', openingDebt=debt, creditLimit=limit))['id']
             self.customers[cid] = dict(debt=debt, limit=limit)
+
+    def agree(self):
+        self.post('pronari', '/expenses/recurring', dict(id=uid(), storeId=self.stores[0], category='Qiraja', amount=D(150), day=31, every=1, startsOn=str(START)))
+        if 'menaxher' in self.tok:
+            self.call('pronari', 'PUT', f"/staff/{self.ids['u:menaxher']}/pay", dict(kind='month', amount=500))
 
     def enter(self, who, user):
         s, raw = http_('POST', '/auth/login', dict(username=user, password='fillestar-77'))
@@ -351,7 +358,7 @@ class Market:
         body = dict(id=pid, storeId=store, supplierId=sid, invoiceNumber=inv, invoiceDate=str(self.today()), dueDate=str(self.today() + timedelta(days=rnd.choice([3, 10, 30]))), items=items)
         r = self.post(self.role('depoist', 'menaxher'), '/supply/purchases', body)
         self.same('totali i pranimit', total, r['total'])
-        self.invoices.append(dict(id=pid, supplier=sid, store=store, total=total, paid=D(0), day=self.today(), due=self.today() + timedelta(days=0), no=inv, body=body))
+        self.invoices.append(dict(id=pid, supplier=sid, store=store, total=total, paid=D(0), day=self.today(), due=self.today() + timedelta(days=0), seq=len(self.invoices), no=inv, body=body))
         self.invoices[-1]['due'] = date.fromisoformat(body['dueDate'])
         self.suppliers[sid] += total
         self.log['pranime'] += 1
@@ -370,6 +377,108 @@ class Market:
         i['paid'] += a
         self.suppliers[i['supplier']] -= a
         self.log['pagesa furnitorësh'] += 1
+
+    def send_back(self):
+        """Malli i kthehet distributorit: nga borxhi, faturat më të vjetra të parat, dhe pjesa tjetër me para."""
+        rnd, i = self.rnd, self.rnd.choice(self.invoices) if self.invoices else None
+        if not i:
+            return
+        store, sid, items, total = i['store'], i['supplier'], [], D(0)
+        for x in rnd.sample(i['body']['items'], min(2, len(i['body']['items']))):
+            q = min(D(rnd.randint(1, 6)), x['qty'].to_integral_value(ROUND_HALF_UP))
+            items.append(dict(productId=x['productId'], qty=q, unitCost=x['unitCost'], expiryDate=x['expiryDate']))
+            total += r2(q * x['unitCost'])
+        debt = min(total, self.suppliers[sid]) if rnd.random() < .8 else D(0)
+        rid = next((r for r, t in self.tills.items() if t['shift'] and t['store'] == store), None) if self.net else None
+        back = total - debt
+        method = None if not back else 'till' if rid and rnd.random() < .6 else 'bank'
+        r = self.post(self.role('depoist', 'menaxher'), '/supply/returns', dict(id=uid(), storeId=store, supplierId=sid, items=items, reason='Afër skadimit', fromDebt=debt, method=method, registerId=rid if method == 'till' else None))
+        self.same('vlera e kthimit te distributori', total, r['total'])
+        for x in items:
+            self.stock[store, x['productId']] -= x['qty']
+        left = debt
+        for o in sorted((o for o in self.invoices if o['supplier'] == sid and o['paid'] < o['total']), key=lambda o: (o['due'], o['seq'])):
+            part = min(left, o['total'] - o['paid'])
+            o['paid'] += part
+            left -= part
+        self.suppliers[sid] -= debt
+        if method == 'till':
+            self.tills[rid]['cash'] += back
+        self.sent[self.today().replace(day=1)] += total
+        self.log['kthime te distributori'] += 1
+
+    def wages(self):
+        """Paradhënie ose rrogë: hyn vetë te shpenzimet dhe zbritet nga sa i takon punëtorit."""
+        people = [w for w in self.tok if w != 'pronari']
+        if not people:
+            return
+        who, a, month, store = self.rnd.choice(people), D(self.rnd.randint(500, 6000)) / 100, self.today().replace(day=1), self.rnd.choice(self.stores)
+        rid = next((r for r, t in self.tills.items() if t['shift'] and t['store'] == store and t['cash'] > a + 30), None) if self.net else None
+        kind = self.rnd.choice(['advance', 'wage'])
+        self.post('pronari', '/expenses', dict(id=uid(), storeId=store, category='x', amount=a, method='till' if rid else 'bank', registerId=rid, spentOn=str(self.today()), staffId=self.ids['u:' + who], staffKind=kind, forMonth=str(month)))
+        self.day[self.today(), store]['spent'] += a
+        if rid:
+            self.tills[rid]['cash'] -= a
+        self.pay[month, who, kind] += a
+        self.log['pagesa punëtorësh'] += 1
+
+    def rules(self):
+        """Qiraja paguhet kur i vjen dita: një herë për çdo muaj."""
+        for r in self.call('pronari', 'GET', '/expenses/recurring'):
+            due = date.fromisoformat(r['due'])
+            self.same('dita e qirasë', self.rent.toordinal(), due.toordinal())
+            if due <= self.today():
+                body = dict(storeId=r['storeId'], category=r['category'], amount=num(r['amount']), method='bank', spentOn=str(self.today()), recurringId=r['id'], forMonth=r['month'])
+                self.post('pronari', '/expenses', dict(id=uid(), **body))
+                self.post('pronari', '/expenses', dict(id=uid(), **body), ok=409)
+                self.day[self.today(), r['storeId']]['spent'] += num(r['amount'])
+                after = (due.replace(day=1) + timedelta(32)).replace(day=1)
+                self.rent = (after + timedelta(32)).replace(day=1) - timedelta(1)
+                self.log['qira'] += 1
+
+    def five(self):
+        """Pesë produktet e ditës: të njëjtat gjithë ditën, dhe asnjë i numëruar dje."""
+        store, who = self.rnd.choice(self.stores), self.role('depoist', 'menaxher')
+        a, b = (self.call(who, 'GET', f'/stock/today?storeId={store}') for _ in (0, 1))
+        if [x['id'] for x in a] != [x['id'] for x in b] or len(a) > 5:
+            self.bad('lista e ditës ndryshoi')
+        items = [dict(productId=x['id'], counted=max(D(0), self.stock[store, x['id']] + self.rnd.choice([D(0), D(0), D(-1), D(1)]))) for x in a if self.rnd.random() < .7]
+        if items:
+            self.post(who, '/stock/inventory', dict(storeId=store, items=items))
+            for i in items:
+                self.loss(store, i['productId'], i['counted'] - self.stock[store, i['productId']])
+        self.log['numërime ditore'] += 1
+
+    def clock(self, inside):
+        for who in self.tok:
+            if who != 'pronari' and (inside or who in self.inside):
+                self.post(who, '/staff/clock', {'id': uid(), 'storeId': self.stores[0], 'in': inside})
+                if inside:
+                    self.inside[who] = CL.now
+                else:
+                    came = self.inside.pop(who)
+                    self.worked[came.astimezone(TZ).date().replace(day=1), who] += (CL.now - came).total_seconds()
+
+    def month_end(self, last):
+        """Rrogat, kthimet dhe libri i shitjes për EDI, muaj për muaj."""
+        months = sorted({START.replace(day=1), last.replace(day=1)})
+        for month in months:
+            end = min((month + timedelta(32)).replace(day=1) - timedelta(1), last)
+            for x in self.call('pronari', 'GET', f'/staff/pay?month={month}'):
+                who = next(w for w in self.tok if self.ids['u:' + w] == x['id'])
+                self.same(f'paradhëniet {who}', self.pay[month, who, 'advance'], x['advance'])
+                self.same(f'rrogat {who}', self.pay[month, who, 'wage'], x['wage'])
+                if who not in self.inside and abs(self.worked[month, who] / 60 - x['minutes']) > 5:
+                    self.bad(f"orët e {who}: {self.worked[month, who] / 60:.0f} dhe {x['minutes']}")
+                if who == 'menaxher':
+                    self.same('sa i mbetet menaxherit', D(500) - self.pay[month, who, 'advance'] - self.pay[month, who, 'wage'], x['left'])
+            r = self.call('pronari', 'GET', f'/reports/saved?from={month}&to={end}')
+            self.same('kthyer te distributorët', self.sent[month], r['returned']['total'])
+            if self.vat:
+                z = zipfile.ZipFile(io.BytesIO(self.call('pronari', 'GET', f'/reports/edi?month={month}&book=sales')))
+                net = sum((D(v) for v in re.findall(r'<c r="[GMS](?:[4-9]|\d\d+)"[^>]*><v>([-\d.]+)</v>', z.read('xl/worksheets/sheet1.xml').decode())), D(0))
+                m = self.total(month, end)
+                self.same(f'libri i shitjes {month}', m['revenue'] - m['tax'], net)
 
     def spend(self):
         store, a, cat = self.rnd.choice(self.stores), D(self.rnd.randint(100, 9000)) / 100, self.rnd.choice(CATS)
@@ -595,6 +704,7 @@ class Market:
         m = self.total(START, last)
         for label, k in (('Shitjet me TVSH (pa kthimet)', 'revenue'), ('TVSH gjithsej', 'tax'), ('Fitimi bruto', 'profit'), ('Shpenzimet', 'spent'), ('Fitimi neto (para tatimit)', 'net')):
             self.same(f'skedari i kontabilistit, {label}', m[k], cells.get(label))
+        self.month_end(last)
         shifts = self.call('pronari', 'GET', f'/shifts?from={START}&to={last}')
         known = {s['id']: s for s in shifts}
         if len(shifts) < 500:
@@ -610,6 +720,8 @@ class Market:
                 for rid in self.tills:
                     if not self.tills[rid]['shift']:
                         self.open_till(rid)
+                self.clock(True)
+                self.rules()
                 return
             open_ = [r for r, t in self.tills.items() if t['shift']]
             if self.offline and self.net and part != 'mbyllja' and rnd.random() < .35:
@@ -628,7 +740,7 @@ class Market:
                     self.void(rnd.choice(open_))
                 if rnd.random() < .05:
                     self.give_back(rnd.choice(open_))
-            for f, chance in ((self.receive, .35), (self.pay_supplier, .4), (self.spend, .4), (self.waste, .25), (self.inventory, .08), (self.reprice, .25)):
+            for f, chance in ((self.receive, .35), (self.pay_supplier, .4), (self.spend, .4), (self.waste, .25), (self.send_back, .2), (self.wages, .1), (self.five, .15), (self.inventory, .08), (self.reprice, .25)):
                 if rnd.random() < chance:
                     f()
             for f, chance in ((self.customer_pays, .4), (self.move_cash, .3)):
@@ -641,6 +753,7 @@ class Market:
             if part == ('nata' if self.night else 'mbyllja'):
                 for rid in open_:
                     self.close_till(rid)
+                self.clock(False)
         except Exception as e:
             self.bad(f'{part}: {type(e).__name__} {e}'[:900])
             traceback.print_exc()
@@ -662,6 +775,7 @@ def main():
         m.create(admin)
         for who in m.tok:
             m.ids['u:' + who] = m.call(who, 'GET', '/auth/me')['id']
+        m.agree()
     print(f'{len(markets)} markete, {sum(len(m.tok) for m in markets)} përdorues', flush=True)
     began = time.time()
     with ThreadPoolExecutor(5) as ex:

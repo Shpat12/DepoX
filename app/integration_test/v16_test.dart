@@ -236,7 +236,7 @@ void main() {
     await d.until(() => shell.page.value == 'customers' && find.byType(Dialog).evaluate().isEmpty, 'klient: faqja, jo dritarja');
     await ask('inventar');
     await enter();
-    await d.wait(find.textContaining('Skanoni ose kërkoni produktin dhe shkruani'));
+    await d.wait(find.textContaining('skanoni ose kërkoni produktin dhe shkruani'));
     // Edhe kur faqja është tashmë e hapur.
     await ask('çka skadon');
     await d.tap(dialog(find.text('Shihi skadencat')));
