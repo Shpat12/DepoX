@@ -150,7 +150,7 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 |---|---|
 | Serveri (`Api`) | 70 nga 70 |
 | Aplikacioni pa ekran | 128, asnjë gabim |
-| Me klikime, në kompjuter dhe në madhësi telefoni | 16 prova, të gjitha kaluan |
+| Me klikime, në kompjuter dhe në madhësi telefoni | 19 prova (6 prej tyre në të dyja madhësitë), të gjitha kaluan |
 | 40 ditë, 5 markete (`simulo`) | 12.205 shitje, 50.049 shifra të krahasuara, 0 gabime |
 | Serveri i vrarë 3 herë, databaza e ndalur 2 herë, disku plot (`rrëzimi`) | 1.508 shitje, asnjë e humbur, asnjë e dyfishtë |
 | 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.237 shitje, asnjë gabim |
