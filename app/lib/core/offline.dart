@@ -211,7 +211,7 @@ class Offline extends ChangeNotifier {
 
   Future<void> _sync(String businessId, bool retryFailed) async {
     _refresh();
-    var done = false, stuck = false;
+    var done = false, stuck = false, broken = 0;
     for (final seq in [for (final i in of(businessId)) i.seq]) {
       // Lexohet përsëri: një turn i bashkuar ndryshon veprimet që vijnë pas tij.
       final row = local.db.select('select * from queue where seq = ?', [seq]).firstOrNull;
@@ -245,7 +245,13 @@ class Offline extends ChangeNotifier {
           expired(it.userId);
           continue;
         }
-        if (const {401, 402, 429}.contains(e.status) || e.status >= 500 || e.code == 'must_change_password' || e.code == 'two_step_required') break;
+        if (const {401, 402, 429}.contains(e.status) || e.code == 'must_change_password' || e.code == 'two_step_required') break;
+        if (e.status >= 500) {
+          // Gabim i serverit te ky veprim: provohet më vonë, por shitjet e tjera nuk mbeten peng i tij.
+          if (++broken >= 3) break;
+          stuck |= it.kind != 'sale';
+          continue;
+        }
         local.db.execute('update queue set error = ? where seq = ?', [e.message, it.seq]);
         if (it.error == null) finished(it.id, refused: it.kind != 'sale');
       }
@@ -305,15 +311,17 @@ class Offline extends ChangeNotifier {
         if (_item(id) case final i?) added(i, _sold(sale), served: true);
         _delete(id);
         return (r['number'] as num).toInt();
-      } on NetworkError {
+      } on Object catch (e) {
+        // Serveri nuk u arrit, ose është i prishur vetë: klienti nuk pret, shitja mbetet në pajisje.
+        if (e is! NetworkError && !(e is ApiError && e.status >= 500)) {
+          local.tx(() {
+            _delete(id);
+            restoreCart();
+          });
+          rethrow;
+        }
         local.db.execute('update queue set sending = 0 where id = ?', [id]);
         added(_item(id)!, _sold(sale), served: false);
-      } catch (_) {
-        local.tx(() {
-          _delete(id);
-          restoreCart();
-        });
-        rethrow;
       }
     }
     if (!direct) added(_item(id)!, _sold(sale), served: false);

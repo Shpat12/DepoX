@@ -24,14 +24,25 @@ class Atk {
     }
 
     record Answer(int status, JsonNode body) {
-        boolean ok() { return status / 100 == 2; }
+        /** Një faqe interneti me 200 (p.sh. hyrja e një Wi-Fi-je ose «mirëmbajtje») nuk është pranim nga ATK-ja. */
+        boolean ok() { return status / 100 == 2 && body != null && body.isObject() && !body.hasNonNull("error"); }
         String text(String field) { return body == null || !body.hasNonNull(field) ? null : body.get(field).asString(); }
     }
 
     Answer post(String mode, String path, Object body, Duration limit) throws IOException, InterruptedException {
         var q = HttpRequest.newBuilder(URI.create((mode.equals("live") ? props.fiscalLiveUrl() : props.fiscalTestUrl()) + path)).timeout(limit)
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
-        var r = http.send(q, HttpResponse.BodyHandlers.ofString());
+        // Afati i HttpRequest mbaron te kokat: një trup që ndalet në mes do ta mbante dërgimin përgjithmonë.
+        var wait = http.sendAsync(q, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> r;
+        try {
+            r = wait.get(limit.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            wait.cancel(true);
+            throw new HttpTimeoutException("ATK-ja nuk e mbaroi përgjigjen");
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw e.getCause() instanceof IOException io ? io : new IOException(e.getCause());
+        }
         try {
             return new Answer(r.statusCode(), json.readTree(r.body()));
         } catch (JacksonException e) {

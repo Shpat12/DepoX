@@ -1,0 +1,165 @@
+# Çdo funksion, çdo situatë, dhe prova që e mbulon
+
+Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butonat e tyre. Kur shtoni një funksion, shtojeni këtu bashkë me provën.
+
+**Si lexohen provat:** `Api` = `backend/…/ApiTest.java`; emrat me `_test` = `app/integration_test/` (klikime në programin e vërtetë) ose `app/test/`; `rrëzimi`, `ngarkesa`, `simulo` = `simulimi/`; `sulmi` = `security/sulmi.py`.
+
+## 1. Funksionet
+
+### Hyrja dhe llogaria
+| Funksioni | Prova |
+|---|---|
+| Adresa e serverit, dy adresat (lokale dhe interneti), certifikata lokale | `core_test`, `tls_test`, `keyboard_test`, `full` |
+| Hyrja, dalja, fjalëkalimi i parë, i dobët, i gabuar shumë herë | `Api`, `secure`, `sulmi` |
+| Telefoni (kodi i dytë), kodet rezervë, email-i, pajisja e besuar | `Api`, `secure`, `roles` |
+| Fjalëkalimi i harruar, me dy mënyra | `Api`, `secure` |
+| PIN-i: ndezja, gabimet, ndërrimi i punëtorëve, pa internet | `lock_test`, `roles`, `full` |
+| Server i ri me kod instalimi; Super Admin-i pa fjalëkalim | `secure`, `Api` |
+
+### Arka
+| Funksioni | Prova |
+|---|---|
+| Hapja me kusur, zgjedhja e arkës, ndërrimi i saj | `v15`, `full`, `mbetjet` |
+| Skaneri, kamera, kërkimi, butonat e shpejtë, peshorja, 3*kod | `camera`, `full`, `v15`, `core_test` |
+| Cash me kusur, kartelë (u bë / nuk u bë), borxh me limit | `v15`, `v16`, `full`, `Api` |
+| Zbritja (0–100, me presje), çmimi i ndryshuar, stoku që nuk mjafton (paralajmëro, ndalo, lejo) | `mbetjet`, `errors`, `Api` |
+| Shporta në pritje, zbrazja, hyrje dhe dalje parash | `full`, `roles` |
+| Mbyllja me numërim, diferenca, raporti | `full`, `roles`, `errors`, `Api` |
+
+### Shitjet
+| Funksioni | Prova |
+|---|---|
+| Lista, filtrat (statusi, pagesa, ora, punëtori), faqet, kërkimi me numër | `mbetjet`, `v16`, `Api` |
+| Anulimi (vetëm me arkë të hapur), kthimi i tërë, i pjesshëm, pa e futur në stok, në cash, kartelë, borxh | `full`, `sef`, `mbetjet`, `Api` |
+| Printimi përsëri, fatura me logo, 58 dhe 80 mm | `print_test`, `v15`, `printeri` |
+
+### Produktet dhe stoku
+| Funksioni | Prova |
+|---|---|
+| Produkti: i ri, ndryshimi, fshirja e disave, barkode, TVSH, kodi i peshores | `errors`, `v15`, `mbetjet`, `supply`, `Api` |
+| Kategoritë: e re, riemërtimi, fshirja, kategoria e ATK-së | `mbetjet`, `printeri`, `full` |
+| Importi nga çdo tabelë, rregullimi, kthimi mbrapsht | `import`, `gaps`, `mbetjet`, `import_test`, `skedaret_simulim_test` |
+| Etiketat e raftit | `core_test`, `full` |
+| Gjendja, korrigjimi, dëmtimi, lëvizjet, inventari, transferi | `full`, `errors`, `gaps`, `mbetjet`, `Api` |
+| **5 produktet e ditës** | `paraja`, `Api` |
+| **Skadencat sipas distributorit, mesazhi, kthimi me një klikim** | `paraja`, `mbetjet`, `Api` |
+
+### Furnizimi
+| Funksioni | Prova |
+|---|---|
+| Pranimi: skadenca, çmimet, pagesa, afati, fatura e përsëritur | `full`, `supply`, `errors`, `gaps`, `mbetjet`, `Api` |
+| Leximi i faturës nga PDF ose foto; kush e lexon | `invoice`, `reader`, `gaps`, `invoice_test`, `read_test`, `Api` |
+| Porosia: e re, e gatshme, nga propozimi, teksti, anulimi, pranimi i saj | `v16`, `supply`, `mbetjet`, `Api` |
+| Distributorët, pagesat, katalogu | `full`, `mbetjet`, `Api` |
+| **Kthimi te distributori: nga borxhi, me para, i përzier** | `paraja`, `Api` |
+| **Importi i distributorëve me borxh** | `njerezit`, `people_test`, `Api` |
+
+### Klientët, paratë, raportet
+| Funksioni | Prova |
+|---|---|
+| Klienti, limiti, pagesa, fletorja | `full`, `errors`, `roles`, `Api` |
+| **Importi i klientëve, kujtesa me WhatsApp, Viber, SMS** | `njerezit`, `people_test`, `Api` |
+| Shpenzimet, lloji i ri, fshirja | `errors`, `mbetjet`, `Api` |
+| **Shpenzimet që përsëriten, kapërcimi i një muaji, paratë e javës** | `paraja`, `mbetjet`, `Api` (60 kalendarë të rastit) |
+| Kryefaqja, «Kërkon vëmendje», kutia «Kërko ose pyet» | `v16`, `paraja`, `ask_test`, `Api` |
+| Raporti ditor, i shitjeve, vjetor, malli që nuk lëviz, Excel-i i kontabilistit | `full`, `roles`, `month`, `mbetjet`, `Api` (deri në cent) |
+| **Raporti për punëtorët, kursimet, librat e EDI-t** | `paraja`, `Api` |
+
+### Punëtorët, cilësimet, administrimi
+| Funksioni | Prova |
+|---|---|
+| Llogaritë, rolet, të drejtat, çaktivizimi | `full`, `mbetjet`, `roles`, `gaps`, `Api`, `sulmi` |
+| **Orët, rrogat, paradhëniet** | `njerezit`, `mbetjet`, `Api` |
+| Historia, zinxhiri, kontrolli, versionet | `sef`, `Api` |
+| Biznesi, pikat, arkat, logoja, pamja, peshorja | `mbetjet`, `v15`, `Api` |
+| Enkriptimi, kopja USB, kopja e marketit, pajisja me çelës të humbur | `errors`, `vault_test`, `spare_test`, `Api` |
+| Super Admin-i: marketet, abonimi, rikthimi | `admin`, `errors`, `Api` |
+| Përditësimi i programit | `update`, `update_test`; i vërteti te `perditesimi.yml` |
+
+### Kuponi fiskal
+| Funksioni | Prova |
+|---|---|
+| Regjistrimi i arkës, numrat, nënshkrimi, QR | `sef`, `fiscal_test`, `Api` |
+| Dërgimi para printimit, «OFFLINE», radha, refuzimi, kuponi i ri | `sef`, `printeri`, `Api` |
+| Origjinali dhe kopja, kthimi, anulimi, blloku i letrës | `sef`, `printeri`, `Api` |
+| Eksporti CSV dhe PDF | `sef`, `Api` |
+
+## 2. Situatat
+
+### Interneti dhe rrjeti
+| Situata | Çka ndodh | Prova |
+|---|---|---|
+| Interneti mungon para, gjatë ose pas një shitjeje | Shitja ruhet në pajisje dhe dërgohet një herë | `full`, `roles`, `core_test` |
+| Wi-Fi i ngadaltë ose që heshtë | Arka pret deri 5 sekonda, pastaj vazhdon | `rrjeti_keq_test` |
+| Wi-Fi që kërkon hyrje (faqe në vend të serverit) | Quhet pa internet, shitja ruhet | `situatat_test` |
+| Përgjigjja humbet rrugës | I njëjti veprim nuk kryhet dy herë | `Api`, `rrëzimi`, `rrjeti_keq_test` |
+| Disa pajisje pa server, rrjet i ndarë, pajisje që fiken | Punojnë bashkë, pastaj bashkohen | `lan`, `lan_test`, `lan_keq_test`, `lan_simulim_test`, `gjithcka_test` |
+| Pajisja prishet me shitje të padërguara | Dërgohen nga një tjetër ose nga USB-ja | `gaps`, `errors`, `spare_test` |
+
+### Serveri
+| Situata | Çka ndodh | Prova |
+|---|---|---|
+| Serveri vritet në mes të shitjeve | Asnjë e humbur, asnjë e dyfishtë | `rrëzimi` |
+| Databaza ndalet, ose disku i serverit mbushet | Arkat vazhdojnë pa server | `rrëzimi`, `situatat_test` |
+| Një shitje e vetme e rrëzon serverin | Të tjerat kalojnë, ajo provohet më vonë | `situatat_test` |
+| Serveri pa internet | Kuponët dalin «OFFLINE» dhe presin | `sef`, `Api` |
+| 30 markete, 90 arka njëherësh | — | `ngarkesa` |
+| Shumë punëtorë mbi të njëjtin produkt | Asgjë nuk bllokohet, çdo shumë del | `Api` (240 veprime, 12 njëherësh) |
+| Përditësimi nga versioni i mëparshëm; kthimi mbrapsht | Të njëjtat shuma | migrimi me 1.6.0 |
+| Rikthimi në server tjetër | Çdo rresht i njëjtë | `Api` |
+
+### ATK-ja
+| Situata | Çka ndodh | Prova |
+|---|---|---|
+| Hesht, bie, është e ngadaltë | «OFFLINE» pas 5 sekondash; të tjerët nuk presin | `sef`, `Api` |
+| Përgjigjet me faqe interneti, bosh, ridrejtim, 429, 5xx | Nuk quhet kurrë e pranuar; provohet përsëri | `Api` (13 lloje përgjigjesh) |
+| Përgjigjja ndalet në mes | Nuk pritet pa fund | `Api` |
+| E refuzon | Nuk printohet, tregohet arsyeja | `sef`, `printeri`, `Api` |
+| Kthehet pas një ndërprerjeje të gjatë | Radha e numrave ruhet, secili një herë | `Api`, `ngarkesa` |
+
+### Printeri
+| Situata | Çka ndodh | Prova |
+|---|---|---|
+| I fikur, i këputur, i ngrirë | Thuhet; shitja është e ruajtur | `situatat_test`, `v15`, `printeri` |
+| Pa letër, kapaku i hapur, gabim | Pyetet para printimit dhe thuhet çka mungon | `situatat_test`, `printeri` |
+| Kuponi nuk doli | Tjetri është ende origjinali, edhe nga një pajisje tjetër; pastaj vetëm kopje | `printeri`, `Api` |
+| Pa internet dhe pa printer njëherësh | Të dyja ruhen | `printeri` |
+| Printeri nuk tregon gjendjen e tij | Printon si më parë | `situatat_test` |
+
+### Pajisja
+| Situata | Çka ndodh | Prova |
+|---|---|---|
+| Rryma ndërpritet gjatë shitjes | Ose e tëra, ose asgjë | `core_test` |
+| Ora kthehet mbrapa (bateria e kompjuterit) | Vazhdon koha e fundit e njohur, me njoftim | `situatat_test` |
+| Disku plot | Thuhet qartë, asgjë përgjysmë | `situatat_test` |
+| Databaza e prishur, çelësi i humbur | Vihet mënjanë, hapet me çelësin nga serveri | `vault_test` |
+| Programi i hapur dy herë | I dyti nuk hapet | `situatat_test` |
+| Memorie e pakët | Fatura lexohet nga serveri | `reader`, `read_test` |
+
+### Njeriu
+| Situata | Prova |
+|---|---|
+| Shifra të gabuara, zero, minus, shkronja, dhjetë herë më shumë | `errors`, `numbers_test`, `paraja`, `njerezit` |
+| Klikimi i dyfishtë, i njëjti veprim nga dy pajisje | `errors`, `v16`, `Api` |
+| Punëtori pa të drejtë, ose nga një market tjetër | `Api` (çdo pikë e serverit), `sulmi`, `gaps`, `roles` |
+| Skedarë të prishur ose të rremë | `import_test`, `skedaret_simulim_test`, `Api`, `sulmi` |
+
+## 3. Çka nuk është provuar
+
+- ATK-ja e vërtetë, dhe ngarkimi i librave te EDI i vërtetë.
+- Printer termik, skaner, peshore dhe kamerë e vërtetë.
+- Telefon i vërtetë: provat bëhen në madhësi telefoni, në kompjuter.
+- iPhone: nuk ka instalues.
+- Windows: ky version nuk është ndërtuar ende; instaluesi provohet kur të publikohet.
+
+## 4. Si niset gjithçka
+
+```bash
+cd backend && mvn test
+```
+
+```bash
+cd app && flutter analyze && flutter test
+```
+
+Provat me klikime, sulmi dhe simulimet: «Zhvillimi» te [README](../README.md).

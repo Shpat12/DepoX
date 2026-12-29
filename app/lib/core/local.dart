@@ -257,7 +257,8 @@ class Local {
       db.execute('commit');
       return r;
     } catch (_) {
-      db.execute('rollback');
+      // Kur mbaron vendi në disk, SQLite e kthen vetë mbrapsht: «rollback» i dytë do ta fshihte gabimin e vërtetë.
+      if (!db.autocommit) db.execute('rollback');
       rethrow;
     } finally {
       _inside = false;

@@ -274,6 +274,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   int _ticks = 0;
   Future<void> tick() async {
     if (stage != Stage.ready || _ticking) return;
+    if (_ticks % 8 == 0) api.markClock();
     _ticking = true;
     try {
       if (!superAdmin) {

@@ -45,13 +45,16 @@ Future<void> printCoupon(J sale, J coupon, {J? back, bool first = false, bool dr
   final original = first || !coupon.b('printed'), store = storeOf(sale);
   final lines = await printer.couponPaper(sale, coupon, session.business, store, copy: !original, back: back);
   coupon.m['printed'] = true;
+  // Serveri duhet ta dijë, që edhe nga «Shitjet» ose nga një pajisje tjetër të dalë origjinali a kopja e duhur. Pa internet pret në radhë, pas shitjes.
+  void tell(bool done) => unawaited(session.act(done ? 'Kuponi u printua' : 'Kuponi nuk doli nga printeri', '/fiscal/coupons/${coupon.s('id')}/printed', {'printed': done}).then((_) {}, onError: (_) {}));
   try {
     await printer.lines(lines, 'Kuponi fiskal', drawer: drawer);
   } catch (_) {
     if (original) coupon.m['printed'] = false; // letra nuk doli: herën tjetër është ende origjinali
+    if (first) tell(false);
     rethrow;
   }
-  if (original && !first) unawaited(api.call('/fiscal/coupons/${coupon.s('id')}/printed', method: 'POST').then((_) {}, onError: (_) {}));
+  if (original && !first) tell(true);
 }
 
 J? storeOf(J sale) => session.stores.where((x) => x.s('id') == sale.s('storeId')).firstOrNull ?? session.store;

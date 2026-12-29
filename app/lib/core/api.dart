@@ -59,10 +59,35 @@ class Api {
   /// Sa ndryshon ora e pajisjes nga ajo e serverit.
   final skew = ValueNotifier(Duration.zero);
 
+  /// Koha e fundit që dihet se ka kaluar, dhe sa ka kaluar prej nisjes së programit. Ora e pajisjes mund të kthehet mbrapa, kjo jo.
+  late DateTime? _known = DateTime.tryParse(local.get('clock') ?? '');
+  final _since = Stopwatch()..start();
+
+  /// Ora e pajisjes tregon më pak se koha që ka kaluar tashmë. Një orë ndryshim lejohet.
+  bool get clockBroken {
+    final k = _known;
+    if (k == null || skew.value != Duration.zero) return false;
+    final by = int.tryParse(local.get('skew') ?? '') ?? 0, raw = DateTime.now(), least = k.add(_since.elapsed).subtract(const Duration(hours: 1));
+    return raw.isBefore(least) && raw.subtract(Duration(milliseconds: by)).isBefore(least);
+  }
+
+  /// Shënohet çdo pak minuta, vetëm kur ora duket e rregullt.
+  void markClock() {
+    if (clockBroken) return;
+    final t = now;
+    _since.reset();
+    local.set('clock', (_known = t).toUtc().toIso8601String());
+  }
+
   /// Ora e serverit, edhe pa internet: dallimi i fundit i njohur ruhet. Nën tri sekonda është vetëm vonesë e rrjetit.
   DateTime get now {
     final by = skew.value.inMilliseconds != 0 ? skew.value.inMilliseconds : int.tryParse(local.get('skew') ?? '') ?? 0;
-    return by.abs() < 3000 ? DateTime.now() : DateTime.now().subtract(Duration(milliseconds: by));
+    final raw = DateTime.now(), t = by.abs() < 3000 ? raw : raw.subtract(Duration(milliseconds: by));
+    // Bateria e kompjuterit mbaroi dhe ora u kthye mbrapa (p.sh. në vitin 2000): vazhdohet nga koha e fundit e njohur.
+    if (clockBroken) return _known!.add(_since.elapsed);
+    // Ora u ndreq me dorë pasi dallimi i vjetër ishte me ditë ose vite: vlen ajo më afër kohës së fundit të njohur.
+    if (skew.value == Duration.zero && by.abs() > 86400000 && raw.isBefore(t) && !raw.isBefore(_known?.subtract(const Duration(hours: 1)) ?? t)) return raw;
+    return t;
   }
 
   String base = '';
@@ -270,7 +295,8 @@ class Api {
       }
     }
     // 520 e lart: Cloudflare përgjigjet vetë kur serveri ose tuneli pas tij nuk punon.
-    if (const {502, 503, 504}.contains(r.statusCode) || r.statusCode >= 520) {
+    // 407, 511: një ndërmjetës i rrjetit kërkon hyrje.
+    if (const {407, 502, 503, 504, 511}.contains(r.statusCode) || r.statusCode >= 520) {
       online.value = ways.length > 1 && await _other(from);
       throw const NetworkError();
     }
@@ -320,8 +346,15 @@ class Api {
     // Një raport i gjatë nuk është mungesë interneti.
     final r = await _send(make, Duration(seconds: path.startsWith('/products/import') ? 180 : path.startsWith('/reports') ? 60 : 12), as: as, again: how == 'GET' || key != null || path == '/sales' || path == '/shifts/open');
     if (r.bodyBytes.isEmpty) return null;
-    var text = utf8.decode(r.bodyBytes);
-    Object? data = jsonDecode(text);
+    String text;
+    Object? data;
+    try {
+      data = jsonDecode(text = utf8.decode(r.bodyBytes));
+    } on FormatException {
+      // Përgjigjet dikush tjetër, p.sh. faqja e hyrjes e një Wi-Fi-je: serveri ynë nuk u arrit.
+      online.value = false;
+      throw const NetworkError();
+    }
     if (how == 'GET') {
       final more = over?.call(path, data);
       if (more != null && !identical(more, data)) text = jsonEncode(data = more);

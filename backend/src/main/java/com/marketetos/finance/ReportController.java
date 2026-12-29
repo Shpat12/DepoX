@@ -267,7 +267,7 @@ public class ReportController {
         buy.row("* Llogaritur nga norma e secilit produkt. Për deklarim përdorni TVSH-në e shkruar në faturë.");
 
         var e = x.sheet("Shpenzimet", "Data", "Pika", "Lloji", "Shuma", "Mënyra e pagesës", "Shënim");
-        for (var v : db.list("select e.spent_on, st.name as store, e.category, e.amount, e.method, e.note from expenses e join stores st on st.id = e.store_id where e.store_id = any(:stores) and e.deleted_at is null and e.spent_on between :from and :to order by e.spent_on, e.created_at", p))
+        for (var v : db.list("select e.spent_on, st.name as store, e.category, e.amount, e.method, case when e.staff_id is null or " + Ctx.can(Perm.PAY) + " then e.note end as note from expenses e join stores st on st.id = e.store_id where e.store_id = any(:stores) and e.deleted_at is null and e.spent_on between :from and :to order by e.spent_on, e.created_at", p))
             e.row(v.get("spentOn"), v.get("store"), v.get("category"), v.get("amount"), METHODS.get(v.str("method")), v.get("note"));
 
         var in = x.sheet("Arkëtimet", "Data", "Pika", "Shitje cash", "Shitje me kartelë", "Shitje me borxh");

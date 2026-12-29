@@ -415,15 +415,45 @@ class PrintService {
 
   Future<void> openDrawer() => _socket(Uint8List.fromList([0x1B, 0x40, 0x1B, 0x70, 0, 25, 250]));
 
+  /// Printerët që nuk e njohin pyetjen për gjendjen: nuk pyeten përsëri derisa programi të rihapet.
+  final _mute = <String>{};
+
+  /// Pyet printerin (DLE EOT 2 dhe 4) a ka letër dhe a është i mbyllur kapaku. Pa këtë, kuponi do të quhej i printuar edhe kur letra ka mbaruar.
+  Future<void> _ready(Socket s, String address) async {
+    if (_mute.contains(address)) {
+      s.listen((_) {}, onError: (_) {}); // përgjigjet e vonuara lexohen dhe harrohen
+      return;
+    }
+    final got = <int>[], done = Completer<void>();
+    void end([_]) => done.isCompleted ? null : done.complete();
+    s.listen((b) {
+      got.addAll(b);
+      if (got.length >= 2) end();
+    }, onError: end, onDone: end);
+    s.add(const [0x10, 0x04, 2, 0x10, 0x04, 4]);
+    await done.future.timeout(const Duration(milliseconds: 900), onTimeout: () {});
+    // Çdo përgjigje e vërtetë ka këta bitë: 0xx1xx10.
+    if (got.length < 2 || got.take(2).any((b) => b & 0x93 != 0x12)) {
+      _mute.add(address);
+      return;
+    }
+    if (got[0] & 0x04 != 0) throw const Fail('Kapaku i printerit është i hapur. Mbylleni dhe printoni përsëri.');
+    if (got[0] & 0x20 != 0 || got[1] & 0x60 != 0) throw const Fail('Printerit i ka mbaruar letra. Vendosni letër dhe printoni përsëri.');
+    if (got[0] & 0x40 != 0) throw const Fail('Printeri tregon gabim. Fikeni, ndizeni dhe printoni përsëri.');
+  }
+
   Future<void> _socket(Uint8List data) async {
     final address = (local.get('printerIp') ?? '').split(':');
     if (address.first.isEmpty) throw const Fail('Vendosni adresën e printerit te Cilësimet.');
     Socket? s;
     try {
       s = await Socket.connect(address.first, address.length > 1 ? int.tryParse(address[1]) ?? 9100 : 9100, timeout: const Duration(seconds: 4));
+      await _ready(s, address.join(':'));
       s.add(data);
       await s.flush().timeout(const Duration(seconds: 6));
       await s.close().timeout(const Duration(seconds: 6));
+    } on Fail {
+      rethrow;
     } catch (_) {
       throw const Fail('Printeri nuk u përgjigj. Kontrolloni nëse është i ndezur dhe në të njëjtin rrjet.');
     } finally {

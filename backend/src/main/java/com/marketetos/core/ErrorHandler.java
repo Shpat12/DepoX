@@ -61,6 +61,17 @@ public class ErrorHandler {
     @ExceptionHandler
     ResponseEntity<Object> busy(TransientDataAccessException e) { return body(503, "busy", "Sistemi është i zënë, provoni përsëri."); }
 
+    /** Databaza nuk përgjigjet, ose serverit i mbaroi disku: 503, që arka të vazhdojë pa server dhe ta dërgojë më vonë. */
+    @ExceptionHandler({org.springframework.transaction.CannotCreateTransactionException.class, org.springframework.dao.NonTransientDataAccessResourceException.class, org.springframework.jdbc.UncategorizedSQLException.class, org.springframework.transaction.TransactionSystemException.class})
+    ResponseEntity<Object> down(Exception e) {
+        String state = "";
+        for (Throwable t = e; t != null; t = t.getCause()) if (t instanceof java.sql.SQLException s && s.getSQLState() != null) state = s.getSQLState();
+        // 08 lidhja, 53 pa vend ose pa lidhje të lira, 57 po ndalet, 58 gabim i diskut, 25006 vetëm lexim.
+        if (e instanceof org.springframework.jdbc.UncategorizedSQLException && !state.matches("(08|53|57|58).*|25006")) return other(e);
+        log.error("Databaza nuk punon ({}): {}", state, e.getMessage());
+        return body(503, "busy", "Serveri nuk punon për momentin. Provoni përsëri.");
+    }
+
     @ExceptionHandler
     ResponseEntity<Object> other(Exception e) {
         if (e instanceof ErrorResponse r) return body(r.getStatusCode().value(), "error", "Kërkesa nuk u pranua.");

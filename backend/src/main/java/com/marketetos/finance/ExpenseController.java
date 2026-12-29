@@ -38,11 +38,12 @@ public class ExpenseController {
     @GetMapping
     public List<Db.Row> list(@RequestParam(required = false) UUID storeId, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
         Range r = Range.of(from, to);
+        // Rrogën me emër e sheh vetëm kush ka të drejtën për rrogat; të tjerët shohin vetëm «Pagat».
         return db.list("""
-                select e.id, e.category, e.amount, e.method, e.spent_on, e.note, e.for_month, e.staff_kind, s.name as store, u.full_name as user_name from expenses e
+                select e.id, e.category, e.amount, e.method, e.spent_on, case when e.staff_id is null or :pay then e.note end as note, e.for_month, e.staff_kind, s.name as store, u.full_name as user_name from expenses e
                 join stores s on s.id = e.store_id join users u on u.id = e.user_id
                 where e.store_id = any(:s) and e.deleted_at is null and e.spent_on between :from and :to order by e.spent_on desc, e.created_at desc limit 1000""",
-                "s", Ctx.stores(storeId), "from", r.from(), "to", r.to());
+                "s", Ctx.stores(storeId), "from", r.from(), "to", r.to(), "pay", Ctx.can(Perm.PAY));
     }
 
     @Access(Perm.EXPENSES)
@@ -75,8 +76,8 @@ public class ExpenseController {
         db.exec("insert into expenses (id, store_id, category, amount, method, shift_id, spent_on, note, user_id, recurring_id, for_month, staff_id, staff_kind) values (:id, :s, :c, :a, :m, :sh, :d, :n, :u, :r, :mo, :st, :sk)",
                 "id", in.id(), "s", in.storeId(), "c", category, "a", in.amount(), "m", in.method(), "sh", shift,
                 "d", in.spentOn() == null || shift != null ? Range.day(Once.at()) : in.spentOn(), "n", note, "u", Ctx.user().id(), "r", in.recurringId(), "mo", month, "st", in.staffId(), "sk", in.staffId() == null ? null : in.staffKind());
-        if (shift != null) shifts.cash(shift, "expense", in.amount().negate(), in.staffId() == null ? category : note, in.id());
-        audit.log("expense.create", in.storeId(), in.id(), "Shpenzim " + (in.staffId() == null ? category : note) + ": " + Money.fmt(in.amount()));
+        if (shift != null) shifts.cash(shift, "expense", in.amount().negate(), category, in.id());
+        audit.log("expense.create", in.storeId(), in.id(), in.staffId() == null ? "Shpenzim " + category + ": " + Money.fmt(in.amount()) : note);
         return Map.of("id", in.id());
     }
 
@@ -170,7 +171,7 @@ public class ExpenseController {
             }
             if (db.exec("update expenses set deleted_at = now() where id = :id and deleted_at is null", "id", id) == 0) throw ApiException.conflict("Shpenzimi është fshirë tashmë.");
             if (e.get("shiftId") != null) shifts.cash(e.id("shiftId"), "expense", e.num("amount"), "Fshirje: " + e.str("category"), id);
-            audit.log("expense.delete", e.id("storeId"), id, "Fshiu shpenzimin " + e.str("category") + ": " + Money.fmt(e.num("amount")));
+            audit.log("expense.delete", e.id("storeId"), id, e.get("staffId") == null ? "Fshiu shpenzimin " + e.str("category") + ": " + Money.fmt(e.num("amount")) : "Fshiu pagesën «" + e.str("note") + "»");
             return Map.of("ok", true);
         });
     }

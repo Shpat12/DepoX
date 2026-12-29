@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'core/api.dart';
 import 'core/fiscal.dart';
@@ -26,8 +27,48 @@ late final PrintService printer;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!await onlyOne()) return runApp(const _AlreadyOpen());
   await boot();
   runApp(const MarketetOS());
+}
+
+// ignore: unused_element — mbahet, që kyçi të mos lirohet derisa programi është i hapur
+RandomAccessFile? _lockFile;
+
+/// Në kompjuter programi hapet një herë: dy të hapur do të jepnin të njëjtët numra kuponash. [path] e japin provat.
+/// Sistemi e liron vetë kyçin edhe kur programi mbyllet me forcë.
+Future<bool> onlyOne([String? path]) async {
+  if (path == null && !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) return true;
+  final RandomAccessFile f;
+  try {
+    f = File(path ?? '${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}marketetos.hapur').openSync(mode: FileMode.append);
+  } on FileSystemException {
+    return true; // pa skedarin e kyçit programi nuk ndalet
+  }
+  // Pas një përditësimi i vjetri duhet pak kohë për t'u mbyllur.
+  for (var i = 0; i < 12; i++) {
+    try {
+      f.lockSync(FileLock.exclusive);
+      _lockFile = f;
+      return true;
+    } on FileSystemException {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+  }
+  f.closeSync();
+  return false;
+}
+
+class _AlreadyOpen extends StatelessWidget {
+  const _AlreadyOpen();
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false, theme: appTheme(Brightness.light),
+        home: Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Logo(color: Color(0xff0d4f40)), const SizedBox(height: 18), const Text('MarketetOS është tashmë i hapur në këtë kompjuter.', textAlign: TextAlign.center, style: TextStyle(fontSize: 18)),
+          const SizedBox(height: 6), const Text('Gjejeni te shiriti poshtë.', textAlign: TextAlign.center), const SizedBox(height: 18), Btn('Mbylle këtë dritare', () => exit(0), kind: K.primary),
+        ])))),
+      );
 }
 
 /// Hap databazën dhe shërbimet; testet japin rrugën e vet të skedarit.

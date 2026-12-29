@@ -148,11 +148,13 @@ public class FiscalController {
         return sender.waiting(new UUID[]{Ctx.store(storeId)}, db.one("select fiscal_mode from businesses").str("fiscalMode"));
     }
 
-    /** Kuponi u printua për herë të parë më vonë: tjetri është kopje. */
+    public record Paper(Boolean printed) {}
+
+    /** Kuponi u printua për herë të parë më vonë: tjetri është kopje. printed = false: letra nuk doli, tjetri është ende origjinali. */
     @Access({Perm.SELL, Perm.SALES_VIEW, Perm.SALES_REFUND, Perm.SALES_VOID})
     @PostMapping("/coupons/{id}/printed")
-    public Map<String, Object> printed(@PathVariable UUID id) {
-        Ctx.store(db.one("update fiscal_coupons set printed = true where id = :id returning store_id", "id", id).id("storeId"));
+    public Map<String, Object> printed(@PathVariable UUID id, @RequestBody(required = false) Paper in) {
+        Ctx.store(db.one("update fiscal_coupons set printed = :p where id = :id returning store_id", "id", id, "p", in == null || !Boolean.FALSE.equals(in.printed())).id("storeId"));
         return Map.of("ok", true);
     }
 

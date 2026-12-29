@@ -20,7 +20,7 @@ flowchart TB
     CTRL --> DB
   end
   CADDY --> AUTH
-  DB --> PG[("PostgreSQL<br/>db/migration/V1…V10")]
+  DB --> PG[("PostgreSQL<br/>db/migration/V1…V11")]
   PG --> BK["deploy/kopje.sh<br/>kopjet rezervë"]
   SRV -.-> ATK["ATK · fiscal/"]
   SRV -.-> MAIL["Email · auth/MailService"]
@@ -38,12 +38,19 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Shitjet, anulimi, kthimi | `sales.dart` | `pos/SaleController.java`, `pos/SaleService.java` | `sales`, `returns`, `return_items` |
 | Produktet | `products.dart` | `catalog/ProductController.java` | `products`, `product_barcodes`, `categories` |
 | Importi nga Excel dhe programe të tjera | `import.dart`; skedari te `app/lib/core/table.dart`, kolonat te `app/lib/core/import.dart` | `catalog/ImportController.java` | `imports`, `import_rows` |
-| Stoku, inventari, transferi | `stock.dart` | `stock/StockController.java`, `stock/StockService.java` | `stock`, `stock_movements` |
+| Stoku, inventari, transferi | `stock.dart`; 5 produktet e ditës `count.dart` (`/stock/today`, `count_lists`) | `stock/StockController.java`, `stock/StockService.java` | `stock`, `stock_movements` |
 | Furnizimi, porositë, distributorët | `supply.dart` | `supply/SupplyController.java` | `purchases`, `purchase_orders`, `suppliers`, `supplier_payments` |
+| Kthimi te distributori, mesazhi për skadencat | `giveback.dart` | `supply/ReturnController.java`; borxhi ulet te `supply/SupplierDebt.java` | `supplier_returns`, `supplier_return_items` |
 | Leximi i faturës nga PDF ose foto | `invoice.dart`; `core/pdf.dart`, `core/ocr.dart`, `core/invoice.dart`, `core/read.dart` (kush lexon) | `supply/SupplyController.java` (`/names`), `supply/ReadController.java`, `supply/Ocr.java` | `supplier_names` |
 | Klientët dhe borxhet | `customers.dart` | `customers/CustomerController.java` | `customers`, `customer_ledger` |
+| Importi i klientëve dhe i distributorëve me borxh | `people.dart`; kolonat te `app/lib/core/people.dart` | `customers/PeopleImportController.java` | `people_imports`, `purchases.opening` |
+| Kujtesa e borxhit (WhatsApp, Viber, SMS) | `app/lib/core/message.dart` | `customers/CustomerController.java` (`/reminded`) | `customers.reminded_at` |
+| Paratë e javës, shpenzimet që përsëriten | `week.dart`, `recurring.dart` | `finance/Insights.java` (`week`), `finance/ExpenseController.java` (`DUE`) | `recurring_expenses`, `recurring_skips` |
 | Financat, shpenzimet | `finance.dart` | `finance/ExpenseController.java`, `finance/ReportController.java` | `expenses` |
 | Raportet, viti, Excel | `reports.dart` | `finance/ReportController.java`, `finance/Xlsx.java` | lexon nga shitjet |
+| Raporti për punëtorët, kursimet | `care.dart` | `finance/Insights.java` | lexon nga të gjitha |
+| Librat për EDI | `edi.dart` | `finance/Edi.java`; mostrat te `resources/edi/` | `suppliers.vat_number` |
+| Orët, rrogat, paradhëniet | `hours.dart` | `staff/HoursController.java`; pagesat te `finance/ExpenseController.java` | `work_hours`, `staff_pay`, `expenses.staff_id` |
 | Punëtorët dhe rolet | `staff.dart` | `staff/StaffController.java` | `users`, `roles`, `user_roles`, `user_stores` |
 | Historia | `audit.dart` | `core/Audit.java` shkruan, `core/AuditSealer.java` mbyll dhe kontrollon zinxhirin, `core/LogKey.java` çelësi; `finance/ReportController.java` (`/audit`, `/audit/check`) lexon | `audit_log`, `audit_heads` |
 | Cilësimet, pikat, arkat | `settings.dart` | `settings/SettingsController.java` | `businesses`, `stores`, `registers` |
@@ -93,6 +100,8 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Gjurmët e versioneve te historia | `core/ProgramLog.java` (serveri), `copy/DeviceController.java` dhe `saveDevice` te `app/lib/core/session.dart` (aplikacioni); versioni është njësoj te `backend/pom.xml` dhe `app/pubspec.yaml` |
 | Përditësimi i aplikacionit | `app/lib/core/update.dart`, `app/lib/pages/update.dart`; Android `MainActivity.kt`, Windows `app/packaging/windows.iss`; publikimi `.github/workflows/publiko.yml`; prova e vërtetë `perditesimi.yml` me `app/packaging/perditesimi/` |
 | Datat dhe leximi i JSON | `app/lib/core/dates.dart`, `app/lib/core/json.dart`; në server `core/Range.java`, `core/JsonConfig.java` |
+| Programi hapet vetëm një herë në kompjuter | `onlyOne` te `app/lib/main.dart` |
+| Ora e pajisjes që kthehet mbrapa | `clockBroken`, `markClock` te `core/api.dart` |
 | Printeri dhe kuponi | `app/lib/core/print.dart`; ora e serverit `Api.now` te `core/api.dart` |
 | Llogaritja e parave | `app/lib/core/money.dart` dhe `core/Money.java`: duhet të japin të njëjtin rezultat |
 | Veprimi i dërguar dy herë | `core/Once.java` |
@@ -107,15 +116,18 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 |---|---|
 | Testet e serverit | `backend/src/test/java/com/marketetos/ApiTest.java` |
 | Testet e vogla të aplikacionit | `app/test/`; pyetjet e kutisë `ask_test.dart` |
-| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `sef_test.dart` kuponi fiskal me ATK dhe printer të rremë, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `v15_test.dart` ndryshimet e 1.5.0, `v16_test.dart` ndryshimet e 1.6.0, `drive.dart` mjetet |
+| Provat me klikime | `app/integration_test/`: `full_test.dart` pronari, `roles_test.dart` rolet pa internet, `errors_test.dart` gabimet, `admin_test.dart` Super Admin-i, `secure_test.dart` hyrja, `camera_test.dart` dhe `supply_test.dart` skanimi me kamerë (kamerë e rreme), `import_test.dart` importi, `invoice_test.dart` faturat, `lan_test.dart` rrjeti lokal, `sef_test.dart` kuponi fiskal me ATK dhe printer të rremë, `gaps_test.dart` rolet dhe butonat e rrallë te pjesët e reja, `v15_test.dart` ndryshimet e 1.5.0, `v16_test.dart` ndryshimet e 1.6.0, `paraja_test.dart` dhe `njerezit_test.dart` ndryshimet e 1.8.0, `printeri_test.dart` printeri me probleme, `mbetjet_test.dart` butonat që nuk i preku asnjë provë tjetër, `drive.dart` mjetet |
 | Sulmi | `security/sulmi.py` |
 | Simulimi dhe ngarkesa | `simulimi/simulo.py`, `simulimi/ngarkesa.py` |
+| Serveri që rrëzohet gjatë shitjeve | `simulimi/rrezimi.py` |
+| Situatat e rralla (printeri, ora, disku, Wi-Fi me hyrje) | `app/test/situatat_test.dart` |
+| Çdo funksion dhe çdo situatë, me provën që e mbulon | `docs/PROVAT.md` |
 | Simulimet e aplikacionit | `app/test/lan_simulim_test.dart` rrjeti, `app/test/skedaret_simulim_test.dart` faturat dhe importi të rastit, `app/test/rrjeti_keq_test.dart` (me `SERVER=`) dhe `app/test/lan_keq_test.dart` rrjeti i ngadaltë, i prerë dhe i ndarë; `app/test/gjithcka_test.dart` disa markete me disa Wi-Fi të këqija njëherësh (përgatitja: `simulimi/markete.py`) |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |
 | Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
 | Ndryshimet e 1.6.0: kutia, porosia e gatshme, menyja, butonat e kartelës | `docs/LEHTESIMI.md`, skicat te `docs/skica/` |
 | Plani i pakos dhe copës (i pandërtuar) | `docs/PAKOT.md` |
-| Idetë e pranuara për më vonë (të pandërtuara) | `docs/IDETE.md` |
+| Idetë e pranuara: çka u ndërtua te 1.8.0 dhe çka mbetet | `docs/IDETE.md` |
 | Certifikimi te ATK-ja (1.7.0): kërkesat, si janë bërë dhe çka mungon | `docs/FISKALIZIMI.md` |
 | Plani për lidhjen me terminalin e bankës (i pandërtuar) | `docs/KARTELA.md` |
 | Dokumentet e aplikimit te ATK-ja: përshkrimi dhe manuali (DOCX, PDF), dhe si ndërtohen | `docs/aplikimi/` (`nderto.sh`); pamjet i bëjnë `app/integration_test/manuali_test.dart` dhe `app/test/kuponet_test.dart` |
@@ -124,7 +136,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 ## Kur doni të ndryshoni diçka
 
-- **Një fushë e re te një faqe:** skedar i ri `V11__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
+- **Një fushë e re te një faqe:** skedar i ri `V12__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
 - **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
 - **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`, dhe vendi i saj te `_groups` ose `_more`.
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.

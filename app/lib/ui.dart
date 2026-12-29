@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import 'core/api.dart' show Fail, NetworkError;
 import 'core/barcode.dart';
@@ -40,7 +41,14 @@ void toast(String text, {bool bad = false, String? action, void Function()? run}
 
 void _drop(_Toast t) => _toasts.value = [for (final x in _toasts.value) if (x != t) x];
 void clearToasts() => _toasts.value = [];
-void fail(Object e) => toast(e is Exception ? '$e' : 'Ndodhi një gabim i papritur.', bad: true);
+void fail(Object e) => toast(switch (e) {
+      // 13: disku plot; 10: disku nuk shkruan; 8: vetëm lexim.
+      SqliteException(resultCode: 13) => 'Kjo pajisje nuk ka më vend në disk, prandaj asgjë nuk ruhet. Lironi vend dhe provoni përsëri.',
+      SqliteException(resultCode: 10 || 8) => 'Disku i kësaj pajisjeje nuk po shkruan. Rinisni pajisjen; nëse vazhdon, thirrni teknikun.',
+      SqliteException() => 'Ndodhi një gabim i papritur.',
+      Exception() => '$e',
+      _ => 'Ndodhi një gabim i papritur.',
+    }, bad: true);
 
 /// Qëndron mbi gjithçka, edhe mbi dritaret.
 class Toasts extends StatelessWidget {

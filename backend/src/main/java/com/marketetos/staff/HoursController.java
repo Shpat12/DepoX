@@ -111,7 +111,7 @@ public class HoursController {
         if ((in.kind() == null) != (in.amount() == null)) throw ApiException.bad("Shkruani shumën dhe mënyrën.");
         if (in.kind() == null) db.exec("delete from staff_pay where user_id = :u", "u", id);
         else db.exec("insert into staff_pay (user_id, kind, amount) values (:u, :k, :a) on conflict (user_id) do update set kind = excluded.kind, amount = excluded.amount, updated_at = now()", "u", id, "k", in.kind(), "a", in.amount());
-        audit.log("staff.pay", null, id, in.kind() == null ? "Hoqi rrogën e " + name : "Rroga e " + name + ": " + Money.fmt(in.amount()) + (in.kind().equals("month") ? " në muaj" : " në orë"));
+        audit.log("staff.pay", null, id, (in.kind() == null ? "Hoqi rrogën e " : "Shkroi rrogën e ") + name); // pa shumën: historinë e shohin edhe të tjerë
         return Map.of("ok", true);
     }
 

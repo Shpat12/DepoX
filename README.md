@@ -264,6 +264,14 @@ Simulimi: pesë markete punojnë 42 ditë me orë të përshpejtuar (libfaketime
 python3 simulimi/simulo.py http://localhost:8100 /tmp/simclock 42
 ```
 
+Serveri që rrëzohet ndërsa arkat shesin (vritet, databaza ndalet, disku mbushet); databaza fshihet krejt:
+
+```bash
+python3 simulimi/rrezimi.py backend/target/marketetos.jar 8090 postgresql://marketetos:marketetos@localhost/rrezimi
+```
+
+Çdo funksion dhe çdo situatë, me provën që e mbulon: [docs/PROVAT.md](docs/PROVAT.md).
+
 Ku gjendet çka në kod, me skicë: [docs/HARTA.md](docs/HARTA.md).
 
 Arkitektura, rregullat e biznesit dhe hapat e ardhshëm: [docs/PLANI.md](docs/PLANI.md).

@@ -33,6 +33,8 @@ Moduli i auditimit me çelës fizik; fjalëkalimi me 12 shenja; UUID, MAC dhe nu
 | Të dhënat lokale gjithmonë të enkriptuara (KT 26.4) | Te «I vërtetë» enkriptimi nuk fiket |
 | Kodi i SEF-it dhe NUI i zhvilluesit (KT 26.15) | `FISCAL_APP_ID` dhe `FISCAL_DEVELOPER` te `.env` i serverit |
 
+Te 1.8.0 u shtuan: vetëm një përgjigje e vërtetë e ATK-së quhet pranim (një faqe interneti me 200 jo); kuponi që nuk doli nga printeri mbetet origjinal, edhe nga një pajisje tjetër; në kompjuter programi hapet vetëm një herë, që dy të hapur të mos japin të njëjtin numër; ora e kthyer mbrapa nuk hyn në kupon.
+
 Nuk preken: kuponi i nënshkruar me çelësin e arkës, protokolli sipas shembullit të ATK-së, NUIKF 16 shenja, shitjet që nuk fshihen.
 
 ## Mungon

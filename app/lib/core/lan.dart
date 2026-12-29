@@ -150,7 +150,7 @@ class Lan extends ChangeNotifier {
   }
 
   /// Ora e serverit, edhe kur ai nuk arrihet.
-  DateTime get _now => DateTime.now().subtract(Duration(milliseconds: api.skew.value.inMilliseconds != 0 ? api.skew.value.inMilliseconds : int.tryParse(local.get('skew') ?? '') ?? 0)).toUtc();
+  DateTime get _now => api.clockBroken ? api.now.toUtc() : DateTime.now().subtract(Duration(milliseconds: api.skew.value.inMilliseconds != 0 ? api.skew.value.inMilliseconds : int.tryParse(local.get('skew') ?? '') ?? 0)).toUtc();
 
   /* ── Fillimi dhe mbarimi ── */
 

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/api.dart' show NetworkError;
+import 'core/dates.dart';
 import 'core/json.dart';
 import 'core/session.dart';
 import 'lock.dart';
@@ -154,6 +155,7 @@ class _ShellState extends State<Shell> {
 
   /// Me orë të gabuar shitjet pa internet dhe raportet «Sot» bien në ditë tjetër.
   String? _clock() {
+    if (api.clockBroken) return 'Ora e kompjuterit është kthyer mbrapa (${fmtTime(DateTime.now().toIso8601String())}). Shitjet shënohen me kohën e fundit të njohur. Rregulloni orën; ndoshta duhet ndërruar bateria e kompjuterit.';
     final off = api.skew.value.inMinutes, zone = session.me.nn('utcOffset');
     if (off.abs() >= 5) return 'Ora e kësaj pajisjeje është ${off.abs() >= 120 ? '${off.abs() ~/ 60} orë' : '${off.abs()} minuta'} ${off > 0 ? 'përpara' : 'prapa'}. Rregullojeni te cilësimet e saj, përndryshe shitjet shënohen në kohë të gabuar.';
     if (zone != null && zone != DateTime.now().timeZoneOffset.inSeconds) return 'Zona kohore e kësaj pajisjeje nuk është ajo e marketit. Rregullojeni te cilësimet e saj, përndryshe «Sot» tregon ditë tjetër.';

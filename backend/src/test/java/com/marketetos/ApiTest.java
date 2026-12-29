@@ -1736,6 +1736,18 @@ class ApiTest {
         m.owner.post("/sales/" + cash.get("id") + "/return", Map.of("id", UUID.randomUUID(), "registerId", m.register, "reason", "x", "method", "cash", "restock", true, "items", List.of(Map.of("saleItemId", line, "qty", 1)))).ok();
         m.owner.post("/supply/purchases", Map.of("id", UUID.randomUUID(), "storeId", m.store, "supplierId", supplier, "items", List.of(Map.of("productId", m.product, "qty", 5, "unitCost", 1.1)))).ok();
         m.owner.post("/expenses", Map.of("id", UUID.randomUUID(), "storeId", m.store, "category", "Rryma", "amount", 3, "method", "till", "registerId", m.register)).ok();
+        // Pjesët e 1.8.0: shpenzimi që përsëritet i paguar dhe i kapërcyer, kthimi te distributori, orët, rroga dhe paradhënia.
+        String month = LocalDate.now(ZONE).withDayOfMonth(1).toString(), rule = id();
+        m.owner.post("/expenses/recurring", Map.of("id", rule, "storeId", m.store, "category", "Qiraja", "amount", 300, "day", 1, "every", 1, "startsOn", LocalDate.now(ZONE).minusMonths(3).toString())).ok();
+        m.owner.post("/expenses/recurring/" + rule + "/skip", Map.of("month", LocalDate.parse(month).minusMonths(1).toString())).ok();
+        m.owner.post("/expenses", Map.of("id", id(), "storeId", m.store, "category", "Qiraja", "amount", 300, "method", "bank", "recurringId", rule, "forMonth", month)).ok();
+        m.owner.post("/supply/returns", Map.of("id", id(), "storeId", m.store, "supplierId", supplier, "items", List.of(Map.of("productId", m.product, "qty", 1, "unitCost", 1.1, "expiryDate", month)), "fromDebt", 1.1)).ok();
+        Client worker = m.staff("pun", List.of("pos.sell"));
+        String who = m.staffId("pun");
+        worker.post("/staff/clock", Map.of("id", id(), "in", true, "storeId", m.store)).ok();
+        m.owner.put("/staff/" + who + "/pay", Map.of("kind", "hour", "amount", 3)).ok();
+        m.owner.post("/expenses", Map.of("id", id(), "storeId", m.store, "category", "Pagat", "amount", 20, "method", "bank", "staffId", who, "staffKind", "advance", "forMonth", month)).ok();
+        m.owner.get("/stock/today?storeId=" + m.store).ok();
         Client manager = m.staff("men", List.of("settings.manage"));
         manager.get("/settings/copy").fails(403);
 
@@ -1768,7 +1780,8 @@ class ApiTest {
         assertEquals(401, new Client().post("/auth/login", Map.of("username", "own" + m.tag, "password", "fjalekalim1-ri")).status());
         admin().post("/admin/businesses/" + b + "/reset-owner", Map.of("password", "fjalekalim1")).ok();
         Client again = new Client().loginAndChange("own" + m.tag, "fjalekalim1");
-        eq("13", again.get("/products").ok().get(0).get("qty").decimalValue()); // 10 - 2 - 1 + 1 + 5
+        eq("12", again.get("/products").ok().get(0).get("qty").decimalValue()); // 10 - 2 - 1 + 1 + 5 - 1
+        eq("20", one(again.get("/staff/pay?month=" + month).ok(), who).get("advance").decimalValue());
     }
 
     private String history(UUID business) {
@@ -2074,6 +2087,10 @@ class ApiTest {
         // Rrogat nuk i sheh dhe nuk i shënon askush pa të drejtën e vet.
         Client fin = m.staff("fin", List.of("expenses.manage", "staff.manage"));
         fin.get("/staff/pay?month=" + month).fails(403);
+        assertTrue(fin.get("/expenses?from=" + day + "&to=" + day).ok().get(0).get("note").isNull());
+        assertFalse(m.owner.get("/shifts/" + m.shift).ok().toString().contains("arta, "));
+        assertTrue(m.owner.get("/audit?type=staff").ok().valueStream().noneMatch(x -> x.get("summary").asString().contains("500")));
+        assertTrue(m.owner.get("/audit?type=expense").ok().valueStream().anyMatch(x -> x.get("summary").asString().startsWith("Paradhënie: arta")));
         adv.put("id", id());
         fin.post("/expenses", adv).fails(403);
         fin.call("DELETE", "/expenses/" + spent.get("id").asString(), null).fails(403);
@@ -2233,5 +2250,185 @@ class ApiTest {
         for (String t : List.of("recurring_expenses", "recurring_skips", "supplier_returns", "supplier_return_items", "work_hours", "staff_pay")) assertTrue(com.marketetos.copy.CopyTables.kept().contains(t), t);
         var l = com.marketetos.copy.CopyTables.kept();
         assertTrue(l.indexOf("recurring_expenses") < l.indexOf("expenses") && l.indexOf("supplier_returns") < l.indexOf("supplier_return_items"));
+    }
+
+    /** Përgjigje që ATK-ja nuk do t'i jepte kurrë vetë, por që i jep rrjeti mes nesh dhe saj. */
+    @Test
+    void theTaxOfficeAnswersStrangelyAndNoCouponIsLostOrFalselyAccepted() throws Exception {
+        try (var f = new Fiscal("test")) {
+            record Case(int status, String answer, String expected) {}
+            for (var c : List.of(new Case(200, "<html>Hyni në Wi-Fi</html>", "pending"), new Case(200, "", "pending"), new Case(200, "[]", "pending"), new Case(200, "\"ok\"", "pending"), new Case(302, "", "pending"),
+                    new Case(403, "<html>Forbidden</html>", "pending"), new Case(429, "{\"error\":\"slow down\"}", "pending"), new Case(500, "{\"error\":\"db\"}", "pending"), new Case(503, "<html>Maintenance</html>", "pending"),
+                    new Case(200, "{\"error\":\"wrong\"}", "pending"), new Case(400, "{\"error\":\"invalid branch\"}", "failed"), new Case(404, "{\"error\":\"unknown pos\"}", "failed"), new Case(200, "{\"message\":\"ok\"}", "sent"))) {
+                f.sender.wake("test");
+                f.status = c.status();
+                f.answer = c.answer();
+                var s = f.sale("test");
+                f.m.owner.post("/sales", s).ok();
+                assertEquals(c.expected(), f.send(s).get("status").asString(), c.toString());
+                // Lidhja kthehet: kuponi që priste pranohet një herë.
+                f.sender.wake("test");
+                f.status = 200;
+                f.answer = "{\"transaction_id\":5}";
+                db.exec("update fiscal_coupons set created_at = created_at - interval '1 minute', next_try = now() where status = 'pending'");
+                f.sender.send();
+                assertEquals(c.expected().equals("failed") ? "failed" : "sent", f.m.owner.get("/sales/" + s.get("id")).ok().get("coupons").get(0).get("status").asString(), c.toString());
+            }
+        }
+        // Kokat vijnë, trupi ndalet në mes: as arka, as puna në prapavijë nuk mbeten duke pritur.
+        try (var f = new Fiscal("test")) {
+            f.atk.removeContext("/pos/coupon");
+            f.atk.createContext("/pos/coupon", x -> {
+                x.getRequestBody().readAllBytes();
+                x.sendResponseHeaders(200, 500);
+                x.getResponseBody().write("{\"tran".getBytes());
+                x.getResponseBody().flush();
+                try { Thread.sleep(25_000); } catch (InterruptedException e) { }
+                x.close();
+            });
+            var s = f.sale("test");
+            f.m.owner.post("/sales", s).ok();
+            long t = System.currentTimeMillis();
+            assertEquals("pending", f.send(s).get("status").asString());
+            assertTrue(System.currentTimeMillis() - t < 7000);
+        }
+    }
+
+    @Test
+    void aCouponThatDidNotComeOutIsStillTheOriginal() throws Exception {
+        try (var f = new Fiscal("test")) {
+            var s = f.sale("test");
+            f.m.owner.post("/sales", s).ok();
+            f.send(s);
+            String c = "/fiscal/coupons/" + ((Map<?, ?>) s.get("fiscal")).get("id") + "/printed";
+            java.util.function.Supplier<Boolean> printed = () -> f.m.owner.get("/sales/" + s.get("id")).ok().get("coupons").get(0).get("printed").asBoolean();
+            assertTrue(printed.get());
+            f.m.owner.post(c, Map.of("printed", false)).ok();
+            assertFalse(printed.get());
+            f.m.owner.post(c, null).ok(); // aplikacioni i vjetër, pa trup
+            assertTrue(printed.get());
+        }
+    }
+
+    /** Shumë punëtorë njëherësh mbi të njëjtat produkte dhe të njëjtin distributor: asgjë nuk bllokohet dhe çdo shumë del. */
+    @Test
+    void everythingAtTheSameTimeStillAddsUp() throws Exception {
+        Market m = new Market();
+        String s = supplier(m, "Dyndja");
+        var goods = List.of(m.product, m.product("B", "3", "1", "500"), m.product("C", "5", "2", "500"));
+        m.owner.post("/supply/purchases", bill(m, s, goods.get(0), 500, 1)).ok();
+        var bad = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var sold = new java.util.concurrent.atomic.AtomicInteger();
+        try (var pool = Executors.newFixedThreadPool(12)) {
+            for (int i = 0; i < 240; i++) {
+                int n = i;
+                pool.submit(() -> {
+                    var r = new Random(n);
+                    String p = goods.get(r.nextInt(3)), q = goods.get(r.nextInt(3));
+                    Res x = switch (n % 6) {
+                        case 0 -> { var b = bill(m, s, p, 3, 1, "paidNow", 1, "payMethod", "till", "registerId", m.register); b.put("items", List.of(Map.of("productId", p, "qty", 2, "unitCost", 1), Map.of("productId", q, "qty", 1, "unitCost", "1.5"))); yield m.owner.post("/supply/purchases", b); }
+                        case 1 -> m.owner.post("/supply/returns", Map.of("id", id(), "storeId", m.store, "supplierId", s, "items", List.of(Map.of("productId", q, "qty", 1, "unitCost", 1), Map.of("productId", p, "qty", 1, "unitCost", 1)), "fromDebt", 1, "method", "till", "registerId", m.register));
+                        case 2 -> m.owner.post("/supply/payments", Map.of("id", id(), "supplierId", s, "storeId", m.store, "amount", "0.50", "method", "till", "registerId", m.register));
+                        case 3 -> m.owner.post("/stock/adjust", Map.of("storeId", m.store, "productId", p, "type", "waste", "qty", 1));
+                        case 4 -> { m.owner.get("/dashboard"); yield m.owner.get("/stock/today?storeId=" + m.store); }
+                        default -> {
+                            var sale = m.sale("1", "3", "cash", "6");
+                            sale.put("items", List.of(Map.of("productId", p, "qty", 1, "unitPrice", 3), Map.of("productId", q, "qty", 1, "unitPrice", 3)));
+                            sold.incrementAndGet();
+                            yield m.owner.post("/sales", sale);
+                        }
+                    };
+                    if (x.status() != 200) bad.add(n + ": " + x);
+                });
+            }
+        }
+        assertEquals(List.of(), List.copyOf(bad));
+        for (String p : goods) {
+            var r = db.one("select k.qty, (select sum(qty) from stock_movements x where x.product_id = k.product_id) as moved from stock k where k.product_id = :p", "p", UUID.fromString(p));
+            eq(r.num("moved").toPlainString(), r.num("qty"));
+        }
+        // 40 kthime nga 1 € borxh + 1 € në arkë, 40 pagesa 0,50, 40 pranime me 3,50 ku 1 € paguhet nga arka.
+        eq(new BigDecimal("500").add(new BigDecimal("3.50").multiply(new BigDecimal(40))).subtract(new BigDecimal(40 + 40 + 20)).toPlainString(), debt(m, s));
+        eq(new BigDecimal(50 + sold.get() * 6 + 40 - 40 - 20).toPlainString(), m.expected());
+        eq(m.owner.get("/supply/suppliers/" + s).ok().get("payments").valueStream().map(x -> x.get("amount").decimalValue()).reduce(BigDecimal.ZERO, BigDecimal::add).toPlainString(), new BigDecimal(100));
+    }
+
+    /** Muajt e shpenzimeve kundrejt një llogarie të pavarur, me vit të brishtë, data 29–31 dhe çdo ritëm. */
+    @Test
+    void repeatingMonthsMatchAnIndependentCalendar() {
+        Market m = new Market();
+        var r = new Random(7);
+        var stores = new UUID[]{UUID.fromString(m.store)};
+        UUID user = UUID.fromString(m.owner.get("/auth/me").ok().get("id").asString()), biz = UUID.fromString(m.businessId);
+        for (int i = 0; i < 60; i++) {
+            LocalDate start = LocalDate.of(2027, 1, 1).plusDays(r.nextInt(500)), until = start.plusDays(r.nextInt(900));
+            int day = i % 3 == 0 ? 29 + r.nextInt(3) : 1 + r.nextInt(31), every = new int[]{1, 2, 3, 6, 12}[r.nextInt(5)];
+            db.exec("insert into recurring_expenses (id, business_id, store_id, category, amount, day, every, starts_on, user_id) values (:id, :b, :s, 'x', 1, :d, :e, :f, :u)", "id", UUID.randomUUID(), "b", biz, "s", stores[0], "d", day, "e", every, "f", start, "u", user);
+            var want = new ArrayList<String>();
+            for (var ym = java.time.YearMonth.from(start); !ym.atDay(1).isAfter(until); ym = ym.plusMonths(every)) {
+                LocalDate due = ym.atDay(Math.min(day, ym.lengthOfMonth()));
+                if (!due.isBefore(start) && !due.isAfter(until)) want.add(due.toString());
+            }
+            var got = db.list(due() + " order by due", "stores", stores, "until", until).stream().map(x -> x.get("due").toString()).toList();
+            assertEquals(want, got, start + " → " + until + ", dita " + day + ", çdo " + every);
+            db.exec("delete from recurring_expenses where business_id = :b", "b", biz);
+        }
+    }
+    private static String due() {
+        try {
+            var f = Class.forName("com.marketetos.finance.ExpenseController").getDeclaredField("DUE");
+            f.setAccessible(true);
+            return (String) f.get(null);
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+
+    /** Pikat e serverit që provat e tjera nuk i thërrasin drejtpërdrejt. */
+    @Test
+    void theRemainingWritesDoWhatTheySay() throws Exception {
+        Market m = new Market();
+        String cat = m.owner.post("/categories", Map.of("name", "A")).ok().get("id").asString();
+        m.owner.put("/categories/" + cat, Map.of("name", "B")).ok();
+        assertEquals("B", m.owner.get("/categories").ok().valueStream().filter(c -> c.get("id").asString().equals(cat)).findFirst().orElseThrow().get("name").asString());
+        new Market().owner.put("/categories/" + cat, Map.of("name", "C")).fails(404);
+        m.owner.call("DELETE", "/categories/" + cat, null).ok();
+        assertTrue(m.owner.get("/categories").ok().valueStream().noneMatch(c -> c.get("id").asString().equals(cat)));
+
+        m.owner.put("/settings/stores/" + m.store, Map.of("name", "Qendra", "address", "Rr. 1", "phone", "", "active", true)).ok();
+        assertEquals("Qendra", m.owner.get("/settings/stores").ok().get(0).get("name").asString());
+        String till = m.owner.post("/settings/registers", Map.of("name", "Arka 2", "storeId", m.store, "active", true)).ok().get("id").asString();
+        m.owner.put("/settings/registers/" + till, Map.of("name", "Arka B", "storeId", m.store, "active", false)).ok();
+        assertTrue(m.owner.get("/pos/catalog?storeId=" + m.store).ok().get("registers").valueStream().noneMatch(r -> r.get("id").asString().equals(till)));
+
+        String role = m.owner.post("/staff/roles", Map.of("name", "R", "permissions", List.of("pos.sell"))).ok().get("id").asString();
+        m.owner.put("/staff/roles/" + role, Map.of("name", "R2", "permissions", List.of("pos.sell", "pos.credit"))).ok();
+        m.owner.put("/staff/roles/" + role, Map.of("name", "R2", "permissions", List.of("nuk.ka"))).fails(400);
+        m.owner.call("DELETE", "/staff/roles/" + role, null).ok();
+        m.owner.call("DELETE", "/staff/roles/" + role, null).fails(404);
+
+        String s = supplier(m, "K");
+        m.owner.put("/supply/suppliers/" + s + "/catalog", Map.of("productId", m.product, "price", 1.5)).ok();
+        m.owner.put("/supply/suppliers/" + s + "/catalog", Map.of("productId", m.product, "price", 1.25)).ok();
+        eq("1.25", m.owner.get("/supply/suppliers/" + s).ok().get("catalog").get(0).get("price").decimalValue());
+        m.owner.call("DELETE", "/supply/suppliers/" + s + "/catalog/" + m.product, null).ok();
+        m.owner.call("DELETE", "/supply/suppliers/" + s + "/catalog/" + m.product, null).fails(404);
+
+        admin().get("/admin/backups").ok();
+        m.owner.get("/admin/backups").fails(403);
+        Client c = m.staff("dal", List.of("pos.sell"));
+        c.post("/auth/logout", Map.of()).ok();
+        c.get("/auth/me").fails(401);
+
+        try (var f = new Fiscal("test")) {
+            assertEquals("K1", f.m.owner.post("/fiscal/registers/" + f.m.register + "/verify", Map.of("pos", 1)).ok().get("verificationCode").asString());
+            f.status = 400;
+            f.answer = "{\"error\":\"x\"}";
+            var sale = f.sale("test");
+            f.m.owner.post("/sales", sale).ok();
+            assertEquals("failed", f.send(sale).get("status").asString());
+            f.status = 200;
+            f.answer = "{\"transaction_id\":9}";
+            f.m.owner.post("/fiscal/coupons/" + ((Map<?, ?>) sale.get("fiscal")).get("id") + "/retry", null).ok();
+            assertEquals("sent", f.send(sale).get("status").asString());
+        }
     }
 }
