@@ -105,7 +105,8 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 | Serveri pa internet | Kuponët dalin «OFFLINE» dhe presin | `sef`, `Api` |
 | 30 markete, 90 arka njëherësh | 200 shitje në sekondë, çdo kupon një herë te ATK-ja | `ngarkesa` |
 | Shumë punëtorë mbi të njëjtin produkt | Asgjë nuk bllokohet, çdo shumë del | `Api` (240 veprime, 12 njëherësh) |
-| Përditësimi nga versioni i mëparshëm; kthimi mbrapsht | Të njëjtat shuma | migrimi me 1.6.0 |
+| Përditësimi nga 1.3.0 e tutje, me punë të padërguar në pajisje | Çdo rresht i njëjtë, çdo veprim arrin një herë, shporta dhe PIN-i mbeten | `kalimi` |
+| Aplikacioni i vjetër me serverin e ri | Punon dhe dërgon çka priste | `kalimi`, provat e vetë versionit të vjetër |
 | Rikthimi në server tjetër | Çdo rresht i njëjtë | `Api` |
 
 ### ATK-ja
@@ -160,7 +161,8 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 | Instaluesi i Windows-it, i instaluar dhe i klikuar në Windows | tri provat e plota kaluan |
 | APK-ja, dhe prova e plotë në emulator Android 14 | në rregull |
 | Paketa e serverit në Docker, dhe `perditeso.bat` në Windows | në rregull |
-| Aplikacioni 1.6.0 me serverin 1.8.0, dhe kalimi i databazës | në rregull |
+| Aplikacionet 1.3.0, 1.4.0, 1.4.1, 1.5.0 dhe 1.6.0 me serverin 1.8.0 | secili kaloi provën e plotë, rolet pa internet dhe gabimet njerëzore; kuponi fiskal kërkon aplikacionin e ri |
+| Përditësimi nga secili prej tyre (`kalimi`) | mbi 2.300 rreshta të njëjtë, 11 veprime të padërguara arritën secili një herë; 0 humbje |
 
 Gabimet që u gjetën dhe u rregulluan gjatë këtyre provave janë te historia e kodit (commit-et e 29 dhjetorit).
 
