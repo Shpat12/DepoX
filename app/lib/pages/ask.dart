@@ -60,6 +60,9 @@ const List<_Act> _acts = [
   (label: 'Produkt i ri', words: 'shto artikull mall', perms: ['products.manage'], icon: LucideIcons.packagePlus, page: 'products', what: 'new'),
   (label: 'Shpenzim i ri', words: 'shto qira rryma pages', perms: ['expenses.manage'], icon: LucideIcons.wallet, page: 'finance', what: 'new'),
   (label: 'Klient i ri', words: 'shto', perms: ['customers.manage'], icon: LucideIcons.userPlus, page: 'customers', what: 'new'),
+  (label: 'Biznes i ri', words: 'shto fature tatimore nui kompani', perms: ['customers.manage'], icon: LucideIcons.building, page: 'customers', what: 'firm'),
+  (label: 'Faturat e muajit', words: 'fature tatimore biznes lesho presin', perms: ['customers.manage'], icon: LucideIcons.fileText, page: 'customers', what: 'waiting'),
+  (label: 'Lista e stokut (Excel)', words: 'inventar 31 dhjetor kontabilisti bilanci fundi i vitit', perms: ['products.cost'], icon: LucideIcons.fileSpreadsheet, page: 'reports', what: 'stock'),
   (label: 'Distributor i ri', words: 'shto furnitor firme', perms: ['supply.manage'], icon: LucideIcons.building2, page: 'supply', what: 'new'),
   (label: 'Inventarizim, numëro stokun', words: 'inventar numerim', perms: ['stock.adjust'], icon: LucideIcons.clipboardCheck, page: 'stock', what: 'inv'),
 ];
@@ -67,7 +70,7 @@ const List<_Act> _acts = [
 /// Fjalë të tjera për faqet, përveç emrit të tyre.
 const _also = {
   'home': 'fillimi ballina', 'pos': 'kasa shitje shit', 'sales': 'historia e shitjeve faturat kuponat kthim anulim', 'shifts': 'turni raporti ditor', 'products': 'artikujt cmimet etiketat barkodet kategorite importo', 'stock': 'depo skadencat levizjet transfer',
-  'supply': 'distributoret porosite pranimet', 'customers': 'borxhet fletorja', 'finance': 'shpenzimet fitimi', 'reports': 'statistikat grafiket kontabilisti excel viti', 'staff': 'punetoret rolet perdoruesit fjalekalimi', 'audit': 'aktivitetet kush beri',
+  'supply': 'distributoret porosite pranimet', 'customers': 'borxhet fletorja bizneset faturat tatimore nui', 'finance': 'shpenzimet fitimi', 'reports': 'statistikat grafiket kontabilisti excel viti', 'staff': 'punetoret rolet perdoruesit fjalekalimi', 'audit': 'aktivitetet kush beri',
   'settings': 'printeri pajisja pin logoja fatura reklama pikat arkat kopja perditeso versioni serveri siguria tema',
 };
 

@@ -11,6 +11,7 @@ import '../core/json.dart';
 import '../core/money.dart';
 import '../core/print.dart';
 import '../core/session.dart';
+import '../core/tax.dart';
 import '../files.dart';
 import '../theme.dart';
 import '../ui.dart';
@@ -243,6 +244,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
               for (final i in items) if (known[i.p.s('id')] case final k? when k > 0 && (parseNum(i.c)! >= k * 2 || parseNum(i.c)! <= k / 2)) '«${i.p.s('name')}»: blerja ${money(parseNum(i.c))} është larg çmimit të zakonshëm ${money(k)}.',
               if (priced) for (final i in items) if (parseNum(i.sale) case final s? when s < parseNum(i.c)!) '«${i.p.s('name')}» do të shitet me humbje: shitja ${money(s)}, blerja ${money(parseNum(i.c))}.',
               for (final i in items) if (parseNum(i.q)! >= 1000) '«${i.p.s('name')}»: a janë vërtet ${qty(parseNum(i.q))} ${i.p.s('unit')}?',
+              if (now > 0 && (method == 'till' || method == 'cash') && euro(total) > kCashLimit) '$kCashRule Fatura është ${money(euro(total))} dhe po e paguani me cash.',
               if (due.isNotEmpty && due.compareTo(date) < 0) 'Afati i borxhit është para datës së faturës.',
             ])) {
               return;
@@ -508,6 +510,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
     modal<void>(context, p == null ? 'Pagesë për ${s.s('name')}' : 'Paguaj faturën ${_inv(p)}', (m) => Live(builder: (_, set) => FormBox(submit: 'Regjistro pagesën', onSave: () async {
           final n = parseNum(sum.text) ?? 0, max = p == null ? s.n('debt') : euro(cents(p.n('total')) - cents(p.n('paid')));
           if (n <= 0 || cents(n) > cents(max)) throw Fail('Shuma duhet të jetë deri në ${money(max)}.');
+          if (!await sure(m, [if ((method == 'till' || method == 'cash') && (n > kCashLimit || (p?.n('total') ?? 0) > kCashLimit)) '$kCashRule Po e paguani me cash.'])) return;
           final r = await session.act('Pagesë për ${s.s('name')}', '/supply/payments', {'id': id, 'supplierId': s.s('id'), 'purchaseId': p?.s('id'), 'storeId': store.s('id'), 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null, 'note': orNull(note)}, key: id, total: n, queued: () {
             session.patchField((u) => u == '/supply/suppliers', s.s('id'), 'debt', -n);
             local.patchCached(session.uid, (u) => u == '/supply/suppliers/${s.s('id')}', (d) => {

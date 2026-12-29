@@ -2,10 +2,11 @@ import 'import.dart';
 import 'json.dart';
 import 'message.dart';
 import 'table.dart';
+import 'tax.dart';
 
 /// Klientët dhe distributorët nga një skedar: fushat që merren, sipas llojit.
 const kPeople = {
-  'customers': {'name': 'Emri', 'phone': 'Telefoni', 'debt': 'Borxhi', 'creditLimit': 'Limiti i borxhit', 'note': 'Shënim'},
+  'customers': {'name': 'Emri', 'phone': 'Telefoni', 'debt': 'Borxhi', 'creditLimit': 'Limiti i borxhit', 'taxNumber': 'Nr. fiskal (NUI)', 'vatNumber': 'Nr. i TVSH-së', 'address': 'Adresa', 'note': 'Shënim'},
   'suppliers': {'name': 'Emri', 'phone': 'Telefoni', 'debt': 'Borxhi', 'contact': 'Personi kontaktues', 'taxNumber': 'Nr. fiskal (NUI)', 'vatNumber': 'Nr. i TVSH-së', 'address': 'Adresa', 'note': 'Shënim'},
 };
 const _sizes = {'name': 120, 'phone': 60, 'note': 300, 'contact': 120, 'address': 200, 'taxNumber': 20, 'vatNumber': 20};
@@ -109,7 +110,7 @@ class PeopleLine {
 String _key(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
 List<PeopleLine> readPeople(Sheet s, PeopleMap m, String kind, List<J> have) {
-  final known = {for (final x in have) _key(x.s('name'))}, seen = <String, int>{}, out = <PeopleLine>[];
+  final known = {for (final x in have) _key(x.s('name'))}, taken = {for (final x in have) if (x.has('taxNumber')) x.s('taxNumber')}, numbers = <String, int>{}, seen = <String, int>{}, out = <PeopleLine>[];
   for (var n = m.start; n < s.rows.length; n++) {
     final r = s.rows[n], filled = r.where((c) => cellText(c).isNotEmpty).length;
     Object? cell(String f) => switch (m.at(f)) { null => null, final i => i < r.length ? r[i] : null };
@@ -128,6 +129,18 @@ List<PeopleLine> readPeople(Sheet s, PeopleMap m, String kind, List<J> have) {
     if (d['phone'] case final String t when RegExp(r'^4[3-9]\d{6}$').hasMatch(t)) d['phone'] = '0$t';
     d['name'] = name.length > 120 ? name.substring(0, 120) : name;
     if (name.isEmpty) l.error = 'Mungon emri';
+    if (kind == 'customers') {
+      // Me NUI klienti hyn si biznes, prandaj numri duhet të jetë i saktë.
+      for (final (f, problem) in [('taxNumber', nuiProblem), ('vatNumber', vatProblem)]) {
+        if (d[f] is String) d[f] = (d[f] as String).replaceAll(RegExp(r'\s'), '');
+        if (d[f] case final String t) if (problem(t) case final e?) l.error ??= '$e: «$t»';
+      }
+      if (d['taxNumber'] case final String t) {
+        l.known = taken.contains(t);
+        if (numbers[t] case final at?) l.error ??= 'NUI përsëritet: është edhe te rreshti $at';
+        numbers.putIfAbsent(t, () => n + 1);
+      }
+    }
     for (final f in ['debt', 'creditLimit']) {
       final t = cellText(cell(f)).trim();
       if (t.isEmpty || t == '-') continue;
@@ -142,7 +155,7 @@ List<PeopleLine> readPeople(Sheet s, PeopleMap m, String kind, List<J> have) {
       }
     }
     if (l.error != null) continue;
-    l.known = known.contains(_key(name));
+    l.known = l.known || known.contains(_key(name));
     if (seen[_key(name)] case final at?) l.error = 'Emri përsëritet: është edhe te rreshti $at';
     seen.putIfAbsent(_key(name), () => n + 1);
   }

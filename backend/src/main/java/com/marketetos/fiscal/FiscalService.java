@@ -25,7 +25,7 @@ public class FiscalService {
                          @Positive Integer dayNo, Long branch, Long pos, boolean offline, Boolean printed) {}
 
     /** Shitjet «x» që duhej të kishin kupon dhe nuk kanë: vetëm që kur pika lëshon kuponë. */
-    public static final String MISSING = " x.total > 0 and x.status = 'completed' and x.sold_at >= (select min(fiscal_since) from registers g where g.store_id = x.store_id)"
+    public static final String MISSING = " x.total > 0 and x.doc is null and x.status = 'completed' and x.sold_at >= (select min(fiscal_since) from registers g where g.store_id = x.store_id)"
             + " and not exists (select from fiscal_coupons c where c.sale_id = x.id and c.type = 1) ";
 
     private final Db db;

@@ -8,6 +8,7 @@ import '../core/session.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'edi.dart' show stockList, stockListDue;
 import 'hours.dart' show ClockCard;
 import 'supply.dart' show readyOrder;
 import 'week.dart';
@@ -40,6 +41,7 @@ class _DashboardPageState extends State<DashboardPage> with Queries {
             if (tap != null) ...[const SizedBox(width: 10), Btn(label, tap, small: true, kind: K.primary)],
           ]),
         );
+    final bills = d.has('invoices') ? d.j('invoices') : J({}), owe = bills.l('late'), wait = bills.l('waiting'), stockDay = stockListDue();
     final low = d.has('toOrder') ? d.j('toOrder') : null, exp = d.l('expiring'), late = d.l('late'), count = [for (final x in d.l('count')) if (!x.b('counted')) x];
     return [
       if (count.isNotEmpty)
@@ -59,6 +61,15 @@ class _DashboardPageState extends State<DashboardPage> with Queries {
       if (late.firstOrNull case final x?)
         row(true, late.length == 1 ? '${x.s('name')}: ${money(x.n('amount'))} me vonesë' : '${late.length} distributorë presin ${money(late.fold<double>(0, (a, s) => a + s.n('amount')))} me vonesë',
             late.length == 1 ? 'Afati ishte ${fmtDate(x.sn('since'))}' : late.take(3).map((s) => s.s('name')).join(', '), 'Paguaj', () => late.length == 1 ? goTo('supply', 'one', x) : goTo('supply', 'sup')),
+      if (wait.firstOrNull case final x?)
+        row(wait.any((w) => w.b('late') || w.has('problem')) || _days(x.s('until')) <= 4, wait.length == 1 ? '${x.s('name')} pret faturën: ${money(x.n('total'))}' : '${wait.length} fatura duhen lëshuar',
+            x.sn('problem') ?? 'Afati i ligjit është ${fmtDate(x.s('until'))}', 'Lësho', () => goTo('customers', 'waiting')),
+      if (owe.firstOrNull case final x?)
+        row(true, owe.length == 1 ? '${x.s('name')} nuk ka paguar ${money(x.n('amount'))}' : '${owe.length} biznese nuk kanë paguar ${money(owe.fold<double>(0, (a, s) => a + s.n('amount')))}',
+            'Afati ishte ${fmtDate(x.s('since'))}${owe.length == 1 ? '' : ', ${owe.take(3).map((s) => s.s('name')).join(', ')}'}', 'Shiko', () => owe.length == 1 ? goTo('customers', 'one', x) : goTo('customers', 'firms')),
+      if (stockDay != null) row(false, 'Lista e stokut më ${fmtDate(stockDay)}', 'Ligji kërkon të jetë gati deri më 10 janar', 'Shkarko', () => stockList(context, stockDay).then((_) {
+            if (mounted) setState(() {});
+          })),
     ];
   }
 

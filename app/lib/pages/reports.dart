@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,7 +26,8 @@ class _ReportsPageState extends State<ReportsPage> with Queries, Wishes {
   @override
   void take(String what, J of) => setState(() {
         tab = what == 'dead' ? 'dead' : 'sales';
-        if (what != 'dead') p = (from: of.s('from'), to: of.s('to'));
+        if (what == 'stock') unawaited(Future(() => mounted ? stockList(context) : null));
+        if (what != 'dead' && what != 'stock') p = (from: of.s('from'), to: of.s('to'));
       });
 
   String tab = 'sales', group = 'day', days = '30';
@@ -43,7 +46,7 @@ class _ReportsPageState extends State<ReportsPage> with Queries, Wishes {
       Seg(tab, [('sales', 'Shitjet'), ('year', 'Viti'), ('dead', 'Malli që nuk lëviz'), if (session.can('audit.view')) ('care', 'Punëtorët'), if (costs) ('saved', 'Kursimet')], (v) => setState(() => tab = v)),
       if (tab == 'sales') ...[
         Wrap(spacing: 10, runSpacing: 10, children: [PeriodPicker(p, (v) => setState(() => p = v)), SizedBox(width: 170, child: Sel('Grupimi', group, const [('day', 'Sipas ditëve'), ('week', 'Sipas javëve'), ('month', 'Sipas muajve'), ('year', 'Sipas viteve')], (v) => setState(() => group = v), bare: true))]),
-        if (costs) Wrap(spacing: 9, runSpacing: 9, children: [Btn('Skedari për kontabilistin (Excel)', export, icon: LucideIcons.fileSpreadsheet, busy: busyFile), Btn('Librat për EDI', () => ediBooks(context), icon: LucideIcons.landmark)]),
+        if (costs) Wrap(spacing: 9, runSpacing: 9, children: [Btn('Skedari për kontabilistin (Excel)', export, icon: LucideIcons.fileSpreadsheet, busy: busyFile), Btn('Librat për EDI', () => ediBooks(context), icon: LucideIcons.landmark), Btn('Lista e stokut', () => stockList(context), icon: LucideIcons.clipboardList), Btn('Blerjet mbi 500 €', () => bigPurchases(context))]),
         Load(sales, () => _sales(sales.row!)),
       ] else if (tab == 'care') const CareTab() else if (tab == 'saved') const SavedTab() else if (tab == 'year') ...[
         SizedBox(width: 150, child: Sel('Viti', '$y', [for (var x = DateTime.now().year; x >= DateTime.now().year - 6; x--) ('$x', 'Viti $x')], (v) => setState(() => y = int.parse(v)), bare: true)),

@@ -41,19 +41,36 @@ public class MailService {
                 "h", s.host(), "p", s.port(), "s", s.security(), "u", s.username(), "w", s.password(), "f", s.sender());
     }
 
-    public void send(String to, String subject, String text) {
+    public void send(String to, String subject, String text) { send(to, subject, text, null, null); }
+
+    private void send(String to, String subject, String text, String file, byte[] pdf) {
         var s = settings().orElseThrow(() -> ApiException.conflict("Ky server nuk është lidhur ende me një shërbim email-i."));
         try {
             var sender = sender(s);
             var m = sender.createMimeMessage();
-            var h = new MimeMessageHelper(m, false, "UTF-8");
+            var h = new MimeMessageHelper(m, pdf != null, "UTF-8");
             h.setFrom(s.sender(), "MarketetOS");
             h.setTo(to);
             h.setSubject(subject);
             h.setText(text + "\n\nMarketetOS");
+            if (pdf != null) h.addAttachment(file, new org.springframework.core.io.ByteArrayResource(pdf), "application/pdf");
             sender.send(m);
         } catch (MailException | MessagingException | java.io.UnsupportedEncodingException e) {
             throw explain(e);
+        }
+    }
+
+    /** Nga puna e një marketi: roli i marketit nuk e lexon dot fjalëkalimin e shërbimit, prandaj dërgohet jashtë transaksionit të tij, por përgjigjja pritet. */
+    public void sendFile(String to, String subject, String text, String file, byte[] pdf) {
+        var job = new java.util.concurrent.FutureTask<Void>(() -> { send(to, subject, text, file, pdf); return null; });
+        Thread.startVirtualThread(job);
+        try {
+            job.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw e.getCause() instanceof ApiException a ? a : new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

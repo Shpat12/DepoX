@@ -9,11 +9,14 @@ import '../core/dates.dart';
 import '../core/fiscal.dart';
 import '../core/json.dart';
 import '../core/money.dart';
+import '../core/papers.dart';
 import '../core/print.dart';
 import '../core/session.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'business.dart';
+import 'buyer.dart';
 import 'fiscal.dart' show againCoupon, paperSale;
 import 'paper.dart';
 import 'pos.dart' show byWeight, newId;
@@ -52,7 +55,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
       PeriodPicker(p, (v) => set(() => p = v)),
       Filters([
         SearchBox('Nr. i shitjes ose produkti', (v) => set(() => text = v)),
-        Sel('Statusi', status, [const ('', 'Çdo status'), const ('completed', 'Të kryera'), const ('voided', 'Të anuluara'), const ('returned', 'Me kthime'), if ((session.business.sn('fiscalMode') ?? 'off') != 'off') const ('uncouponed', 'Pa kupon fiskal')], (v) => set(() => status = v), bare: true),
+        Sel('Statusi', status, [const ('', 'Çdo status'), const ('completed', 'Të kryera'), const ('voided', 'Të anuluara'), const ('returned', 'Me kthime'), const ('invoiced', 'Me faturë tatimore'), if ((session.business.sn('fiscalMode') ?? 'off') != 'off') const ('uncouponed', 'Pa kupon fiskal')], (v) => set(() => status = v), bare: true),
         Sel('Pagesa', method, const [('', 'Çdo pagesë'), ('cash', 'Cash'), ('card', 'Kartelë'), ('credit', 'Borxh')], (v) => set(() => method = v), bare: true),
         Sel('Nga ora', fromHour, [('0', 'Nga çdo orë'), for (var h = 1; h < 24; h++) ('$h', 'Nga ora $h:00')], (v) => set(() {
               fromHour = v;
@@ -65,7 +68,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
         Note('${wait.length} shitje, gjithsej ${money(wait.fold(0.0, (a, i) => a! + (i.total ?? 0)))}, presin në këtë pajisje dhe shfaqen këtu pasi të dërgohen.'),
       Load(q, () => Gap([
             Panel(flush: true, child: Tbl<J>(rows, [
-              Col('Nr.', (r) => '#${r.i('number')}', w: 82), Col('Koha', (r) => fmtTime(r.sn('soldAt'))), Col('Punëtori', (r) => two(r.s('userName'), session.stores.length > 1 && session.storeId.isEmpty ? r.s('store') : null), hide: true),
+              Col('Nr.', (r) => r.has('doc') ? two('#${r.i('number')}', r.sn('invoice') ?? 'Pret faturën') : '#${r.i('number')}', w: 104), Col('Koha', (r) => fmtTime(r.sn('soldAt'))), Col('Punëtori', (r) => two(r.s('userName'), session.stores.length > 1 && session.storeId.isEmpty ? r.s('store') : null), hide: true),
               Col('Pagesa', (r) => two(r.s('methods').split(',').where((m) => m.isNotEmpty).map((m) => kMethods[m]).join(' + '), r.sn('customer')), hide: true),
               Col('Statusi', (r) => Wrap(spacing: 5, runSpacing: 4, children: [_status(r), if (r.b('offline')) const Pill('Offline')])), Col('Totali', (r) => money(r.n('total')), right: true),
             ], onRow: open, empty: 'Asnjë shitje për këto filtra.')),
@@ -77,7 +80,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
   void open(J r) => modal<void>(context, 'Shitja #${r.i('number')}', wide: true, (_) => Fetch('/sales/${r.s('id')}', (context, d) => Load(d, () => _detail(context, d))));
 
   Widget _detail(BuildContext context, Q d) {
-    final s = d.row!, items = s.l('items'), returns = s.l('returns'), done = s.s('status') == 'completed', vid = newId(), kept = s.l('coupons'), tax = soldCoupon(s);
+    final s = d.row!, items = s.l('items'), returns = s.l('returns'), done = s.s('status') == 'completed', vid = newId(), kept = s.l('coupons'), tax = soldCoupon(s), papers = s.l('invoices');
     void changed() {
       d.reload();
       q.reload();
@@ -91,6 +94,12 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
         Col('Zbritja', (i) => i.n('discount') > 0 ? money(i.n('discount')) : '—', right: true, hide: true), Col('Totali', (i) => money(i.n('total')), right: true),
       ]),
       PL([if (s.n('discount') > 0) ('Zbritje gjithsej', money(s.n('discount')), 0), for (final p in s.l('payments')) (kMethods[p.s('method')]!, money(p.n('amount')), 0), ('Totali', money(s.n('total')), 2)]),
+      if (s.has('doc') && done && papers.isEmpty) Note(s.s('doc') == 'monthly' ? 'Fletëdërgesa ${s.s('deliveryNo')}. Hyn te fatura e muajit.' : 'Kjo shitje pret faturën tatimore: kur u krye mungonin të dhënat ose interneti.'),
+      for (final i in papers)
+        Row(children: [
+          Expanded(child: two(i.s('kind') == 'credit' ? 'Notë krediti ${i.s('number')}' : 'Fatura ${i.s('number')}', fmtTime(i.sn('issuedAt')))), Amount(money(i.n('total')), color: i.s('kind') == 'credit' ? context.p.bad : null), const SizedBox(width: 8),
+          Btn('Shiko', () => showDoc(context, '/invoices/${i.s('id')}'), small: true),
+        ]),
       for (final c in kept) if (c.s('status') == 'failed') Note('ATK-ja nuk e pranoi kuponin ${c.i('no')}: ${c.sn('error') ?? 'pa arsye'}', bad: true),
       if (s.sn('paperNo') case final n?) Muted('Nga kuponi nr. $n i bllokut të letrës'),
       for (final r in returns)
@@ -111,7 +120,13 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
         if (done && session.can('sales.refund') && items.any((i) => i.n('returnedQty') < i.n('qty'))) Btn('Kthim malli', () => _return(context, s, changed)),
         if (done && (s.b('couponDue') || kept.any((c) => c.s('status') == 'failed')) && returns.isEmpty && session.canAny(['sales.void', 'settings.manage']) && fiscal.registerIn(session.business, s.s('storeId')) != null)
           Btn('Lësho kupon të ri', () => againCoupon(s).then((_) => changed()).catchError(fail)),
-        if (tax == null)
+        if (done && tax == null && papers.isEmpty && s.s('doc') != 'monthly' && s.n('total') > 0 && (session.can('pos.sell') || session.can('customers.manage')))
+          Btn('Lësho faturë tatimore', () => _invoice(context, s, changed)),
+        if (s.has('deliveryNo')) Btn('Printo fletëdërgesën', () => printDelivery(s).catchError(fail), icon: LucideIcons.printer),
+        if (papers.where((i) => i.s('kind') == 'invoice').firstOrNull case final i?)
+          Btn('Printo A4', () => loadInvoice(i.s('id')).then((x) => printer.printDoc(x.j('doc'), session.businessId)).catchError(fail), icon: LucideIcons.printer, kind: K.primary)
+        else if (s.has('doc')) const SizedBox()
+        else if (tax == null)
           Btn('Printo', () => printer.receipt(s, session.business, storeOf(s)).catchError(fail), icon: LucideIcons.printer)
         else if (tax.s('status') != 'failed') ...[
           Btn('Shfaq kuponin me QR', () => showCoupon(context, s, tax).catchError(fail), icon: LucideIcons.qrCode),
@@ -120,6 +135,30 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
         if (kept.where((c) => c.i('type') == kCancel && c.s('status') != 'failed').firstOrNull case final c?) Btn('Printo anulimin', () => printCoupon(s, c).catchError(fail), icon: LucideIcons.printer),
       ]),
     ]);
+  }
+
+  /// Biznesi e kërkon faturën pas shitjes, ose i mungonin të dhënat kur bleu.
+  void _invoice(BuildContext context, J s, void Function() changed) {
+    final key = newId();
+    Future<void> issue(BuildContext m, String customer) async {
+      try {
+        final r = J.of(await api.call('/invoices/sales/${s.s('id')}', body: {'customerId': customer}, key: key));
+        toast('Fatura ${r.s('number')} u lëshua.');
+        if (m.mounted) Navigator.pop(m);
+        changed();
+        if (context.mounted) await showDoc(context, '/invoices/${r.s('id')}');
+      } catch (e) {
+        fail(e);
+      }
+    }
+
+    modal<void>(context, 'Faturë tatimore për shitjen #${s.i('number')}', (m) => Fetch('/pos/catalog?storeId=${s.s('storeId')}', (_, q) => Load(q, () {
+          final l = q.row!.l('customers'), own = l.where((c) => c.s('id') == s.s('customerId')).firstOrNull;
+          return Gap([
+            if (s.has('customerId')) Text('Shitja është shënuar te «${s.s('customer')}», prandaj fatura del për të.') else const Text('Për cilin biznes?'),
+            BuyerPick(own == null ? l : [own], (c) => unawaited(issue(m, c.s('id')))),
+          ]);
+        })));
   }
 
   /// Kuponi fiskal i anulimit ose i kthimit, kur shitja kishte kupon fiskal.

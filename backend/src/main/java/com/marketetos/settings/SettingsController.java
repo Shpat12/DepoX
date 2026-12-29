@@ -41,6 +41,18 @@ public class SettingsController {
         return Map.of("ok", true);
     }
 
+    /** Të dhënat që i duhen faturës tatimore; veç nga «Biznesi», që aplikacioni i vjetër të mos i fshijë. */
+    public record Invoice(@Size(max = 160) String legalName, @Size(max = 20) String vatNumber, @Size(max = 80) String bankName, @Size(max = 60) String bankAccount, @Size(max = 200) String vatExemptNote) {}
+
+    @Access(Perm.SETTINGS)
+    @PutMapping("/invoice")
+    public Map<String, Object> invoice(@Valid @RequestBody Invoice in) {
+        db.exec("update businesses set legal_name = nullif(trim(:l), ''), vat_number = :v, bank_name = nullif(trim(:b), ''), bank_account = nullif(trim(:a), ''), vat_exempt_note = nullif(trim(:e), '') where id = current_business()",
+                "l", in.legalName(), "v", TaxNumber.vatOrNull(in.vatNumber()), "b", in.bankName(), "a", in.bankAccount(), "e", in.vatExemptNote());
+        audit.log("settings.invoice", null, null, "Ndryshoi të dhënat e faturës tatimore");
+        return Map.of("ok", true);
+    }
+
     /** E lexon çdo arkë, sepse del në faturë. */
     @Access
     @GetMapping("/logo")

@@ -325,14 +325,14 @@ class PrintService {
   }
 
   pw.ThemeData? _theme;
-  Future<pw.ThemeData> _fonts() async => _theme ??= pw.ThemeData.withFont(
+  Future<pw.ThemeData> fonts() async => _theme ??= pw.ThemeData.withFont(
       base: pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-Regular.ttf')), bold: pw.Font.ttf(await rootBundle.load('assets/fonts/Inter-Bold.ttf')));
 
   Future<Uint8List> linesPdf(List<PLine> lines, [PdfPageFormat format = PdfPageFormat.a4]) async {
     final at = placeOn(format, paper: paper, shift: shift.toDouble()), w = at.width;
     // Shkronjat rriten me letrën: 8 pika në 46 mm, 9,4 në 70 mm.
     final size = (8 + (w / _mm - 46) * .058).clamp(7.0, 9.6) * scale;
-    final doc = pw.Document(theme: await _fonts());
+    final doc = pw.Document(theme: await fonts());
     pw.Widget text(PLine l) {
       // Etiketa e shkurtër («TOTALI PËR PAGESË») zvogëlohet pak në vend që të thyhet në dy rreshta.
       final room = w / _mm / size * (l.left == l.left.toUpperCase() ? 5.0 : 5.5) / (l.big ? 1.75 : 1), used = l.left.length + l.right.length + 2, fit = l.center || l.right.isEmpty || l.left.length > 24 ? 1.0 : (room / used).clamp(.72, 1.0);
@@ -492,7 +492,7 @@ class PrintService {
 
   /// Etiketa rafti 60×40 mm me çmim dhe barkod.
   Future<Uint8List> labelsPdf(List<J> list) async {
-    final doc = pw.Document(theme: await _fonts());
+    final doc = pw.Document(theme: await fonts());
     const f = PdfPageFormat(60 * PdfPageFormat.mm, 40 * PdfPageFormat.mm, marginAll: 2.5 * PdfPageFormat.mm);
     for (final p in list) {
       final code = p.ss('barcodes').firstOrNull;
@@ -508,6 +508,13 @@ class PrintService {
       ));
     }
     return doc.save();
+  }
+
+  /// Printeri A4 zgjidhet gjithmonë me dorë: kryesori i kompjuterit te një market është zakonisht printeri i kuponëve.
+  bool get hasA4 => !desktop || local.get('a4Printer') != null;
+  Future<void> a4(Future<Uint8List> Function(PdfPageFormat) build, String name) async {
+    if (!hasA4) throw const Fail('Zgjidhni printerin A4 te Cilësimet, ose ruajeni si PDF.');
+    await _pdf(build, name, 'a4Printer');
   }
 
   Future<void> labels(List<J> list) async => _pdf((_) => labelsPdf(list), 'Etiketa', 'labelPrinter');

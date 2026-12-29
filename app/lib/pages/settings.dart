@@ -14,6 +14,7 @@ import '../core/money.dart';
 import '../core/logo.dart';
 import '../core/print.dart';
 import '../core/session.dart';
+import '../core/tax.dart';
 import '../files.dart';
 import '../lock.dart';
 import '../main.dart';
@@ -31,7 +32,7 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
   @override
   Widget build(BuildContext context) => PageBody(title: 'Cilësimet', children: [
-        Cols(min: 380, [const _Device(), const _Lock(), const SafetyPanel(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _Places(), FiscalPanel()], const TwoStepPanel(), if (session.me.s('kind') == 'owner') const EmailPanel(), const PasswordPanel()]),
+        Cols(min: 380, [const _Device(), const _Lock(), const SafetyPanel(), const _Printers(), if (session.can('settings.manage')) ...const [_Biz(), _InvoiceData(), _Places(), FiscalPanel()], const TwoStepPanel(), if (session.me.s('kind') == 'owner') const EmailPanel(), const PasswordPanel()]),
       ]);
 }
 
@@ -245,9 +246,9 @@ class _PrintersState extends State<_Printers> with Busy {
 
   void move(int by) => setState(() => local.set('paperShift', printer.shift + by == 0 ? null : '${printer.shift + by}'));
 
-  Widget _pick(String label, String key) {
+  Widget _pick(String label, String key, {String? none}) {
     final now = local.get(key);
-    return Sel(label, now ?? '', [('', switch (found.where((p) => p.isDefault).firstOrNull) { final p? => 'Kryesori i kompjuterit (${p.name})', _ => 'Kryesori i kompjuterit' }), for (final p in found) (p.url, p.name), if (now != null && !found.any((p) => p.url == now)) (now, 'Printeri i ruajtur (nuk u gjet)')], (v) => setState(() => local.set(key, v.isEmpty ? null : v)));
+    return Sel(label, now ?? '', [('', none ?? switch (found.where((p) => p.isDefault).firstOrNull) { final p? => 'Kryesori i kompjuterit (${p.name})', _ => 'Kryesori i kompjuterit' }), for (final p in found) (p.url, p.name), if (now != null && !found.any((p) => p.url == now)) (now, 'Printeri i ruajtur (nuk u gjet)')], (v) => setState(() => local.set(key, v.isEmpty ? null : v)));
   }
 
   @override
@@ -270,7 +271,7 @@ class _PrintersState extends State<_Printers> with Busy {
         if (Platform.isWindows && !net) Btn('Cilësimet e Windows-it', () => run(printer.setup)),
       ]),
       if (!net && !PrintService.desktop) const Muted('Në telefon dritarja e printimit është e sistemit. Pa dritare printon vetëm printeri në rrjet.'),
-      if (PrintService.desktop) _pick('Printeri i etiketave të raftit', 'labelPrinter'),
+      if (PrintService.desktop) ...[_pick('Printeri i etiketave të raftit', 'labelPrinter'), _pick('Printeri A4 për faturat e bizneseve', 'a4Printer', none: 'Nuk ka: ruhet si PDF')],
     ]));
   }
 }
@@ -302,6 +303,37 @@ class _BizState extends State<_Biz> {
         Muted('Në fund të faturës del edhe: ${kAdvert.$1}, ${kAdvert.$2}, ${kAdvert.$3}.'),
         if (b.sn('paidUntil') case final d?) Muted('Abonimi vlen deri më ${fmtDate(d)}.'),
       ]));
+}
+
+/// Çka i duhet faturës tatimore përveç emrit, NUI-t dhe adresës, që janë te «Biznesi».
+class _InvoiceData extends StatefulWidget {
+  const _InvoiceData();
+  @override
+  State<_InvoiceData> createState() => _InvoiceDataState();
+}
+
+class _InvoiceDataState extends State<_InvoiceData> {
+  late final f = {for (final k in ['legalName', 'vatNumber', 'bankName', 'bankAccount', 'vatExemptNote']) k: ctl(session.business.s(k))};
+  @override
+  Widget build(BuildContext context) {
+    final b = session.business, vat = b.b('vatRegistered'), miss = [if (nuiProblem(b.s('taxNumber')) != null) 'NUI', if (!b.has('address')) 'adresa', if (vat && !b.has('vatNumber')) 'numri i TVSH-së'];
+    return Panel(title: 'Fatura tatimore', child: Gap([
+      if (miss.isNotEmpty) Note('Për të lëshuar fatura mungon: ${miss.join(', ')}.'),
+      FormBox(cancel: false, onSave: () async {
+        final v = f['vatNumber']!.text.replaceAll(' ', '');
+        if (v.isNotEmpty) if (vatProblem(v) case final e?) throw Fail('$e.');
+        await api.call('/settings/invoice', method: 'PUT', body: {for (final e in f.entries) e.key: e.value.text.trim()});
+        await session.refresh();
+        toast('Cilësimet u ruajtën.');
+        if (mounted) setState(() {});
+      }, children: [
+        Txt('Emri i tatimpaguesit', f['legalName']!, hint: 'Si te certifikata e biznesit, p.sh. «Market Demo SH.P.K.»'), if (vat) Txt('Nr. i TVSH-së', f['vatNumber']!, plain: true, keyboard: TextInputType.number),
+        Half(Txt('Banka', f['bankName']!)), Half(Txt('Nr. i llogarisë', f['bankAccount']!, plain: true)),
+        if (vat) Txt('Neni i ligjit për mallin me TVSH 0%', f['vatExemptNote']!, hint: 'E thotë kontabilisti. Bosh: «Furnizim i liruar nga TVSH-ja sipas Ligjit nr. 05/L-037»'),
+      ]),
+      const Muted('NUI dhe adresa merren nga «Biznesi».'),
+    ]));
+  }
 }
 
 class _Places extends StatefulWidget {

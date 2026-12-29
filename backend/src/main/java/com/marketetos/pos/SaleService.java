@@ -2,6 +2,7 @@ package com.marketetos.pos;
 
 import com.marketetos.core.*;
 import com.marketetos.fiscal.FiscalService;
+import com.marketetos.invoices.InvoiceService;
 import com.marketetos.stock.StockService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 
 @Service
@@ -18,28 +20,35 @@ public class SaleService {
     private final StockService stock;
     private final ShiftService shifts;
     private final FiscalService fiscal;
+    private final InvoiceService invoices;
 
-    public SaleService(Db db, Audit audit, StockService stock, ShiftService shifts, FiscalService fiscal) {
+    public SaleService(Db db, Audit audit, StockService stock, ShiftService shifts, FiscalService fiscal, InvoiceService invoices) {
         this.db = db;
         this.audit = audit;
         this.stock = stock;
         this.shifts = shifts;
         this.fiscal = fiscal;
+        this.invoices = invoices;
     }
 
     public record Item(@NotNull UUID productId, @NotNull @Positive @Digits(integer = 9, fraction = 3) BigDecimal qty,
                        @NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal unitPrice,
                        @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal discount) {}
     public record Pay(@NotNull @Pattern(regexp = "cash|card|credit") String method, @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal amount) {}
-    /** paperNo = kupon nga blloku i letrës, i shkruar me dorë kur pajisja ishte e prishur. offline = shitja ka ndodhur pa internet dhe po dërgohet më vonë; soldBy = arkëtari që e ka kryer. */
+    /** paperNo = kupon nga blloku i letrës, i shkruar me dorë kur pajisja ishte e prishur. offline = shitja ka ndodhur pa internet dhe po dërgohet më vonë; soldBy = arkëtari që e ka kryer.
+     *  doc: «invoice» faturë tatimore për këtë shitje, «monthly» hyn te fatura e muajit; atëherë nuk ka kupon fiskal. proformaId = profatura nga e cila u bë. */
     public record Sale(@NotNull UUID id, @NotNull UUID registerId, @NotNull UUID shiftId, UUID customerId, UUID soldBy, Instant soldAt, boolean offline,
                        @NotEmpty @Size(max = 500) List<@Valid Item> items, @NotNull @Size(max = 3) List<@Valid Pay> payments,
-                       @Digits(integer = 8, fraction = 2) BigDecimal tendered, @Valid FiscalService.Coupon fiscal, @Pattern(regexp = "[0-9A-Za-z/-]{1,20}", message = "vetëm shifra dhe shkronja") String paperNo) {}
+                       @Digits(integer = 8, fraction = 2) BigDecimal tendered, @Valid FiscalService.Coupon fiscal, @Pattern(regexp = "[0-9A-Za-z/-]{1,20}", message = "vetëm shifra dhe shkronja") String paperNo,
+                       @Pattern(regexp = "invoice|monthly") String doc, LocalDate dueDate, UUID proformaId) {}
     public record ReturnItem(@NotNull UUID saleItemId, @NotNull @Positive @Digits(integer = 9, fraction = 3) BigDecimal qty) {}
     public record Return(@NotNull UUID id, UUID registerId, @NotBlank(message = "shkruani arsyen") String reason,
                          @NotNull @Pattern(regexp = "cash|card|credit") String method, boolean restock, @NotEmpty List<@Valid ReturnItem> items, @Valid FiscalService.Coupon fiscal) {}
 
-    public Map<String, Object> sell(Sale in) {
+    public Map<String, Object> sell(Sale in) { return sell(in, Money.ZERO); }
+
+    /** prepaid: pjesa e borxhit që ka ardhur tashmë në bankë, sipas profaturës; malli merret më vonë. */
+    public Map<String, Object> sell(Sale in, BigDecimal prepaid) {
         var reg = db.one("select id, store_id from registers where id = :r", "r", in.registerId());
         UUID store = Ctx.store(reg.id("storeId"));
         var known = existing(in.id());
@@ -63,7 +72,7 @@ public class SaleService {
         if (known != null) return known;
 
         var business = db.one("select vat_registered, stock_policy from businesses");
-        boolean vatRegistered = business.bool("vatRegistered"), strict = !in.offline() && "block".equals(business.str("stockPolicy"));
+        boolean vatRegistered = business.bool("vatRegistered"), strict = !in.offline() && prepaid.signum() == 0 && "block".equals(business.str("stockPolicy"));
         record Line(Item in, Db.Row p, BigDecimal discount, BigDecimal total, BigDecimal vatRate, BigDecimal vat) {}
         // TVSH-ja rrumbullakohet për secilën normë të kuponit; rreshtat e ndajnë mes vete pa mbetje.
         var byRate = new TreeMap<BigDecimal, BigDecimal>();
@@ -76,10 +85,10 @@ public class SaleService {
             BigDecimal gross = Money.round(i.unitPrice().multiply(i.qty()));
             BigDecimal d = Money.nz(i.discount());
             if (d.compareTo(gross) > 0) throw ApiException.bad("Zbritja e «" + p.str("name") + "» është më e madhe se çmimi.");
-            if (d.signum() > 0 && !in.offline()) Ctx.require(Perm.DISCOUNT);
+            if (d.signum() > 0 && !in.offline() && prepaid.signum() == 0) Ctx.require(Perm.DISCOUNT);
             if (i.unitPrice().compareTo(p.num("salePrice")) != 0) {
                 // Pa internet, arka mund të ketë pasur çmim të vjetër: shitja ka ndodhur, prandaj pranohet dhe evidentohet.
-                if (!in.offline() && !Ctx.can(Perm.DISCOUNT))
+                if (!in.offline() && prepaid.signum() == 0 && !Ctx.can(Perm.DISCOUNT))
                     throw new ApiException(409, "price_changed", "Çmimi i «" + p.str("name") + "» ka ndryshuar në " + Money.fmt(p.num("salePrice")) + ".");
                 priceChanges.add(p.str("name") + " " + Money.fmt(p.num("salePrice")) + " → " + Money.fmt(i.unitPrice()));
             }
@@ -96,16 +105,20 @@ public class SaleService {
 
         BigDecimal paid = in.payments().stream().map(Pay::amount).reduce(Money.ZERO, BigDecimal::add);
         if (paid.compareTo(total) != 0) throw ApiException.bad("Pagesat (" + Money.fmt(paid) + ") nuk përputhen me totalin (" + Money.fmt(total) + ").");
-        fiscal.required(in.fiscal(), total, in.offline() && !paper);
+        BigDecimal cash = in.payments().stream().filter(p -> p.method().equals("cash")).map(Pay::amount).reduce(Money.ZERO, BigDecimal::add);
+        // Faturën tatimore e merr biznesi në vend të kuponit fiskal.
+        if (in.doc() == null) fiscal.required(in.fiscal(), total, in.offline() && !paper);
+        else checkDoc(in, total, cash);
         BigDecimal credit = in.payments().stream().filter(p -> p.method().equals("credit")).map(Pay::amount).reduce(Money.ZERO, BigDecimal::add);
-        if (credit.signum() > 0) checkCredit(in, credit);
+        if (credit.signum() > 0) checkCredit(in, credit, prepaid);
 
         long number = db.one("update stores set last_sale_no = last_sale_no + 1 where id = :s returning last_sale_no", "s", store).lng("lastSaleNo");
         db.exec("""
-                insert into sales (id, store_id, register_id, shift_id, user_id, customer_id, number, sold_at, offline, subtotal, discount, total, vat_total, tendered, paper_no)
-                values (:id, :s, :r, :sh, :u, :c, :n, :at, :o, :sub, :d, :t, :v, :te, :pn)""",
+                insert into sales (id, store_id, register_id, shift_id, user_id, customer_id, number, sold_at, offline, subtotal, discount, total, vat_total, tendered, paper_no, doc, delivery_no, due_date, goods_waiting)
+                values (:id, :s, :r, :sh, :u, :c, :n, :at, :o, :sub, :d, :t, :v, :te, :pn, :doc, :dn, :due, :gw)""",
                 "id", in.id(), "s", store, "r", in.registerId(), "sh", shift, "u", seller, "c", in.customerId(), "n", number, "at", soldAt,
-                "o", in.offline(), "sub", subtotal, "d", discount, "t", total, "v", vat, "te", in.tendered(), "pn", in.paperNo());
+                "o", in.offline(), "sub", subtotal, "d", discount, "t", total, "v", vat, "te", in.tendered(), "pn", in.paperNo(), "doc", in.doc(), "dn", "monthly".equals(in.doc()) ? invoices.deliveryNo() : null,
+                "due", "invoice".equals(in.doc()) && credit.signum() > 0 ? invoices.due(in.customerId(), in.offline() ? null : in.dueDate(), Range.day(soldAt)) : null, "gw", prepaid.signum() > 0);
         for (Line l : lines)
             db.exec("""
                     insert into sale_items (sale_id, product_id, name, unit, qty, unit_price, discount, total, vat_rate, unit_cost, vat, cost)
@@ -128,12 +141,38 @@ public class SaleService {
         fiscal.keep(in.fiscal(), FiscalService.SALE, store, in.id(), null, total, in.offline());
         if (paper) audit.log("sale.paper", store, in.id(), "Shitja #" + number + " (" + Money.fmt(total) + ") u regjistrua nga kuponi nr. " + in.paperNo() + " i bllokut të letrës");
         else if (in.offline()) afterLateSale(shift, store, in.id(), number, seller.equals(me.id()));
-        return Map.of("id", in.id(), "number", number, "total", total, "duplicate", false);
+        if (in.proformaId() != null) useProforma(in);
+        if ("invoice".equals(in.doc())) invoices.afterSale(in.id(), in.customerId());
+        var out = new LinkedHashMap<String, Object>(Map.of("id", in.id(), "number", number, "total", total, "duplicate", false));
+        if (in.doc() != null) out.putAll(invoices.of(in.id()));
+        return out;
+    }
+
+    /** Fatura nuk premtohet kur nuk mund të lëshohet. Shitja që ka ndodhur pa internet ruhet gjithmonë, dhe shihet te «Presin faturën». */
+    private void checkDoc(Sale in, BigDecimal total, BigDecimal cash) {
+        if (in.fiscal() != null || in.paperNo() != null) throw ApiException.bad("Shitja me faturë tatimore nuk ka kupon fiskal.");
+        if (in.customerId() == null) throw ApiException.bad("Zgjidhni biznesin për faturën.");
+        if (in.offline()) return;
+        if (total.signum() == 0) throw ApiException.bad("Fatura nuk lëshohet për 0,00 €.");
+        if (cash.signum() > 0 && total.compareTo(InvoiceService.CASH_LIMIT) > 0) throw ApiException.conflict("Mbi 300 € bizneset paguajnë vetëm me bankë ose kartelë (ligji 08/L-257, neni 6.9).");
+        if ("monthly".equals(in.doc()) && in.payments().stream().anyMatch(p -> !p.method().equals("credit"))) throw ApiException.bad("Te fatura e muajit pagesa bëhet më vonë. Për pagesë tani zgjidhni «Faturë».");
+        invoices.problem(in.customerId()).ifPresent(m -> { throw ApiException.conflict(m); });
+    }
+
+    private void useProforma(Sale in) {
+        var p = db.one("select number, customer_id, sale_id, cancelled_at from proformas where id = :p for update", "p", in.proformaId());
+        if (!in.offline() && (p.get("saleId") != null || p.get("cancelledAt") != null)) throw ApiException.conflict("Profatura " + p.str("number") + " është përdorur ose anuluar.");
+        if (!p.id("customerId").equals(in.customerId())) throw ApiException.bad("Profatura " + p.str("number") + " i takon një biznesi tjetër.");
+        db.exec("update proformas set sale_id = :s where id = :p and sale_id is null", "s", in.id(), "p", in.proformaId());
     }
 
     private Map<String, Object> existing(UUID id) {
         return db.find("select id, number, total from sales where id = :id", "id", id)
-                .map(s -> Map.<String, Object>of("id", id, "number", s.get("number"), "total", s.get("total"), "duplicate", true)).orElse(null);
+                .map(s -> {
+                    Map<String, Object> out = new LinkedHashMap<>(Map.of("id", id, "number", s.get("number"), "total", s.get("total"), "duplicate", true));
+                    out.putAll(invoices.of(id));
+                    return out;
+                }).orElse(null);
     }
 
     /**
@@ -149,13 +188,13 @@ public class SaleService {
         return shifts.open(s.isPresent() ? UUID.randomUUID() : in.shiftId(), in.registerId(), Money.ZERO, soldAt, "Hapur automatikisht gjatë sinkronizimit");
     }
 
-    private void checkCredit(Sale in, BigDecimal credit) {
-        Ctx.require(Perm.CREDIT);
+    private void checkCredit(Sale in, BigDecimal credit, BigDecimal prepaid) {
+        if (credit.compareTo(prepaid) > 0) Ctx.require(Perm.CREDIT);
         if (in.customerId() == null) throw ApiException.bad("Zgjidhni klientin për shitjen me borxh.");
         var c = db.one("select name, credit_limit, active from customers where id = :c for update", "c", in.customerId());
         if (in.offline()) return;
         if (!c.bool("active")) throw ApiException.bad("Ky klient është çaktivizuar.");
-        if (c.num("creditLimit") != null && balance(in.customerId()).add(credit).compareTo(c.num("creditLimit")) > 0)
+        if (c.num("creditLimit") != null && balance(in.customerId()).add(credit).subtract(prepaid).compareTo(c.num("creditLimit")) > 0)
             throw ApiException.conflict("«" + c.str("name") + "» e kalon limitin e borxhit prej " + Money.fmt(c.num("creditLimit")) + ".");
     }
 
@@ -198,6 +237,7 @@ public class SaleService {
         var credit = db.one("select coalesce(sum(amount), 0) as a from sale_payments where sale_id = :id and method = 'credit'", "id", id).num("a");
         if (credit.signum() > 0) ledger(s.id("customerId"), "void", credit.negate(), id, "Anulim i shitjes #" + s.get("number"));
         fiscal.keep(coupon, FiscalService.CANCEL, s.id("storeId"), id, null, s.num("total"), Once.late().isPresent());
+        invoices.credit(id, null, reason);
         audit.log("sale.void", s.id("storeId"), id, "Anuloi shitjen #" + s.get("number") + " (" + Money.fmt(s.num("total")) + "): " + reason);
     }
 
@@ -231,6 +271,8 @@ public class SaleService {
             db.one("select id from customers where id = :c for update", "c", s.id("customerId"));
             if (balance(s.id("customerId")).compareTo(total) < 0) throw ApiException.bad("Borxhi i klientit është më i vogël se kthimi. Zgjidhni cash.");
         }
+        if (s.get("doc") != null && in.method().equals("cash") && total.compareTo(InvoiceService.CASH_LIMIT) > 0 && Once.late().isEmpty())
+            throw ApiException.conflict("Mbi 300 € biznesit i kthehen paratë vetëm në kartelë ose zbriten nga borxhi (ligji 08/L-257, neni 6.9).");
         fiscal.followUp(in.fiscal(), saleId, false, Once.late().isPresent());
         db.exec("insert into returns (id, sale_id, store_id, shift_id, user_id, method, total, restock, reason, created_at) values (:id, :s, :st, :sh, :u, :m, :t, :r, :n, :at)",
                 "id", in.id(), "s", saleId, "st", store, "sh", shift, "u", Ctx.user().id(), "m", in.method(), "t", total, "r", in.restock(), "n", in.reason(), "at", Once.at());
@@ -245,6 +287,7 @@ public class SaleService {
         if (in.method().equals("cash") && total.signum() > 0) shifts.cash(shift, "refund", total.negate(), "Kthim i shitjes #" + s.get("number"), in.id());
         if (in.method().equals("credit")) ledger(s.id("customerId"), "return", total.negate(), in.id(), "Kthim i shitjes #" + s.get("number"));
         fiscal.keep(in.fiscal(), FiscalService.RETURN, store, saleId, in.id(), total, Once.late().isPresent());
+        if (total.signum() > 0) invoices.credit(saleId, in.id(), in.reason());
         audit.log("sale.return", store, saleId, "Kthim " + Money.fmt(total) + " nga shitja #" + s.get("number") + ": " + in.reason());
         return Map.of("id", in.id(), "total", total);
     }

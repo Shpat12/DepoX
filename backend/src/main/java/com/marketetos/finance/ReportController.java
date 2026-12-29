@@ -1,6 +1,7 @@
 package com.marketetos.finance;
 
 import com.marketetos.core.*;
+import com.marketetos.invoices.InvoiceService;
 import com.marketetos.stock.StockController;
 import jakarta.validation.constraints.*;
 import org.springframework.http.*;
@@ -20,8 +21,10 @@ public class ReportController {
     private final AuditSealer sealer;
     private final Insights insights;
     private final Edi edi;
+    private final InvoiceService invoices;
 
-    public ReportController(Db db, Audit audit, AuditSealer sealer, Insights insights, Edi edi) {
+    public ReportController(Db db, Audit audit, AuditSealer sealer, Insights insights, Edi edi, InvoiceService invoices) {
+        this.invoices = invoices;
         this.insights = insights;
         this.edi = edi;
         this.sealer = sealer;
@@ -36,10 +39,10 @@ public class ReportController {
      */
     private static final String LINES = """
             with lines as (
-              select s.store_id, s.id as sale_id, s.user_id, s.sold_at as at, i.product_id, i.qty, i.total, i.vat_rate, i.vat, i.total - i.vat as net, i.cost
+              select s.store_id, s.id as sale_id, s.user_id, s.sold_at as at, i.product_id, i.qty, i.total, i.vat_rate, i.vat, i.total - i.vat as net, i.cost, s.doc
               from sales s join sale_items i on i.sale_id = s.id where s.status = 'completed' and s.store_id = any(:stores) and %s
               union all
-              select r.store_id, null, s.user_id, r.created_at, i.product_id, -i.qty, -i.total, i.vat_rate, -i.vat, i.vat - i.total, case when r.restock then -i.cost else 0 end
+              select r.store_id, null, s.user_id, r.created_at, i.product_id, -i.qty, -i.total, i.vat_rate, -i.vat, i.vat - i.total, case when r.restock then -i.cost else 0 end, s.doc
               from returns r join return_items i on i.return_id = r.id join sales s on s.id = r.sale_id where r.store_id = any(:stores) and %s
             ) """.formatted(Range.on("s.sold_at"), Range.on("r.created_at"));
 
@@ -111,7 +114,10 @@ public class ReportController {
             out.put("late", db.list("select s.id, s.name, sum(p.total - p.paid) as amount, min(p.due_date) as since from purchases p join suppliers s on s.id = p.supplier_id"
                     + " where p.store_id = any(:s) and p.due_date < :d and p.paid < p.total group by s.id, s.name order by since, s.name limit 20", "s", stores, "d", today));
         if (Ctx.can(Perm.SUPPLY_PAY) || Ctx.can(Perm.EXPENSES)) out.put("week", insights.week(stores));
-        if (Ctx.can(Perm.CUSTOMERS)) out.put("customerDebt", db.one("select coalesce(sum(amount), 0) as total from customer_ledger"));
+        if (Ctx.can(Perm.CUSTOMERS)) {
+            out.put("customerDebt", db.one("select coalesce(sum(amount), 0) as total from customer_ledger"));
+            out.put("invoices", invoices.home());
+        }
         if (Ctx.can(Perm.AUDIT))
             out.put("activity", audit.open(db.list("select id, user_name, action, summary, created_at from audit_log where (store_id is null or store_id = any(:s)) and action not in ('staff.login', 'staff.logout') order by id desc limit 8", "s", stores)));
         return out;
@@ -332,6 +338,82 @@ public class ReportController {
         byte[] file = edi.book(sales, sales ? edi.sales(r, LINES, params(null, r)) : edi.purchases(r, params(null, r)), r.to());
         audit.log("report.export", null, null, "Nxori " + (sales ? "Librin e Shitjes" : "Librin e Blerjes") + " për EDI, " + r.from().getMonthValue() + "." + r.from().getYear());
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).body(file);
+    }
+
+    private static final MediaType XLSX = MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
+    /**
+     * Lista e mallit në stok në fund të një dite, p.sh. 31 dhjetor (ligji 08/L-257, neni 6.5). Llogaritet mbrapsht nga lëvizjet, prandaj del e njëjtë
+     * edhe kur kërkohet më vonë. Kostoja është mesatarja e asaj dite: e ruan lëvizja e parë pas pranimit të fundit.
+     */
+    static final String STOCK_ON = """
+            select x.*, round(x.qty * x.cost, 2) as value, round(x.qty * x.cost * 100 / (100 + x.vat_rate), 2) as bare from (
+              select st.name as store, p.name, p.unit, p.vat_rate, (select name from categories c where c.id = p.category_id) as category, (select min(barcode) from product_barcodes b where b.product_id = p.id) as barcode,
+                s.qty - coalesce(l.moved, 0) as qty,
+                case when n.at is null then p.cost_price else coalesce(
+                  (select m.unit_cost from stock_movements m where m.store_id = s.store_id and m.product_id = p.id and m.type not in ('purchase', 'supplier_return') and m.unit_cost > 0 and m.created_at >= coalesce(b.at, '-infinity') and m.created_at < n.at order by m.created_at, m.id limit 1),
+                  b.unit_cost, p.cost_price) end as cost
+              from stock s join products p on p.id = s.product_id join stores st on st.id = s.store_id
+              left join lateral (select sum(m.qty) as moved from stock_movements m where m.store_id = s.store_id and m.product_id = p.id and m.created_at >= (:day::date + 1)::timestamp at time zone :tz) l on true
+              left join lateral (select m.created_at as at, m.unit_cost from stock_movements m where m.product_id = p.id and m.store_id = s.store_id and m.type = 'purchase' and m.created_at < (:day::date + 1)::timestamp at time zone :tz order by m.created_at desc, m.id desc limit 1) b on true
+              left join lateral (select m.created_at as at from stock_movements m where m.product_id = p.id and m.type = 'purchase' and m.created_at >= (:day::date + 1)::timestamp at time zone :tz order by m.created_at limit 1) n on true
+              where s.store_id = any(:stores)) x where x.qty <> 0 order by x.store, x.category nulls last, x.name""";
+
+    @Access(Perm.REPORTS)
+    @GetMapping("/reports/stock-list")
+    public ResponseEntity<byte[]> stockList(@RequestParam(required = false) UUID storeId, @RequestParam LocalDate date) {
+        Ctx.require(Perm.COSTS);
+        if (date.isAfter(Range.today())) throw ApiException.bad("Zgjidhni një ditë që ka kaluar, ose të sotmen.");
+        var rows = db.list(STOCK_ON, "stores", Ctx.stores(storeId), "day", date, "tz", Range.tz());
+        var b = db.one("select coalesce(nullif(trim(legal_name), ''), name) as name, tax_number, address from businesses");
+        var x = new Xlsx();
+        var top = x.sheet("Përmbledhje", "Përshkrimi", "Vlera");
+        top.row("Biznesi", b.str("name"));
+        top.row("Numri fiskal (NUI)", b.str("taxNumber"));
+        top.row("Adresa", b.str("address"));
+        top.row("Malli në stok në fund të ditës", date);
+        var s = x.sheet("Stoku", "Nr.", "Pika", "Produkti", "Barkodi", "Kategoria", "Njësia", "Sasia", "Kosto për njësi me TVSH", "TVSH %", "Vlera pa TVSH", "Vlera me TVSH");
+        var minus = new ArrayList<Db.Row>();
+        BigDecimal bare = Money.ZERO, value = Money.ZERO;
+        int n = 0;
+        for (var r : rows) {
+            if (r.num("qty").signum() < 0) {
+                minus.add(r);
+                continue;
+            }
+            bare = bare.add(r.num("bare"));
+            value = value.add(r.num("value"));
+            s.row(++n, r.get("store"), r.get("name"), r.get("barcode"), r.get("category"), r.get("unit"), r.get("qty"), r.get("cost"), r.get("vatRate"), r.get("bare"), r.get("value"));
+        }
+        s.row();
+        s.row(null, null, "Gjithsej", null, null, null, null, null, null, bare, value);
+        top.row("Produkte", n);
+        top.row("Vlera pa TVSH", bare);
+        top.row("Vlera me TVSH", value);
+        if (!minus.isEmpty()) {
+            top.row("Produkte me stok nën zero, jashtë listës", minus.size());
+            var m = x.sheet("Për kontroll", "Pika", "Produkti", "Njësia", "Sasia");
+            for (var r : minus) m.row(r.get("store"), r.get("name"), r.get("unit"), r.get("qty"));
+        }
+        audit.log("report.export", storeId, null, "Nxori listën e stokut më " + date.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")));
+        return ResponseEntity.ok().contentType(XLSX).body(x.bytes());
+    }
+
+    /** Distributorët nga të cilët u ble mbi 500 € në vit (ligji 08/L-257, neni 1.26.2). */
+    @Access(Perm.REPORTS)
+    @GetMapping("/reports/big-purchases")
+    public ResponseEntity<byte[]> bigPurchases(@RequestParam @Min(2000) @Max(2100) int year) {
+        Ctx.require(Perm.COSTS);
+        var x = new Xlsx();
+        var s = x.sheet("Blerjet mbi 500 € " + year, "Distributori", "Numri fiskal (NUI)", "Numri i TVSH-së", "Fatura", "Blerë me TVSH", "Kthyer me TVSH", "Gjithsej");
+        for (var r : db.list("""
+                select s.name, s.tax_number, s.vat_number, b.n, b.total, coalesce(k.total, 0) as back, b.total - coalesce(k.total, 0) as net from suppliers s
+                join (select supplier_id, count(*) as n, sum(total) as total from purchases where not opening and store_id = any(:s) and invoice_date between :a and :b group by 1) b on b.supplier_id = s.id
+                left join (select supplier_id, sum(total) as total from supplier_returns where store_id = any(:s) and (created_at at time zone :tz)::date between :a and :b group by 1) k on k.supplier_id = s.id
+                where b.total > 500 order by b.total desc, s.name""", "s", Ctx.stores(null), "a", LocalDate.of(year, 1, 1), "b", LocalDate.of(year, 12, 31), "tz", Range.tz()))
+            s.row(r.get("name"), r.get("taxNumber"), r.get("vatNumber"), r.get("n"), r.get("total"), r.get("back"), r.get("net"));
+        audit.log("report.export", null, null, "Nxori blerjet mbi 500 € për vitin " + year);
+        return ResponseEntity.ok().contentType(XLSX).body(x.bytes());
     }
 
     /** Stoku që nuk lëviz: para të bllokuara në rafte. */

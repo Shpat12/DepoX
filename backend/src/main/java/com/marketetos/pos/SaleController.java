@@ -41,9 +41,9 @@ public class SaleController {
                 select r.id, r.name, r.fiscal_key, r.fiscal_serial, sh.id as shift_id, sh.opened_at, u.full_name as opened_by from registers r
                 left join shifts sh on sh.register_id = r.id and sh.closed_at is null left join users u on u.id = sh.opened_by
                 where r.store_id = :s and r.active order by r.name""", "s", storeId));
-        out.put("customers", !Ctx.can(Perm.CREDIT) ? List.of() : db.list("""
-                select c.id, c.name, c.phone, c.credit_limit, coalesce((select sum(amount) from customer_ledger l where l.customer_id = c.id), 0) as balance
-                from customers c where c.active order by c.name"""));
+        // Pa të drejtën për borxh shihen vetëm bizneset, për faturën tatimore, dhe pa borxhin e tyre.
+        out.put("customers", db.list("select c.id, c.name, c.phone, c.company, c.tax_number, c.vat_number, c.address, c.due_days" + (Ctx.can(Perm.CREDIT) ? ", c.credit_limit, coalesce((select sum(amount) from customer_ledger l where l.customer_id = c.id), 0) as balance" : "")
+                + " from customers c where c.active" + (Ctx.can(Perm.CREDIT) ? "" : " and c.company") + " order by c.name"));
         return out;
     }
 
@@ -65,9 +65,9 @@ public class SaleController {
                  and (:u::uuid is null or s.user_id = :u::uuid)
                  and ((:h1 <= 0 and :h2 >= 24) or (extract(hour from s.sold_at at time zone :tz) >= :h1 and extract(hour from s.sold_at at time zone :tz) < :h2))
                  and (:st = '' or (:st = 'returned' and exists (select from returns r where r.sale_id = s.id)) or (:st = 'uncouponed' and exists (select from sales x where x.id = s.id and """ + FiscalService.MISSING + """
-                 )) or s.status = :st)
+                 )) or (:st = 'invoiced' and s.doc is not null) or s.status = :st)
                  and (:m = '' or exists (select from sale_payments p where p.sale_id = s.id and p.method = :m))
-                 and (:q = '' or s.number = :n::bigint or exists (select from sale_items i where i.sale_id = s.id and i.name ilike :like))""";
+                 and (:q = '' or s.number = :n::bigint or s.delivery_no ilike :q or exists (select from invoice_sales v join invoices f on f.id = v.invoice_id where v.sale_id = s.id and f.number = :q) or exists (select from sale_items i where i.sale_id = s.id and i.name ilike :like))""";
         Object[] p = {"stores", Ctx.stores(storeId), "from", r.from(), "to", r.to(), "tz", Range.tz(), "u", who, "st", status, "m", method, "q", q.trim(), "n", number, "h1", fromHour, "h2", toHour,
                 "like", "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", "off", Math.max(page, 0) * 100};
         var out = new LinkedHashMap<String, Object>();
@@ -75,7 +75,7 @@ public class SaleController {
         out.put("rows", db.list("select s.id, s.number, s.sold_at, s.total, s.discount, s.status, s.offline, st.name as store, u.full_name as user_name, c.name as customer,"
                 + " (select string_agg(p.method, ',' order by p.method) from sale_payments p where p.sale_id = s.id) as methods,"
                 + " (select count(*) from sale_items i where i.sale_id = s.id) as items,"
-                + " (select coalesce(sum(r.total), 0) from returns r where r.sale_id = s.id) as returned"
+                + " (select coalesce(sum(r.total), 0) from returns r where r.sale_id = s.id) as returned, s.doc, s.delivery_no, (select f.number from invoice_sales v join invoices f on f.id = v.invoice_id where v.sale_id = s.id) as invoice"
                 + where.replace("from sales s where", "from sales s join stores st on st.id = s.store_id join users u on u.id = s.user_id left join customers c on c.id = s.customer_id where")
                 + " order by s.sold_at desc, s.number desc limit 100 offset :off", p));
         return out;
@@ -105,6 +105,8 @@ public class SaleController {
         parts.put("returns", db.list("select r.sale_id, r.id, r.created_at, r.total, r.method, r.reason, r.restock, u.full_name as user_name, u.staff_no from returns r join users u on u.id = r.user_id where r.sale_id = any(:ids) order by r.created_at", "ids", ids));
         parts.put("returnItems", db.list("select r.sale_id, i.return_id, i.sale_item_id, i.qty, i.total from return_items i join returns r on r.id = i.return_id where r.sale_id = any(:ids) order by i.id", "ids", ids));
         parts.put("coupons", db.list("select sale_id, type, coupon_no as no, reference_no as reference, verification_no, qr, status, transaction_no, mode, issued_at, id, return_id, day_no, offline, printed, error, pos, branch from fiscal_coupons where sale_id = any(:ids) and status <> 'replaced' order by issued_at", "ids", ids));
+        parts.put("invoices", db.list("select v.sale_id, i.id, i.kind, i.number, i.issued_at, i.total, null::uuid as return_id from invoice_sales v join invoices i on i.id = v.invoice_id where v.sale_id = any(:ids) union all"
+                + " select i.sale_id, i.id, i.kind, i.number, i.issued_at, i.total, i.return_id from invoices i where i.sale_id = any(:ids) order by issued_at, number", "ids", ids));
         var by = new HashMap<String, Map<Object, List<Db.Row>>>();
         parts.forEach((k, rows) -> by.put(k, rows.stream().collect(java.util.stream.Collectors.groupingBy(r -> r.remove("saleId")))));
         return db.list("""

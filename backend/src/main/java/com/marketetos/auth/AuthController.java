@@ -270,7 +270,7 @@ public class AuthController {
         if (u.businessId() != null) {
             out.put("utcOffset", java.time.ZoneId.of(u.timezone()).getRules().getOffset(Instant.now()).getTotalSeconds());
             var b = db.one("""
-                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id, legal_name, vat_number, md5(logo) as logo_hash
+                    select id, name, tax_number, address, phone, currency, timezone, vat_registered, default_vat, receipt_footer, expiry_alert_days, stock_policy, paid_until, plan, fiscal_mode, fiscal_no, fiscal_app_id, legal_name, vat_number, bank_name, bank_account, vat_exempt_note, md5(logo) as logo_hash
                     from businesses where id = :id""", "id", u.businessId());
             if (props.fiscalAppId() != null) b.put("fiscalAppId", props.fiscalAppId());
             b.put("fiscalDeveloper", props.fiscalDeveloper());

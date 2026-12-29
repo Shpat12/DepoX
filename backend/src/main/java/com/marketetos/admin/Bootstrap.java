@@ -146,7 +146,7 @@ public class Bootstrap implements ApplicationRunner {
                 }
                 boolean credit = rnd.nextInt(30) == 0 && total.compareTo(new BigDecimal(20)) < 0;
                 String method = credit ? "credit" : rnd.nextInt(4) == 0 ? "card" : "cash";
-                sales.sell(new Sale(UUID.randomUUID(), register, shift, credit ? customer : null, null, null, false, items, List.of(new Pay(method, total)), null, null, null));
+                sales.sell(new Sale(UUID.randomUUID(), register, shift, credit ? customer : null, null, null, false, items, List.of(new Pay(method, total)), null, null, null, null, null, null));
             }
             if (d > 0) {
                 BigDecimal e = shifts.expected(shift);

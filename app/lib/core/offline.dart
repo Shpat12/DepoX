@@ -230,8 +230,8 @@ class Offline extends ChangeNotifier {
         final r = await api.call(it.path, body: body, key: it.kind == 'sale' || it.kind == 'shift' ? null : it.id, at: it.createdAt, as: as);
         local.tx(() {
           _delete(it.id);
-          // Arka ishte hapur ndërkohë nga një pajisje tjetër: puna i bashkohet atij turni.
-          if (it.kind == 'shift' && r is Map && r['id'] is String && r['id'] != it.id) {
+          // Arka ishte hapur ndërkohë nga një pajisje tjetër: puna i bashkohet atij turni. Po ashtu biznesi me të njëjtin NUI.
+          if ((it.kind == 'shift' || it.kind == 'buyer') && r is Map && r['id'] is String && r['id'] != it.id) {
             _joined[it.id] = r['id'] as String;
             local.db.execute('update queue set payload = replace(payload, ?, ?), path = replace(path, ?, ?)', [it.id, r['id'], it.id, r['id']]);
           }
@@ -291,7 +291,7 @@ class Offline extends ChangeNotifier {
   /// Shitja shkruhet në pajisje para se të dërgohet dhe shporta zbrazet në të njëjtin transaksion:
   /// nëse aplikacioni ose rryma ndërpritet në mes, shitja as nuk humbet, as nuk përsëritet.
   /// Kthen numrin e shitjes, ose null kur mbeti në radhë.
-  Future<int?> sell(Map<String, dynamic> sale, {required String businessId, String userId = '', required String userName, required double total, required void Function() clearCart, required void Function() restoreCart}) async {
+  Future<int?> sell(Map<String, dynamic> sale, {required String businessId, String userId = '', required String userName, required double total, required void Function() clearCart, required void Function() restoreCart, void Function(Map r)? served}) async {
     await settle(businessId);
     final direct = api.online.value && !waiting(businessId);
     if (sale['shiftId'] != null) sale = {...sale, 'shiftId': _live('${sale['shiftId']}')};
@@ -310,6 +310,7 @@ class Offline extends ChangeNotifier {
         }) as Map;
         if (_item(id) case final i?) added(i, _sold(sale), served: true);
         _delete(id);
+        served?.call(r);
         return (r['number'] as num).toInt();
       } on Object catch (e) {
         // Serveri nuk u arrit, ose është i prishur vetë: klienti nuk pret, shitja mbetet në pajisje.

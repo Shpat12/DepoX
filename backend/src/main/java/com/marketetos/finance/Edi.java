@@ -34,21 +34,33 @@ class Edi {
         return switch (rate.stripTrailingZeros().toPlainString()) { case "0" -> zero; case "8" -> eight; case "18" -> eighteen; default -> throw ApiException.conflict("Norma " + Money.qty(rate) + "% nuk ekziston te libri i ATK-së. Ndryshojeni te produktet: 0, 8 ose 18."); };
     }
 
-    private static boolean number(String s, String pattern) { return s != null && s.trim().matches(pattern); }
-    static boolean nui(String s) { return number(s, "81\\d{7}|6\\d{8}|[12]\\d{9}"); }
-    static boolean vat(String s) { return number(s, "3\\d{8}"); }
+    static boolean nui(String s) { return TaxNumber.nui(s); }
+    static boolean vat(String s) { return TaxNumber.vat(s); }
 
-    /** Shitjet: një rresht për çdo ditë dhe pikë (qarkullimi ditor, kodi 1), pa kthimet. Malli i kthyer te distributori është notë kreditore e pranuar. */
+    /** Shitjet: një rresht për çdo ditë dhe pikë (qarkullimi ditor, kodi 1), pa kthimet dhe pa faturat, që kanë rreshtat e vet. Malli i kthyer te distributori është notë kreditore e pranuar. */
     List<Line> sales(Range r, String lines, Object[] p) {
         var out = new ArrayList<Line>();
         boolean many = db.one("select count(*) as n from stores where id = any(:s)", "s", Ctx.stores(null)).lng("n") > 1;
         var days = new LinkedHashMap<String, Line>();
-        for (var v : db.list(lines + "select (l.at at time zone :tz)::date as day, st.id, st.name as store, l.vat_rate, sum(l.net) as net from lines l join stores st on st.id = l.store_id group by 1, 2, 3, 4 order by 1, 3, 4", p)) {
+        for (var v : db.list(lines + "select (l.at at time zone :tz)::date as day, st.id, st.name as store, l.vat_rate, sum(l.net) as net from lines l join stores st on st.id = l.store_id where l.doc is null group by 1, 2, 3, 4 order by 1, 3, 4", p)) {
             LocalDate day = (LocalDate) v.get("day");
             String where = many ? ", " + v.str("store") : "";
             days.computeIfAbsent(day + "/" + v.id("id"), k -> new Line(day, "Qarkullimi " + DAY.format(day) + where, "Qarkullimi ditor" + where, "1", null, new TreeMap<>()))
                     .sums().merge(column(v.num("vatRate"), 'G', 'S', 'M'), v.num("net"), BigDecimal::add);
         }
+        // Faturat tatimore: secila në rreshtin e vet, te muaji kur u dha malli; nota e kreditit me minus në të njëjtat kolona.
+        for (var i : db.list("select number, kind, supplied_on, month, doc -> 'buyer' ->> 'name' as name, doc -> 'buyer' ->> 'taxNumber' as nui, doc -> 'buyer' ->> 'vatNumber' as vat, doc ->> 'supplied' as last, x.rate, x.net from invoices,"
+                + " jsonb_to_recordset(doc -> 'rates') as x(rate numeric, net numeric) where store_id = any(:stores) and supplied_on between :from and :to order by year, seq", p)) {
+            var key = i.str("number");
+            LocalDate day = i.get("month") == null ? (LocalDate) i.get("suppliedOn") : LocalDate.parse(i.str("last"));
+            days.computeIfAbsent(key, k -> new Line(day, key, i.str("name"), i.str("nui"), i.str("vat"), new TreeMap<>())).sums().merge(column(i.num("rate"), 'G', 'S', 'M'), i.num("net"), BigDecimal::add);
+        }
+        // Shitjet që ende presin faturën nuk mungojnë nga libri; «problemet» e thonë me emër.
+        for (var i : db.list("""
+                select x.id, coalesce(x.delivery_no, 'Shitja #' || x.number) as no, (x.sold_at at time zone :tz)::date as day, c.name, c.tax_number, c.vat_number, l.vat_rate, sum(l.total - l.vat - coalesce(r.net, 0)) as net from sales x
+                join sale_items l on l.sale_id = x.id join customers c on c.id = x.customer_id left join lateral (select sum(total - vat) as net from return_items where sale_item_id = l.id) r on true
+                where x.doc is not null and x.status = 'completed' and x.store_id = any(:stores) and not exists (select from invoice_sales v where v.sale_id = x.id) and """ + Range.on("x.sold_at") + " group by x.id, c.id, l.vat_rate order by x.sold_at, x.number", p))
+            days.computeIfAbsent("" + i.id("id"), k -> new Line((LocalDate) i.get("day"), i.str("no"), i.str("name"), i.str("taxNumber"), i.str("vatNumber"), new TreeMap<>())).sums().merge(column(i.num("vatRate"), 'G', 'S', 'M'), i.num("net"), BigDecimal::add);
         out.addAll(days.values());
         var notes = new LinkedHashMap<UUID, Line>();
         for (var v : db.list("select x.id, x.number, (x.created_at at time zone :tz)::date as day, s.name, s.tax_number, s.vat_number, i.vat_rate, i.total from supplier_returns x join supplier_return_items i on i.return_id = x.id join suppliers s on s.id = x.supplier_id"
@@ -87,6 +99,9 @@ class Edi {
             if (!vat(s.str("vatNumber"))) out.add(Map.of("supplierId", s.id("id"), "bad", false, "text", s.str("name") + ": pa numër TVSH-je. Blerjet (" + Money.fmt(s.num("total")) + ") dalin pa të drejtë zbritjeje"));
             if (s.lng("unnumbered") > 0) out.add(Map.of("supplierId", s.id("id"), "bad", false, "text", s.str("name") + ": " + s.get("unnumbered") + " pranime pa numër fature. Del numri ynë"));
         }
+        for (var w : db.list("select c.name, count(*) as n, sum(s.total) as total from sales s join customers c on c.id = s.customer_id where s.doc is not null and s.status = 'completed' and s.store_id = any(:stores) and " + Range.on("s.sold_at")
+                + " and not exists (select from invoice_sales v where v.sale_id = s.id) and s.total > coalesce((select sum(total) from returns r where r.sale_id = s.id), 0) group by c.id order by c.name", p))
+            out.addFirst(Map.of("bad", true, "invoice", true, "text", w.str("name") + ": " + w.get("n") + " blerje (" + Money.fmt(w.num("total")) + ") presin faturën. Lëshojeni te «Klientët», pastaj nxirreni librin"));
         if (!nui(b.str("taxNumber"))) out.addFirst(Map.of("bad", false, "text", "Numri fiskal i biznesit mungon te Cilësimet"));
         return out;
     }

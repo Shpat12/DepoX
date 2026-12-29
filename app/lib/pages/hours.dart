@@ -138,7 +138,7 @@ class _HoursTabState extends State<HoursTab> with Queries {
     modal<void>(context, '${advance ? 'Paradhënie' : 'Rroga'}: ${r.s('name')}', (m) => Live(builder: (_, set) => FormBox(submit: 'Regjistro', onSave: () async {
           final n = parseNum(sum.text) ?? 0;
           if (n <= 0) throw const Fail('Shkruani shumën.');
-          if (!await sure(m, [if (r.has('left') && cents(n) > cents(r.n('left'))) 'Po jepni ${money(n)}, por për këtë muaj i takojnë edhe ${money(r.n('left'))}.'])) return;
+          if (!await sure(m, [if (r.has('left') && cents(n) > cents(r.n('left'))) 'Po jepni ${money(n)}, por për këtë muaj i takojnë edhe ${money(r.n('left'))}.', if (method == 'till' || method == 'cash') 'Ligji kërkon që paga t’i paguhet punëtorit përmes bankës (ligji 08/L-257, neni 6.13). Po e jepni me para në dorë.'])) return;
           final x = await session.act('${advance ? 'Paradhënie' : 'Rroga'}: ${r.s('name')}', '/expenses', {
             'id': id, 'storeId': store, 'category': 'Pagat', 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null, 'spentOn': today(), 'note': orNull(note), 'staffId': r.s('id'), 'staffKind': advance ? 'advance' : 'wage', 'forMonth': month,
           }, key: id, total: n);

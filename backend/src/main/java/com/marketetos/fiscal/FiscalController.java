@@ -165,9 +165,10 @@ public class FiscalController {
     @Access({Perm.SALES_VOID, Perm.SETTINGS})
     @PostMapping("/sales/{id}/coupon")
     public Map<String, Object> again(@PathVariable UUID id, @Valid @RequestBody FiscalService.Coupon in) {
-        var s = db.one("select store_id, number, total, status from sales where id = :id for update", "id", id);
+        var s = db.one("select store_id, number, total, status, doc from sales where id = :id for update", "id", id);
         Ctx.store(s.id("storeId"));
         if (db.find("select id from fiscal_coupons where id = :id", "id", in.id()).isPresent()) return Map.of("ok", true);
+        if (s.get("doc") != null) throw ApiException.conflict("Kjo shitje ka faturë tatimore, prandaj nuk ka kupon fiskal.");
         if (!s.str("status").equals("completed") || db.find("select id from returns where sale_id = :id", "id", id).isPresent()) throw ApiException.conflict("Shitja është anuluar ose ka kthime.");
         if (db.find("select id from fiscal_coupons where sale_id = :id and type = 1 and status in ('pending','sent')", "id", id).isPresent()) throw ApiException.conflict("Kjo shitje e ka kuponin.");
         FiscalSender.still(db, id);

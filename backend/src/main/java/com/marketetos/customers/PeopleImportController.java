@@ -47,6 +47,8 @@ public class PeopleImportController {
             UUID run = db.one("insert into people_imports (kind, user_id) values (:k, :u) returning id", "k", in.kind(), "u", Ctx.user().id()).id("id");
             var known = new HashSet<String>();
             db.list("select name from " + in.kind() + " where active").forEach(r -> known.add(key(r.str("name"))));
+            // I njëjti NUI është i njëjti biznes, edhe kur emri shkruhet ndryshe.
+            if (customers) db.list("select tax_number from customers where active and company and tax_number is not null").forEach(r -> known.add(r.str("taxNumber")));
             int created = 0, skipped = 0;
             BigDecimal total = Money.ZERO;
             for (Row r : in.rows()) {
@@ -54,9 +56,15 @@ public class PeopleImportController {
                     skipped++;
                     continue;
                 }
+                String nui = customers ? TaxNumber.nuiOrNull(r.taxNumber()) : null;
+                if (nui != null && !known.add(nui)) {
+                    skipped++;
+                    continue;
+                }
                 BigDecimal debt = Money.round(Money.nz(r.debt()));
                 if (customers) {
-                    UUID id = db.one("insert into customers (name, phone, note, credit_limit, import_id) values (:n, :p, :o, :l, :i) returning id", "n", r.name().trim(), "p", r.phone(), "o", r.note(), "l", r.creditLimit(), "i", run).id("id");
+                    UUID id = db.one("insert into customers (name, phone, note, credit_limit, import_id, company, tax_number, vat_number, address) values (:n, :p, :o, :l, :i, :c, :t, :v, :a) returning id", "c", nui != null, "t", nui, "v", TaxNumber.vatOrNull(r.vatNumber()), "a", r.address(),
+                            "n", r.name().trim(), "p", r.phone(), "o", r.note(), "l", r.creditLimit(), "i", run).id("id");
                     if (debt.signum() > 0) sales.ledger(id, "opening", debt, null, "Borxhi i mëparshëm");
                 } else {
                     UUID id = db.one("insert into suppliers (name, contact, phone, tax_number, vat_number, address, note, import_id) values (:n, :c, :p, :t, :v, :a, :o, :i) returning id",

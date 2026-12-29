@@ -13,12 +13,15 @@ import '../core/dates.dart';
 import '../core/fiscal.dart';
 import '../core/json.dart';
 import '../core/money.dart';
+import '../core/papers.dart';
 import '../core/session.dart';
 import '../lock.dart';
 import '../main.dart';
 import '../scanner.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'business.dart';
+import 'buyer.dart';
 import 'fiscal.dart' show refusedCoupons;
 import 'paper.dart';
 import 'shifts.dart';
@@ -29,15 +32,18 @@ bool byWeight(String unit) => const {'kg', 'l', 'm'}.contains(unit.toLowerCase()
 
 /// Një rresht i shportës.
 class Line {
-  const Line({required this.id, required this.name, required this.unit, required this.price, required this.vat, required this.qty, this.pct = 0});
-  Line.of(J j) : id = j.s('id'), name = j.s('name'), unit = j.s('unit'), price = j.n('price'), vat = j.n('vat'), qty = j.n('qty'), pct = j.n('pct');
+  const Line({required this.id, required this.name, required this.unit, required this.price, required this.vat, required this.qty, this.pct = 0, this.fixed = false});
+  Line.of(J j) : id = j.s('id'), name = j.s('name'), unit = j.s('unit'), price = j.n('price'), vat = j.n('vat'), qty = j.n('qty'), pct = j.n('pct'), fixed = j.b('fixed');
   final String id, name, unit;
   final double price, vat, qty, pct;
+
+  /// Çmimi i profaturës: nuk e ndryshon katalogu.
+  final bool fixed;
   int get gross => lineGross(price, qty);
   int get disc => (gross * pct / 100).round();
   int get net => gross - disc;
-  Line copy({double? qty, double? price, double? pct}) => Line(id: id, name: name, unit: unit, price: price ?? this.price, vat: vat, qty: qty ?? this.qty, pct: pct ?? this.pct);
-  Map<String, dynamic> json() => {'id': id, 'name': name, 'unit': unit, 'price': price, 'vat': vat, 'qty': qty, 'pct': pct};
+  Line copy({double? qty, double? price, double? pct}) => Line(id: id, name: name, unit: unit, price: price ?? this.price, vat: vat, qty: qty ?? this.qty, pct: pct ?? this.pct, fixed: fixed);
+  Map<String, dynamic> json() => {'id': id, 'name': name, 'unit': unit, 'price': price, 'vat': vat, 'qty': qty, 'pct': pct, if (fixed) 'fixed': true};
 }
 
 /// Shuma që duhet ta lexojë klienti. Madhësia del nga gjerësia e shportës, që shifrat të jenë 10–13 mm në ekranet e arkave,
@@ -81,6 +87,24 @@ class _PosPageState extends State<PosPage> with Wishes {
   @override
   void take(String what, J of) {
     if (!isPhoneOs) focus.requestFocus();
+    if (what == 'repeat' || what == 'proforma') unawaited(_wanted(what, of));
+  }
+
+  /// Nga kartela e biznesit: shporta mbushet me blerjen e fundit ose me profaturën.
+  Future<void> _wanted(String what, J of) async {
+    try {
+      final d = what == 'proforma' ? null : J.of(await api.call('/pos/buyers/${of.s('id')}')), form = what == 'proforma' ? of.j('proforma') : null;
+      for (var i = 0; cat == null && i < 50; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!mounted || cat == null) return;
+      final items = form?.l('items') ?? (d!.has('last') ? d.j('last').l('items') : const <J>[]);
+      if (items.isEmpty) return toast('Ky biznes nuk ka blerë ende asgjë.');
+      _keepBuyer(of);
+      await _fill(of, items, form);
+    } catch (e) {
+      fail(e);
+    }
   }
 
   Map<String, dynamic>? cat;
@@ -184,8 +208,8 @@ class _PosPageState extends State<PosPage> with Wishes {
   // Kur katalogu sjell çmim të ri, shporta e hapur e merr atë.
   void _reprice() {
     final price = {for (final p in products) p.s('id'): p.n('salePrice')};
-    if (!lines.any((l) => price[l.id] != null && price[l.id] != l.price)) return;
-    setLines([for (final l in lines) l.copy(price: price[l.id])]);
+    if (!lines.any((l) => !l.fixed && price[l.id] != null && price[l.id] != l.price)) return;
+    setLines([for (final l in lines) l.fixed ? l : l.copy(price: price[l.id])]);
     toast('Çmimet në shportë u përditësuan sipas katalogut.');
   }
 
@@ -194,7 +218,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     final out = <String, Line>{};
     for (final x in l) {
       final old = out[x.id];
-      out[x.id] = old == null ? x : old.copy(qty: round3(old.qty + x.qty), price: x.price);
+      out[x.id] = old == null ? x : old.copy(qty: round3(old.qty + x.qty), price: old.fixed ? old.price : x.price);
     }
     return out.length == l.length ? l : [...out.values];
   }
@@ -207,6 +231,7 @@ class _PosPageState extends State<PosPage> with Wishes {
       lines = l;
       if (l.isNotEmpty) paid = null;
     });
+    if (l.isEmpty) local.set(session.own('deal'), null);
     cart.value++;
   }
 
@@ -267,7 +292,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     if (!byWeight(p.s('unit')) && q != q.roundToDouble()) return toast('«${p.s('name')}» shitet me ${p.s('unit')} të plota.', bad: true);
     final i = lines.indexWhere((l) => l.id == p.s('id'));
     if (i < 0) return setLines([...lines, Line(id: p.s('id'), name: p.s('name'), unit: p.s('unit'), price: p.n('salePrice'), vat: p.n('vatRate'), qty: q)]);
-    final l = lines[i].copy(qty: round3(lines[i].qty + q), price: p.n('salePrice'));
+    final l = lines[i].copy(qty: round3(lines[i].qty + q), price: lines[i].fixed ? null : p.n('salePrice'));
     setLines([for (final x in lines) if (x != lines[i]) x, l]);
   }
 
@@ -346,21 +371,26 @@ class _PosPageState extends State<PosPage> with Wishes {
   }
 
   /* ── Pagesa ── */
-  Future<void> finish(List<Map<String, dynamic>> payments, {double? tendered, J? customer, required bool print}) async {
+  Future<void> finish(List<Map<String, dynamic>> payments, {double? tendered, J? customer, required bool print, Deal? deal}) async {
     final r = reg!, sold = lines, moment = api.now, at = moment.toUtc().toIso8601String(), sum = euro(total);
     final group = {for (final p in products) p.s('id'): p};
     final items = [for (final l in sold) {'productId': l.id, 'name': l.name, 'qty': l.qty, 'unit': l.unit, 'unitPrice': l.price, 'discount': euro(l.disc), 'total': euro(l.net), 'vatRate': l.vat, 'category': group[l.id]?.sn('category'), 'fiscalCode': group[l.id]?.sn('fiscalCode')}];
     // Kuponi fiskal nënshkruhet këtu, në arkë, edhe pa internet; serveri ia dërgon ATK-së.
-    final coupon = total > 0 && fiscalState(r) == FiscalState.ready
+    // Biznesi merr faturë tatimore në vend të kuponit.
+    final coupon = deal == null && total > 0 && fiscalState(r) == FiscalState.ready
         ? fiscal.issue(r.s('id'), kSale, items: J.list(items), payments: J.list(payments), operator: operatorId(), registered: session.business.b('vatRegistered'), at: moment, printed: print)
         : null;
     int? number;
+    J? answer;
+    final form = J.of(local.json(session.own('deal')) ?? const {}), paidFor = deal != null && form.s('buyer') == deal.buyer.s('id') ? form.sn('proforma') : null;
     try {
       number = await offline.sell(
         {
           'id': newId(), 'registerId': r.s('id'), 'shiftId': r.s('shiftId'), 'customerId': customer?.s('id'), 'soldBy': session.me.s('id'), 'soldAt': at,
           'items': [for (final l in sold) {'productId': l.id, 'qty': l.qty, 'unitPrice': l.price, 'discount': euro(l.disc)}], 'payments': payments, 'tendered': tendered, 'fiscal': coupon,
+          if (deal != null) ...{'doc': deal.doc, 'dueDate': deal.pay == 'credit' ? deal.due : null, 'proformaId': paidFor},
         },
+        served: (r) => answer = J.of(r),
         businessId: session.businessId, userId: session.uid, userName: session.me.s('name'), total: sum,
         clearCart: () => local.set(session.own('cart'), null), restoreCart: () => local.setJson(session.own('cart'), [for (final x in sold) x.json()]),
       );
@@ -370,6 +400,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     }
     final receipt = <String, dynamic>{
       'number': number, 'storeId': storeId, 'soldAt': at, 'cashier': session.me.s('name'), 'staffNo': session.me.sn('staffNo'), 'customer': customer?.s('name'), 'discount': euro(sold.fold(0, (a, l) => a + l.disc)), 'total': sum, 'tendered': tendered, 'payments': payments, 'items': items,
+      if (deal != null) ...{'doc': deal.doc, 'buyer': deal.buyer.m, 'invoiceId': answer?.has('invoice') == true ? answer!.j('invoice').s('id') : null, 'invoice': answer?.has('invoice') == true ? answer!.j('invoice').s('number') : null, 'deliveryNo': answer?.sn('deliveryNo')},
       if (coupon != null) 'paper': print,
       if (coupon != null) 'fiscal': {...coupon, 'status': 'pending', 'offline': number == null}..remove('details')..remove('signature'),
     };
@@ -383,14 +414,17 @@ class _PosPageState extends State<PosPage> with Wishes {
     c['products'] = [for (final p in products) used[p.s('id')] == null ? p.m : {...p.m, 'qty': round3(p.n('qty') - used[p.s('id')]!)}];
     if (credit > 0) c['customers'] = [for (final x in J(c).l('customers')) x.s('id') == customer!.s('id') ? {...x.m, 'balance': x.n('balance') + credit} : x.m];
     lines = [];
+    local.set(session.own('deal'), null);
     sheet = false;
     search.clear();
     _patch(c);
     final cash = payments.where((p) => p['method'] == 'cash').fold(0.0, (a, p) => a + (p['amount'] as double));
     final change = tendered == null ? 0 : cents(tendered) - cents(cash);
     setState(() => paid = (how: payments.isEmpty ? 'cash' : payments.first['method'] as String, total: sum, given: change > 0 ? tendered : null, change: euro(change), receipt: receipt));
-    toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}${print && coupon == null ? ' · Po printohet fatura' : ''}');
-    if (print && coupon == null) {
+    toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${receipt['invoice'] != null ? ' · Fatura ${receipt['invoice']}' : receipt['deliveryNo'] != null ? ' · Fletëdërgesa ${receipt['deliveryNo']}' : ''}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}${print && coupon == null && deal == null ? ' · Po printohet fatura' : ''}');
+    if (deal != null) {
+      if (print) unawaited(_paper(J(receipt)));
+    } else if (print && coupon == null) {
       unawaited(_print(J(receipt), drawer: cash > 0));
     } else if (cash > 0 && printer.network && local.flag('drawer')) {
       unawaited(printer.openDrawer().catchError(fail));
@@ -406,6 +440,17 @@ class _PosPageState extends State<PosPage> with Wishes {
     if (print) return _print(J(receipt), first: true);
     // Klienti u pajtua ta marrë pa letër: e skanon nga ekrani. Kur arka ka nisur shportën tjetër, hapet me butonin te «Shitjet».
     if (mounted && lines.isEmpty && identical(paid?.receipt, receipt)) await showCoupon(context, J(receipt), J(c));
+  }
+
+  /// Letra e biznesit: fatura A4 ose fletëdërgesa. Pa internet nuk ka ende numër.
+  Future<void> _paper(J r) async {
+    try {
+      if (r.has('invoiceId')) return await printer.printDoc((await loadInvoice(r.s('invoiceId'))).j('doc'), session.businessId);
+      if (r.has('deliveryNo')) return await printDelivery(r, r.j('buyer'));
+      toast('Numri vjen kur të kthehet interneti. Pastaj printohet te «Shitjet».');
+    } catch (e) {
+      fail(e);
+    }
   }
 
   Future<void> _send(Map<String, dynamic> receipt) async {
@@ -462,6 +507,75 @@ class _PosPageState extends State<PosPage> with Wishes {
   Future<void> credit() async {
     if (total == 0 || !await _checked() || !mounted) return;
     await modal<void>(context, 'Me borxh: ${money(euro(total))}', (m) => _Credit(total, _coupon, J(cat!).l('customers'), (c, print) => _done(m, [{'method': 'credit', 'amount': euro(total)}], print, customer: c)));
+  }
+
+  /* ── Bizneset ── */
+  /// Blerësi i ri ose i plotësuar shihet menjëherë te lista e arkës.
+  void _keepBuyer(J b) {
+    final l = J(cat!).l('customers'), old = l.where((c) => c.s('id') == b.s('id')).firstOrNull;
+    if (old != null && ['name', 'taxNumber', 'address'].every((k) => old.s(k) == b.s(k))) return;
+    _patch({...cat!, 'customers': [for (final c in l) if (c.s('id') != b.s('id')) c.m, {...?old?.m, ...b.m}..remove('proforma')]});
+  }
+
+  Future<void> invoice() async {
+    if (lines.isNotEmpty && (total == 0 || !await _checked() || !mounted)) return;
+    final form = J.of(local.json(session.own('deal')) ?? const {}), l = J(cat!).l('customers');
+    await modal<void>(context, total == 0 ? 'Faturë për biznes' : 'Faturë për biznes: ${money(euro(total))}', (m) => InvoiceBox(
+          total: total, customers: l, start: l.where((c) => c.s('id') == form.s('buyer')).firstOrNull, paperReady: printer.hasA4, onBuyer: _keepBuyer,
+          onCart: (b, items, p) {
+            Navigator.pop(m);
+            unawaited(_fill(b, items, p));
+          },
+          onDone: (d, print) async {
+            if (d.doc == 'proforma') return _proforma(m, d, print);
+            await finish([{'method': d.pay, 'amount': euro(total)}], customer: d.buyer, print: print, deal: d);
+            if (m.mounted) Navigator.pop(m);
+          },
+        ));
+  }
+
+  Future<void> _proforma(BuildContext m, Deal d, bool print) async {
+    final old = lines, id = newId();
+    final r = await session.act('Profaturë për ${d.buyer.s('name')}', '/proformas', {
+      'id': id, 'storeId': storeId, 'customerId': d.buyer.s('id'), 'validUntil': d.until, 'items': [for (final l in old) {'productId': l.id, 'qty': l.qty, 'unitPrice': l.price, 'discount': euro(l.disc)}],
+    }, key: id);
+    if (m.mounted) Navigator.pop(m);
+    setLines([]);
+    toast(r == null ? 'Profatura u ruajt. Numri vjen kur të kthehet interneti.' : 'Profatura ${r['number']} u ruajt.', action: 'Kthe mallin në shportë', run: () => setLines([...old, ...lines]));
+    if (r == null || !mounted) return;
+    if (print) return printer.printDoc(J.of(await api.call('/proformas/$id')).j('doc'), session.businessId).catchError(fail);
+    await showDoc(context, '/proformas/$id');
+  }
+
+  /// Malli i një blerjeje të mëparshme ose i një profature hyn në shportë. Çka mungon thuhet me emër.
+  Future<void> _fill(J buyer, List<J> items, J? form) async {
+    if (lines.isNotEmpty && !await sure(context, ['Në shportë ka ${lines.length} ${lines.length == 1 ? 'produkt' : 'produkte'}. Ato largohen dhe hyn ky mall.'], submit: 'Po, ndërroje')) return;
+    if (!mounted) return;
+    final by = {for (final p in products) p.s('id'): p}, gone = [for (final i in items) if (by[i.s('productId')] == null) i.s('name')], here = [for (final i in items) if (by[i.s('productId')] != null) i];
+    var keep = false;
+    final other = form == null ? const <J>[] : [for (final i in here) if (cents(i.n('unitPrice')) != cents(by[i.s('productId')]!.n('salePrice'))) i];
+    if (other.isNotEmpty) {
+      final text = other.take(5).map((i) => '«${i.s('name')}»: profatura ${money(i.n('unitPrice'))}, sot ${money(by[i.s('productId')]!.n('salePrice'))}').join('\n');
+      if (session.can('pos.discount')) {
+        final a = await modal<bool>(context, 'Çmimi ka ndryshuar', (m) => Gap([
+              Text(text), const Text('Me cilin çmim shitet?'),
+              Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [Btn('Çmimi i sotëm', () => Navigator.pop(m, false)), Btn('Çmimi i profaturës', () => Navigator.pop(m, true), kind: K.primary)]),
+            ]));
+        if (a == null || !mounted) return;
+        keep = a;
+      } else if (!await sure(context, [text, 'Nuk keni të drejtë të mbani çmimin e vjetër: malli hyn me çmimin e sotëm.'], submit: 'Vazhdo me çmimin e sotëm') || !mounted) {
+        return;
+      }
+    }
+    setLines([
+      for (final i in here)
+        if (by[i.s('productId')]! case final p)
+          Line(id: p.s('id'), name: p.s('name'), unit: p.s('unit'), vat: p.n('vatRate'), qty: i.n('qty'), price: keep ? i.n('unitPrice') : p.n('salePrice'), fixed: keep,
+              pct: form == null || i.n('discount') == 0 ? 0 : i.n('discount') * 10000 / lineGross(i.n('unitPrice'), i.n('qty'))),
+    ]);
+    if (here.isNotEmpty) local.setJson(session.own('deal'), {'buyer': buyer.s('id'), if (form != null) 'proforma': form.s('id')});
+    if (isPhoneOs) setState(() => sheet = true);
+    if (gone.isNotEmpty) toast('Nuk ekzistojnë më dhe nuk hynë: ${gone.join(', ')}.', bad: true);
   }
 
   Future<double?> _qty(String name, String unit, double price, double? start) => modal<double>(context, name, (m) => _Qty(unit, price, start, (q) => Navigator.pop(m, q)));
@@ -686,7 +800,7 @@ class _PosPageState extends State<PosPage> with Wishes {
                 : !any
                 ? Center(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(children: [
                     Muted('Skanoni produktin e parë.', small: false), const SizedBox(height: 18),
-                    if (last != null) Btn(last!.has('fiscal') ? 'Printo kuponin e fundit' : 'Printo faturën e fundit', () => _print(last!), icon: LucideIcons.printer, small: true),
+                    if (last != null) Btn(last!.has('fiscal') ? 'Printo kuponin e fundit' : last!.s('doc') == 'monthly' ? 'Printo fletëdërgesën e fundit' : 'Printo faturën e fundit', () => last!.has('doc') ? _paper(last!) : _print(last!), icon: LucideIcons.printer, small: true),
                     const SizedBox(height: 9),
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true)]),
                   ])))
@@ -704,7 +818,10 @@ class _PosPageState extends State<PosPage> with Wishes {
                 Expanded(child: SizedBox(height: 54, child: Btn('Cash', any && !_blocked(r) ? cash : null, icon: LucideIcons.banknote, kind: K.primary))), const SizedBox(width: 8),
                 Expanded(child: SizedBox(height: 54, child: Btn('Kartelë', any && total > 0 && !_blocked(r) ? card : null, icon: LucideIcons.creditCard))),
               ]),
-              if (session.can('pos.credit')) Btn('Me borxh', any && total > 0 && !_blocked(r) ? credit : null),
+              Row(children: [
+                if (session.can('pos.credit')) ...[Expanded(child: Btn('Me borxh', any && total > 0 && !_blocked(r) ? credit : null)), const SizedBox(width: 8)],
+                Expanded(child: Btn('Faturë për biznes', any && total == 0 ? null : invoice)),
+              ]),
             ]),
           ),
         ]),
@@ -723,10 +840,15 @@ class _PosPageState extends State<PosPage> with Wishes {
           _couponState(J.of(d.receipt['fiscal'])),
           if (d.receipt['paper'] == true && J.of(d.receipt['fiscal']).s('status') != 'failed' && !couponPrinted(J.of(d.receipt['fiscal']))) const Note('Kuponi nuk doli nga printeri. Klienti duhet ta marrë në letër.', bad: true),
         ],
+        if (d.receipt['doc'] != null)
+          Align(alignment: Alignment.centerLeft, child: d.receipt['invoice'] != null ? Pill('Fatura ${d.receipt['invoice']}', Tone.good) : d.receipt['deliveryNo'] != null ? Pill('Fletëdërgesa ${d.receipt['deliveryNo']}', Tone.good) : const Pill('Numri vjen kur të kthehet interneti', Tone.warn)),
         const Muted('Largohet kur të skanohet produkti tjetër.'),
         const SizedBox(height: 4),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          if (d.receipt['fiscal'] == null) Btn('Printo faturën', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true)
+          if (d.receipt['doc'] != null) ...[
+            if (d.receipt['invoiceId'] != null || d.receipt['deliveryNo'] != null) Btn(d.receipt['deliveryNo'] != null ? 'Printo fletëdërgesën' : 'Printo A4', () => _paper(J(d.receipt)), icon: LucideIcons.printer, small: true),
+            if (d.receipt['invoiceId'] != null) Btn('Shiko faturën', () => showDoc(context, '/invoices/${d.receipt['invoiceId']}'), small: true),
+          ] else if (d.receipt['fiscal'] == null) Btn('Printo faturën', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true)
           else if (J.of(d.receipt['fiscal']) case final c) ...[
             if (c.s('status') == 'failed') Btn('Provo përsëri', () => _retry(d.receipt), small: true)
             else ...[
