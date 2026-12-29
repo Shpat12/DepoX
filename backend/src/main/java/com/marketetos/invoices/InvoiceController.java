@@ -87,6 +87,10 @@ public class InvoiceController {
         var forms = db.list("select id, number, total, valid_until, items::text as items from proformas where customer_id = :i and sale_id is null and cancelled_at is null and valid_until >= :d and store_id = any(:s) order by created_at desc limit 20", "i", id, "d", Range.today(), "s", Ctx.stores(null));
         forms.forEach(f -> f.put("items", json.readTree(f.str("items"))));
         out.put("proformas", forms);
+        // I paguar më parë: kur vjen blerësi, malli dorëzohet nga arka.
+        var goods = db.list("select s.id, s.number, s.sold_at, s.total, (select f.number from invoice_sales v join invoices f on f.id = v.invoice_id where v.sale_id = s.id) as invoice from sales s where s.customer_id = :i and s.goods_waiting and s.status = 'completed' and s.store_id = any(:s) order by s.sold_at", "i", id, "s", Ctx.stores(null));
+        goods.forEach(g -> g.put("items", db.list("select name, unit, qty - returned_qty as qty from sale_items where sale_id = :s and qty > returned_qty order by name, id", "s", g.id("id"))));
+        out.put("goods", goods);
         invoices.waiting(id).stream().filter(w -> w.bool("monthly") && w.get("month").equals(Range.today().withDayOfMonth(1))).findFirst().ifPresent(w -> out.put("month", w));
         invoices.problem(id).ifPresent(p -> out.put("problem", p));
         return out;

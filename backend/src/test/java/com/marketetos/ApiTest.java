@@ -2796,6 +2796,9 @@ class ApiTest {
         eq("2.96", c.get("invoices").get(0).get("open").decimalValue());
         assertTrue(c.get("deliveries").get(0).get("goodsWaiting").asBoolean());
         eq("2", m.stock());
+        var goods = cashier.get("/pos/buyers/" + k).ok().get("goods");
+        assertEquals(1, goods.size());
+        eq("4", goods.get(0).get("items").get(0).get("qty").decimalValue());
         assertTrue(cashier.post("/sales/" + sale + "/taken", Map.of()).ok().get("deliveryNo").asString().startsWith("D-"));
         cashier.post("/sales/" + sale + "/taken", Map.of()).fails(409);
     }

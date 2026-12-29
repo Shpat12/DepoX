@@ -15,7 +15,10 @@ typedef Deal = ({J buyer, String doc, String pay, String due, String until, doub
 
 /// Zgjedhja e blerësit, me «+ Biznes i ri» gjithmonë te lista: punëtori nuk del nga arka.
 class BuyerPick extends StatefulWidget {
-  const BuyerPick(this.customers, this.onPick, {super.key});
+  const BuyerPick(this.customers, this.onPick, {super.key, this.create = true});
+
+  /// Biznesin e ri e shton kush shet.
+  final bool create;
   final List<J> customers;
   final void Function(J) onPick;
   @override
@@ -83,18 +86,17 @@ class _BuyerPickState extends State<BuyerPick> with Busy {
       for (final c in l.take(6))
         ListTile(
           dense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 8), title: Text(c.s('name')), subtitle: Text(c.has('taxNumber') ? 'NUI ${c.s('taxNumber')}' : 'Pa NUI, plotësohet tani'),
-          trailing: c.n('balance') > 0 ? Pill('Borxh ${money(c.n('balance'))}', Tone.warn) : null, onTap: () => ready(c) ? widget.onPick(c) : open(c),
+          trailing: c.n('balance') > 0 ? Pill('Borxh ${money(c.n('balance'))}', Tone.warn) : null, onTap: () => ready(c) ? widget.onPick(c) : widget.create ? open(c) : fail(Fail('Te «${c.s('name')}» mungojnë NUI ose adresa. Plotësojini te «Klientët».')),
         ),
       if (l.isEmpty) Muted(s.isEmpty ? 'Ende asnjë biznes.' : 'Asnjë biznes me «${text.trim()}».'),
-      const SizedBox(height: 2),
-      Btn('Biznes i ri', () => open(null), icon: LucideIcons.plus),
+      if (widget.create) ...[const SizedBox(height: 2), Btn('Biznes i ri', () => open(null), icon: LucideIcons.plus)],
     ]);
   }
 }
 
 /// «Faturë për biznes» në arkë. Me shportë bosh ofron blerjen e fundit dhe profaturat e hapura.
 class InvoiceBox extends StatefulWidget {
-  const InvoiceBox({super.key, required this.total, required this.customers, required this.start, required this.onBuyer, required this.onDone, required this.onCart, this.paperReady = false});
+  const InvoiceBox({super.key, required this.onTaken, required this.total, required this.customers, required this.start, required this.onBuyer, required this.onDone, required this.onCart, this.paperReady = false});
 
   /// Në cent; 0 kur shporta është bosh.
   final int total;
@@ -108,11 +110,14 @@ class InvoiceBox extends StatefulWidget {
   /// Mbush shportën: malli i blerjes së fundit, ose profatura.
   final void Function(J buyer, List<J> items, J? proforma) onCart;
   final bool paperReady;
+
+  /// Malli i paguar më parë u dorëzua.
+  final Future<void> Function(J buyer, J sale) onTaken;
   @override
   State<InvoiceBox> createState() => _InvoiceBoxState();
 }
 
-class _InvoiceBoxState extends State<InvoiceBox> with Queries {
+class _InvoiceBoxState extends State<InvoiceBox> with Queries, Busy {
   late J? who = widget.start;
   late final info = query();
   String doc = 'invoice';
@@ -182,11 +187,17 @@ class _InvoiceBoxState extends State<InvoiceBox> with Queries {
 
   Widget _empty(BuildContext context, J w, J? d) {
     if (d == null) return info.error == null ? const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())) : const Note('Pa internet blerja e fundit nuk shihet. Skanoni produktet, pastaj shtypni përsëri «Faturë për biznes».');
-    final last = d.has('last') ? d.j('last') : null, forms = d.l('proformas');
+    final last = d.has('last') ? d.j('last') : null, forms = d.l('proformas'), goods = d.l('goods');
     return Gap([
+      for (final g in goods)
+        Note('Ka për të marrë mallin e paguar, fatura ${g.s('invoice')}: ${g.l('items').map((i) => '${qty(i.n('qty'))} ${i.s('unit')} ${i.s('name')}').join(', ')}.',
+            trailing: Btn('Malli u mor', () => run(() async {
+                  await widget.onTaken(w, g);
+                  info.reload();
+                }), small: true, busy: busy)),
       if (last != null) Btn('Përsërite blerjen e fundit (${fmtDate(last.s('soldAt'))}, ${last.l('items').length} ${last.l('items').length == 1 ? 'produkt' : 'produkte'})', () => widget.onCart(w, last.l('items'), null)),
       for (final p in forms) Btn('Hap profaturën ${p.s('number')}, ${money(p.n('total'))}', () => widget.onCart(w, p.l('items'), p)),
-      if (last == null && forms.isEmpty) const Muted('Skanoni produktet, pastaj shtypni përsëri «Faturë për biznes».', small: false) else const Muted('Produktet hyjnë në shportë dhe mund të ndryshohen para pagesës.'),
+      if (last == null && forms.isEmpty && goods.isEmpty) const Muted('Skanoni produktet, pastaj shtypni përsëri «Faturë për biznes».', small: false) else const Muted('Produktet hyjnë në shportë dhe mund të ndryshohen para pagesës.'),
     ]);
   }
 }

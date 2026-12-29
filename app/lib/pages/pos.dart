@@ -527,6 +527,11 @@ class _PosPageState extends State<PosPage> with Wishes {
             Navigator.pop(m);
             unawaited(_fill(b, items, p));
           },
+          onTaken: (b, g) async {
+            final r = J.of(await api.call('/sales/${g.s('id')}/taken', body: {}, key: newId()));
+            toast('Malli u shënua i marrë. Fletëdërgesa ${r.s('deliveryNo')}.');
+            unawaited(printDelivery(J({...g.m, 'deliveryNo': r.s('deliveryNo')}), b).catchError(fail));
+          },
           onDone: (d, print) async {
             if (d.doc == 'proforma') return _proforma(m, d, print);
             await finish([{'method': d.pay, 'amount': euro(total)}], tendered: d.given, customer: d.buyer, print: print, deal: d);

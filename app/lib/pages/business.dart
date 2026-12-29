@@ -185,7 +185,7 @@ class _FirmViewState extends State<FirmView> {
       else if (tab == 'del')
         Tbl<J>(goods, [
           Col('Nr.', (s) => two(s.sn('deliveryNo') ?? '#${s.i('number')}', fmtDate(s.s('soldAt')))), Col('Gjendja', (s) => s.b('goodsWaiting') ? const Pill('Pa u marrë', Tone.warn) : const Pill('Pret faturën', Tone.warn)), Col('Vlera', (s) => money(s.n('total')), right: true),
-        ], onRow: (s) => showDelivery(context, s.s('id'), widget.reload))
+        ], onRow: session.can('sales.view') ? (s) => showDelivery(context, s.s('id'), widget.reload) : null)
       else if (tab == 'pro')
         Tbl<J>(forms, [
           Col('Numri', (p) => two(p.s('number'), 'vlen deri ${fmtDate(p.s('validUntil'))}')), Col('Gjendja', (p) => _state(p)), Col('Vlera', (p) => money(p.n('total')), right: true),

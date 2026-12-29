@@ -354,10 +354,22 @@ void main() {
     await d.tab('Malli i dhënë (1)');
     await d.tap(find.text('Pa u marrë'));
     await d.shot('f20-pa-u-marre');
+    await d.shut();
+    await d.shut();
+    // Blerësi vjen: e dorëzon arka.
+    await d.go('pos');
+    await d.tick(1500);
+    await basket();
+    await d.press('Faturë për biznes');
+    await buyer('dielli');
+    await d.tap(find.text('Restorant Dielli SH.P.K.'));
+    await d.said('Ka për të marrë mallin e paguar');
+    await d.shot('f20b-ne-arke');
     await d.press('Malli u mor');
     await d.said('Fletëdërgesa D-$year-00003');
+    await d.wait(find.textContaining('Ka për të marrë'), gone: true);
     await d.shut();
-    await d.shut();
+    await closeBasket();
     d.step('pagesa para mallit: fatura atë ditë, malli me fletëdërgesë');
 
     /* ── Te «Shitjet»: kthimi me notë krediti, fatura pas shitjes ── */

@@ -139,7 +139,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
 
   /// Biznesi e kërkon faturën pas shitjes, ose i mungonin të dhënat kur bleu.
   void _invoice(BuildContext context, J s, void Function() changed) {
-    final key = newId();
+    final key = newId(), sells = session.can('pos.sell');
     Future<void> issue(BuildContext m, String customer) async {
       try {
         final r = J.of(await api.call('/invoices/sales/${s.s('id')}', body: {'customerId': customer}, key: key));
@@ -152,11 +152,11 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
       }
     }
 
-    modal<void>(context, 'Faturë tatimore për shitjen #${s.i('number')}', (m) => Fetch('/pos/catalog?storeId=${s.s('storeId')}', (_, q) => Load(q, () {
-          final l = q.row!.l('customers'), own = l.where((c) => c.s('id') == s.s('customerId')).firstOrNull;
+    modal<void>(context, 'Faturë tatimore për shitjen #${s.i('number')}', (m) => Fetch(sells ? '/pos/catalog?storeId=${s.s('storeId')}' : '/customers', (_, q) => Load(q, () {
+          final l = sells ? q.row!.l('customers') : [for (final c in q.list) if (c.b('company')) c], own = l.where((c) => c.s('id') == s.s('customerId')).firstOrNull;
           return Gap([
             if (s.has('customerId')) Text('Shitja është shënuar te «${s.s('customer')}», prandaj fatura del për të.') else const Text('Për cilin biznes?'),
-            BuyerPick(own == null ? l : [own], (c) => unawaited(issue(m, c.s('id')))),
+            BuyerPick(own == null ? l : [own], (c) => unawaited(issue(m, c.s('id'))), create: sells),
           ]);
         })));
   }
