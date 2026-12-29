@@ -3,14 +3,14 @@ import 'json.dart';
 
 /// Njohja e asaj që shkruhet te kutia «Kërko ose pyet». Pa AI: vetëm rregulla, në pajisje.
 /// Kur pyetja nuk njihet, kutia e thotë; nuk hamendëson.
-enum Ask { sales, profit, top, seller, till, shortage, low, expiring, dead, debtors, owed, spent }
+enum Ask { sales, profit, top, seller, till, shortage, low, expiring, dead, debtors, owed, spent, week }
 
 typedef Question = ({Ask what, Period period, String when});
 
 /// Shembujt që shfaqen te kutia bosh dhe kur pyetja nuk njihet.
 const kAskSamples = {
   Ask.sales: 'Sa shita sot?', Ask.profit: 'Sa fitova këtë muaj?', Ask.top: 'Cilat shiten më shumë?', Ask.seller: 'Kush shiti më shumë sot?', Ask.till: 'Sa para ka në arkë?', Ask.shortage: 'A ka mungesa në arkë?',
-  Ask.low: 'Çka po mbaron?', Ask.expiring: 'Çka skadon?', Ask.dead: 'Çka nuk shitet?', Ask.debtors: 'Kush më ka borxh?', Ask.owed: 'Sa u kam borxh distributorëve?', Ask.spent: 'Sa shpenzova këtë muaj?',
+  Ask.low: 'Çka po mbaron?', Ask.expiring: 'Çka skadon?', Ask.dead: 'Çka nuk shitet?', Ask.debtors: 'Kush më ka borxh?', Ask.owed: 'Sa u kam borxh distributorëve?', Ask.spent: 'Sa shpenzova këtë muaj?', Ask.week: 'Sa duhet të paguaj këtë javë?',
 };
 
 final _letter = RegExp(r'[\p{L}\p{N}]', unicode: true);
@@ -90,6 +90,7 @@ List<Question> questions(String input) {
   final sold = w.any((x) => x.startsWith('shit') || x == 'shet' || x == 'shesim' || x == 'shes' || x == 'shesin') || has('shitje') || has('xhiro'), not = word(['nuk', 'pa', 's', 'su', 'ska', 'asnjehere']);
   final cash = word(['para', 'parat', 'parate', 'cash', 'kesh', 'lek', 'euro']), till = w.any((x) => const {'arke', 'arka', 'arkes', 'arken', 'arkat', 'sirtar', 'sirtari', 'kase', 'kasa'}.contains(x));
 
+  if (w.any((x) => x.startsWith('pagu') || x.startsWith('pages')) && (w.contains('duhet') || w.contains('kam') || w.contains('kemi') || w.any((x) => x.startsWith('jav')))) return [q(Ask.week)];
   if (has('borxh') || has('detyro') || word(['hua', 'veresi', 'veresie'])) {
     final mine = word(['kam', 'kemi', 'u', 'kujt', 'jam', 'jemi', 'detyrohem', 'detyrohemi']) || any(['distribut', 'furnit', 'firma', 'firmes', 'firmave', 'furniz']), theirs = word(['kane', 'ka', 'kush', 'na', 'me', 'mi', 'detyrohen', 'detyrohet']) || has('klient');
     return [if (theirs && !mine || mine == theirs) q(Ask.debtors), if (mine && !theirs || mine == theirs) q(Ask.owed)];

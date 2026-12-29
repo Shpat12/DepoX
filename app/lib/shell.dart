@@ -41,7 +41,7 @@ final List<_Nav> _nav = [
   (id: 'customers', label: 'Klientët', icon: LucideIcons.notebookPen, perms: ['customers.manage'], page: CustomersPage.new),
   (id: 'finance', label: 'Financat', icon: LucideIcons.wallet, perms: ['expenses.manage', 'reports.view'], page: FinancePage.new),
   (id: 'reports', label: 'Raportet', icon: LucideIcons.chartColumn, perms: ['reports.view'], page: ReportsPage.new),
-  (id: 'staff', label: 'Punëtorët', icon: LucideIcons.users, perms: ['staff.manage'], page: StaffPage.new),
+  (id: 'staff', label: 'Punëtorët', icon: LucideIcons.users, perms: ['staff.manage', 'staff.pay'], page: StaffPage.new),
   (id: 'audit', label: 'Historia', icon: LucideIcons.history, perms: ['audit.view'], page: AuditPage.new),
   (id: 'settings', label: 'Cilësimet', icon: LucideIcons.settings, perms: [], page: SettingsPage.new),
 ];

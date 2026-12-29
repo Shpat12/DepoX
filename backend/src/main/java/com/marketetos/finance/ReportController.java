@@ -18,8 +18,12 @@ public class ReportController {
     private final Db db;
     private final Audit audit;
     private final AuditSealer sealer;
+    private final Insights insights;
+    private final Edi edi;
 
-    public ReportController(Db db, Audit audit, AuditSealer sealer) {
+    public ReportController(Db db, Audit audit, AuditSealer sealer, Insights insights, Edi edi) {
+        this.insights = insights;
+        this.edi = edi;
         this.sealer = sealer;
         this.db = db;
         this.audit = audit;
@@ -77,12 +81,7 @@ public class ReportController {
                     "stores", stores, "u", Ctx.user().id(), "from", today, "to", today, "tz", Range.tz()));
         }
         if (Ctx.can(Perm.SHIFTS)) {
-            out.put("tills", db.list("""
-                    select s.id, r.name as register, st.name as store, u.full_name as opened_by, s.opened_at, s.opening_float
-                      + coalesce((select sum(p.amount) from sale_payments p join sales x on x.id = p.sale_id where x.shift_id = s.id and x.status = 'completed' and p.method = 'cash'), 0)
-                      + coalesce((select sum(m.amount) from cash_movements m where m.shift_id = s.id), 0) as cash
-                    from shifts s join registers r on r.id = s.register_id join stores st on st.id = s.store_id join users u on u.id = s.opened_by
-                    where s.closed_at is null and s.store_id = any(:s) order by st.name, r.name""", "s", stores));
+            out.put("tills", insights.tills(stores));
             out.put("differences", db.list("""
                     select s.id, s.closed_at, r.name as register, u.full_name as closed_by, s.expected_cash, s.counted_cash, s.difference from shifts s
                     join registers r on r.id = s.register_id join users u on u.id = s.closed_by where s.store_id = any(:s) and s.difference <> 0 and s.closed_at > now() - interval '30 days'
@@ -102,13 +101,16 @@ public class ReportController {
                       where p.active and st.id = any(:s) and p.min_stock > 0 and coalesce(s.qty, 0) + coalesce(o.qty, 0) <= p.min_stock group by p.id, p.name)
                     select (select count(*) from x) as count, array(select name from x order by rest, name limit 3) as names""", "s", stores));
             int alert = ((Number) db.one("select expiry_alert_days from businesses").get("expiryAlertDays")).intValue();
-            out.put("expiring", db.list(StockController.EXPIRY_SQL, "stores", stores, "until", today.plusDays(alert)));
+            out.put("expiring", StockController.expiring(db, stores, alert));
+            // Pesë produktet e ditës janë të një pike.
+            if (Ctx.can(Perm.STOCK) && stores.length == 1) out.put("count", StockController.today(db, stores[0]));
         }
         if (Ctx.can(Perm.SUPPLY_PAY))
             out.put("supplierDebt", db.one("select coalesce(sum(total - paid), 0) as total, coalesce(sum(total - paid) filter (where due_date < :d), 0) as overdue from purchases where store_id = any(:s)", "s", stores, "d", today));
         if (Ctx.can(Perm.SUPPLY_PAY))
             out.put("late", db.list("select s.id, s.name, sum(p.total - p.paid) as amount, min(p.due_date) as since from purchases p join suppliers s on s.id = p.supplier_id"
                     + " where p.store_id = any(:s) and p.due_date < :d and p.paid < p.total group by s.id, s.name order by since, s.name limit 20", "s", stores, "d", today));
+        if (Ctx.can(Perm.SUPPLY_PAY) || Ctx.can(Perm.EXPENSES)) out.put("week", insights.week(stores));
         if (Ctx.can(Perm.CUSTOMERS)) out.put("customerDebt", db.one("select coalesce(sum(amount), 0) as total from customer_ledger"));
         if (Ctx.can(Perm.AUDIT))
             out.put("activity", audit.open(db.list("select id, user_name, action, summary, created_at from audit_log where (store_id is null or store_id = any(:s)) and action not in ('staff.login', 'staff.logout') order by id desc limit 8", "s", stores)));
@@ -259,7 +261,7 @@ public class ReportController {
                 select u.invoice_date, st.name as store, s.name as supplier, s.tax_number, coalesce(nullif(u.invoice_number, ''), '#' || u.number) as no, u.total, u.paid, u.due_date,
                   (select coalesce(sum(round(round(i.qty * i.unit_cost, 2) * p.vat_rate / (100 + p.vat_rate), 2)), 0) from purchase_items i join products p on p.id = i.product_id where i.purchase_id = u.id) as vat
                 from purchases u join suppliers s on s.id = u.supplier_id join stores st on st.id = u.store_id
-                where u.store_id = any(:stores) and u.invoice_date between :from and :to order by u.invoice_date, u.number""", p))
+                where not u.opening and u.store_id = any(:stores) and u.invoice_date between :from and :to order by u.invoice_date, u.number""", p))
             buy.row(v.get("invoiceDate"), v.get("store"), v.get("supplier"), v.get("taxNumber"), v.get("no"), v.get("total"), v.get("vat"), v.get("paid"), v.num("total").subtract(v.num("paid")), v.get("dueDate"));
         buy.row();
         buy.row("* Llogaritur nga norma e secilit produkt. Për deklarim përdorni TVSH-në e shkruar në faturë.");
@@ -283,7 +285,54 @@ public class ReportController {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).body(x.bytes());
     }
 
-    private static final Map<String, String> METHODS = Map.of("cash", "Cash", "till", "Cash nga arka", "bank", "Bankë", "card", "Kartelë");
+    private static final Map<String, String> METHODS = Map.of("cash", "Cash", "till", "Cash nga arka", "bank", "Bankë", "card", "Kartelë", "return", "Mall i kthyer");
+
+    /** Çka duhet paguar brenda javës. */
+    @Access({Perm.SUPPLY_PAY, Perm.EXPENSES})
+    @GetMapping("/reports/week")
+    public Map<String, Object> week(@RequestParam(required = false) UUID storeId) { return insights.week(Ctx.stores(storeId)); }
+
+    @Access(Perm.AUDIT)
+    @GetMapping("/reports/staff")
+    public List<Db.Row> care(@RequestParam(required = false) UUID storeId, @RequestParam LocalDate from, @RequestParam LocalDate to) { return insights.care(storeId, Range.of(from, to)); }
+
+    @Access(Perm.AUDIT)
+    @GetMapping("/reports/staff/{id}")
+    public List<Db.Row> careOf(@PathVariable UUID id, @RequestParam(required = false) UUID storeId, @RequestParam LocalDate from, @RequestParam LocalDate to) { return insights.careOf(id, storeId, Range.of(from, to)); }
+
+    @Access(Perm.REPORTS)
+    @GetMapping("/reports/saved")
+    public Map<String, Object> saved(@RequestParam(required = false) UUID storeId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        Ctx.require(Perm.COSTS);
+        return insights.saved(storeId, Range.of(from, to));
+    }
+
+    /** Deklarata është e tërë biznesit: një pikë e vetme do të jepte libër të mangët. */
+    private Range ediMonth(LocalDate month) {
+        Ctx.require(Perm.COSTS);
+        if (db.one("select count(*) as n from stores where active and id <> all(:s)", "s", Ctx.stores(null)).lng("n") > 0) throw ApiException.forbidden("Librat e ATK-së kërkojnë qasje në të gjitha pikat.");
+        if (!db.one("select vat_registered from businesses").bool("vatRegistered")) throw ApiException.conflict("Këta libra janë për deklaruesit e TVSH-së. Biznesi është i shënuar pa TVSH te Cilësimet.");
+        LocalDate first = month.withDayOfMonth(1);
+        return new Range(first, first.plusMonths(1).minusDays(1));
+    }
+
+    @Access(Perm.REPORTS)
+    @GetMapping("/reports/edi/check")
+    public Map<String, Object> ediCheck(@RequestParam LocalDate month) {
+        Range r = ediMonth(month);
+        Object[] p = params(null, r);
+        return Map.of("sales", edi.sales(r, LINES, p).size(), "purchases", edi.purchases(r, p).size(), "problems", edi.problems(r, p));
+    }
+
+    @Access(Perm.REPORTS)
+    @GetMapping("/reports/edi")
+    public ResponseEntity<byte[]> ediBook(@RequestParam LocalDate month, @RequestParam @Pattern(regexp = "sales|purchases") String book) {
+        Range r = ediMonth(month);
+        boolean sales = book.equals("sales");
+        byte[] file = edi.book(sales, sales ? edi.sales(r, LINES, params(null, r)) : edi.purchases(r, params(null, r)), r.to());
+        audit.log("report.export", null, null, "Nxori " + (sales ? "Librin e Shitjes" : "Librin e Blerjes") + " për EDI, " + r.from().getMonthValue() + "." + r.from().getYear());
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).body(file);
+    }
 
     /** Stoku që nuk lëviz: para të bllokuara në rafte. */
     @Access(Perm.REPORTS)
@@ -312,7 +361,7 @@ public class ReportController {
         var losses = db.one("select coalesce(sum(l.amount), 0) as v from (" + LOSSES + ") l", p).num("v");
         out.put("losses", losses);
         out.put("netProfit", t.num("profit").subtract(total).subtract(losses));
-        out.put("purchases", db.one("select coalesce(sum(total), 0) as total, count(*) as count from purchases where store_id = any(:stores) and invoice_date between :from and :to", p));
+        out.put("purchases", db.one("select coalesce(sum(total), 0) as total, count(*) as count from purchases where not opening and store_id = any(:stores) and invoice_date between :from and :to", p));
         out.put("stockValue", db.one("select round(coalesce(sum(greatest(s.qty, 0) * p.cost_price), 0), 2) as cost, round(coalesce(sum(greatest(s.qty, 0) * p.sale_price), 0), 2) as retail from stock s join products p on p.id = s.product_id where p.active and s.store_id = any(:stores)", "stores", Ctx.stores(storeId)));
         out.put("supplierDebt", db.one("select coalesce(sum(total - paid), 0) as v from purchases where store_id = any(:stores)", "stores", Ctx.stores(storeId)).num("v"));
         out.put("customerDebt", db.one("select coalesce(sum(amount), 0) as v from customer_ledger").num("v"));

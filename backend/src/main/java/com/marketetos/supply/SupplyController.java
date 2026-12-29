@@ -27,8 +27,10 @@ public class SupplyController {
     private final Audit audit;
     private final StockService stock;
     private final ShiftService shifts;
+    private final SupplierDebt debt;
 
-    public SupplyController(Db db, Once once, Audit audit, StockService stock, ShiftService shifts) {
+    public SupplyController(Db db, Once once, Audit audit, StockService stock, ShiftService shifts, SupplierDebt debt) {
+        this.debt = debt;
         this.db = db;
         this.once = once;
         this.audit = audit;
@@ -36,7 +38,7 @@ public class SupplyController {
         this.shifts = shifts;
     }
 
-    public record Supplier(@NotBlank @Size(max = 120) String name, String contact, String phone, String email, String taxNumber, String address, String note) {}
+    public record Supplier(@NotBlank @Size(max = 120) String name, String contact, String phone, String email, String taxNumber, @Size(max = 20) String vatNumber, String address, String note) {}
     public record CatalogItem(@NotNull UUID productId, @NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 4) BigDecimal price, String supplierCode) {}
     public record OrderItem(@NotNull UUID productId, @NotNull @Positive @Digits(integer = 9, fraction = 3) BigDecimal qty,
                             @NotNull @DecimalMin("0") @Digits(integer = 8, fraction = 4) BigDecimal unitCost) {}
@@ -55,7 +57,7 @@ public class SupplyController {
     @GetMapping("/suppliers")
     public List<Db.Row> suppliers() {
         return db.list("""
-                select s.id, s.name, s.contact, s.phone, s.email, s.tax_number, s.address, s.note,
+                select s.id, s.name, s.contact, s.phone, s.email, s.tax_number, s.vat_number, s.address, s.note,
                   coalesce(p.debt, 0) as debt, coalesce(p.overdue, 0) as overdue, p.last_purchase, (select count(*) from supplier_products x where x.supplier_id = s.id) as products
                 from suppliers s left join (select supplier_id, sum(total - paid) as debt, sum(total - paid) filter (where due_date < :today) as overdue, max(invoice_date) as last_purchase
                   from purchases group by supplier_id) p on p.supplier_id = s.id where s.active order by s.name""", "today", Range.today());
@@ -65,8 +67,8 @@ public class SupplyController {
     @PostMapping("/suppliers")
     public Map<String, Object> addSupplier(@Valid @RequestBody Supplier in) {
         return once.run(() -> {
-            UUID id = db.one("insert into suppliers (name, contact, phone, email, tax_number, address, note) values (:n, :c, :p, :e, :t, :a, :o) returning id",
-                    "n", in.name().trim(), "c", in.contact(), "p", in.phone(), "e", in.email(), "t", in.taxNumber(), "a", in.address(), "o", in.note()).id("id");
+            UUID id = db.one("insert into suppliers (name, contact, phone, email, tax_number, vat_number, address, note) values (:n, :c, :p, :e, :t, :v, :a, :o) returning id",
+                    "n", in.name().trim(), "c", in.contact(), "p", in.phone(), "e", in.email(), "t", in.taxNumber(), "v", in.vatNumber(), "a", in.address(), "o", in.note()).id("id");
             audit.log("supplier.create", null, id, "Distributor i ri: " + in.name());
             return Map.of("id", id);
         });
@@ -75,8 +77,8 @@ public class SupplyController {
     @Access(Perm.SUPPLY)
     @PutMapping("/suppliers/{id}")
     public Map<String, Object> editSupplier(@PathVariable UUID id, @Valid @RequestBody Supplier in) {
-        db.one("update suppliers set name = :n, contact = :c, phone = :p, email = :e, tax_number = :t, address = :a, note = :o where id = :id returning id",
-                "n", in.name().trim(), "c", in.contact(), "p", in.phone(), "e", in.email(), "t", in.taxNumber(), "a", in.address(), "o", in.note(), "id", id);
+        db.one("update suppliers set name = :n, contact = :c, phone = :p, email = :e, tax_number = :t, vat_number = coalesce(:v, vat_number), address = :a, note = :o where id = :id returning id",
+                "n", in.name().trim(), "c", in.contact(), "p", in.phone(), "e", in.email(), "t", in.taxNumber(), "v", in.vatNumber(), "a", in.address(), "o", in.note(), "id", id);
         return Map.of("ok", true);
     }
 
@@ -93,11 +95,11 @@ public class SupplyController {
     @Access({Perm.SUPPLY, Perm.SUPPLY_PAY})
     @GetMapping("/suppliers/{id}")
     public Map<String, Object> supplier(@PathVariable UUID id) {
-        var out = new LinkedHashMap<String, Object>(db.one("select id, name, contact, phone, email, tax_number, address, note from suppliers where id = :id", "id", id));
+        var out = new LinkedHashMap<String, Object>(db.one("select id, name, contact, phone, email, tax_number, vat_number, address, note from suppliers where id = :id", "id", id));
         out.put("catalog", db.list("""
                 select x.product_id, p.name, p.unit, x.price, x.supplier_code, x.updated_at from supplier_products x join products p on p.id = x.product_id
                 where x.supplier_id = :id and p.active order by p.name""", "id", id));
-        out.put("purchases", db.list("select id, number, invoice_number, invoice_date, due_date, total, paid from purchases where supplier_id = :id and store_id = any(:st) order by invoice_date desc, number desc limit 200", "id", id, "st", Ctx.stores(null)));
+        out.put("purchases", db.list("select id, number, invoice_number, invoice_date, due_date, total, paid from purchases where supplier_id = :id and store_id = any(:st) and not (opening and total = 0) order by invoice_date desc, number desc limit 200", "id", id, "st", Ctx.stores(null)));
         out.put("payments", db.list("select p.id, p.amount, p.method, p.note, p.paid_at, u.full_name as user_name from supplier_payments p join users u on u.id = p.user_id where p.supplier_id = :id and p.store_id = any(:st) order by p.paid_at desc limit 200", "id", id, "st", Ctx.stores(null)));
         return out;
     }
@@ -244,7 +246,7 @@ public class SupplyController {
                 select p.id, p.number, p.invoice_number, p.invoice_date, p.due_date, p.total, p.paid, st.name as store, s.name as supplier, u.full_name as created_by,
                   exists (select from purchase_files f where f.purchase_id = p.id) as has_file
                 from purchases p join stores st on st.id = p.store_id join suppliers s on s.id = p.supplier_id join users u on u.id = p.created_by
-                where p.store_id = any(:s) and p.invoice_date between :from and :to order by p.invoice_date desc, p.number desc limit 500""",
+                where p.store_id = any(:s) and not p.opening and p.invoice_date between :from and :to order by p.invoice_date desc, p.number desc limit 500""",
                 "s", Ctx.stores(storeId), "from", r.from(), "to", r.to());
     }
 
@@ -362,15 +364,7 @@ public class SupplyController {
     private void pay(Payment in, UUID shift) {
         var s = db.one("select name from suppliers where id = :s", "s", in.supplierId());
         if (shift != null && !db.one("select store_id from shifts where id = :s", "s", shift).id("storeId").equals(in.storeId())) throw ApiException.bad("Arka i takon një pike tjetër.");
-        BigDecimal left = in.amount();
-        for (var p : db.list("""
-                select id, total - paid as due from purchases where supplier_id = :s and paid < total and store_id = any(:st) and (:p::uuid is null or id = :p::uuid)
-                order by coalesce(due_date, invoice_date), number for update""", "s", in.supplierId(), "p", in.purchaseId(), "st", Ctx.stores(null))) {
-            BigDecimal part = left.min(p.num("due"));
-            db.exec("update purchases set paid = paid + :a where id = :id", "a", part, "id", p.id("id"));
-            left = left.subtract(part);
-            if (left.signum() == 0) break;
-        }
+        BigDecimal left = debt.cover(in.supplierId(), in.purchaseId(), in.amount());
         if (left.signum() > 0) throw ApiException.bad("Pagesa është " + Money.fmt(left) + " më e madhe se borxhi.");
         db.exec("insert into supplier_payments (id, supplier_id, store_id, amount, method, shift_id, note, user_id, paid_at) values (:id, :s, :st, :a, :m, :sh, :n, :u, :at)",
                 "id", in.id(), "s", in.supplierId(), "st", in.storeId(), "a", in.amount(), "m", in.method(), "sh", shift, "n", in.note(), "u", Ctx.user().id(), "at", Once.at());

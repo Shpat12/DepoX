@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../core/dates.dart';
 import '../core/json.dart';
+import '../core/message.dart';
 import '../core/money.dart';
 import '../core/session.dart';
 import '../ui.dart';
+import 'people.dart';
 import 'pos.dart' show newId;
 import 'sales.dart';
 
@@ -30,7 +32,7 @@ class _CustomersPageState extends State<CustomersPage> with Queries, Wishes {
   Widget build(BuildContext context) {
     q.use('/customers');
     final s = text.trim().toLowerCase(), all = q.list;
-    return PageBody(title: 'Klientët dhe borxhet', onRefresh: q.reload, actions: [Btn('Klient i ri', () => edit(null), icon: LucideIcons.plus, kind: K.primary)], children: [
+    return PageBody(title: 'Klientët dhe borxhet', onRefresh: q.reload, actions: [Btn('Importo', () => importPeople(context, 'customers', q.reload), icon: LucideIcons.upload), Btn('Klient i ri', () => edit(null), icon: LucideIcons.plus, kind: K.primary)], children: [
       Stats([Stat('Na kanë borxh', money(all.fold(0.0, (a, c) => a! + c.n('balance')))), Stat('Klientë me borxh', all.where((c) => c.n('balance') > 0).length)]),
       SearchBox('Emri ose telefoni', (v) => setState(() => text = v)),
       Load(q, () => Panel(flush: true, child: Tbl<J>([for (final c in all) if (s.isEmpty || c.s('name').toLowerCase().contains(s) || c.s('phone').contains(s)) c], [
@@ -79,11 +81,20 @@ class _CustomersPageState extends State<CustomersPage> with Queries, Wishes {
                   Navigator.pop(m);
                   edit(row);
                 }),
+                if (c.n('balance') > 0) Btn('Dërgo kujtesën', () => writeMessage(context, 'Kujtesë për ${c.s('name')}', phone: c.sn('phone'), text: 'Përshëndetje ${c.s('name')}, nga ${session.business.s('name')}: borxhi juaj është ${money(c.n('balance'))}. Faleminderit.', opened: () async {
+                      try {
+                        await session.act('Kujtesë për ${c.s('name')}', '/customers/${c.s('id')}/reminded', {});
+                        d.reload();
+                      } catch (e) {
+                        fail(e);
+                      }
+                    }), icon: LucideIcons.send),
                 if (c.n('balance') > 0) Btn('Prano pagesë', () => pay(context, c, () {
                       d.reload();
                       q.reload();
                     }), kind: K.primary),
               ]),
+              if (c.sn('remindedAt') case final t?) Muted('Kujtesa e fundit: ${fmtTime(t)}'),
               Tbl<J>(c.l('ledger'), [Col('Koha', (l) => fmtTime(l.sn('createdAt'))), Col('Veprimi', (l) => two(_types[l.s('type')] ?? l.s('type'), l.sn('note'))), Col('Kush', (l) => l.s('userName'), hide: true), Col('Shuma', (l) => Diff(l.n('amount')), right: true)], empty: 'Asnjë veprim.'),
             ]);
           })));

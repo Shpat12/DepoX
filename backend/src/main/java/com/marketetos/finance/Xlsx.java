@@ -58,7 +58,7 @@ class Xlsx {
         return s;
     }
 
-    private static String escape(String s) {
+    static String escape(String s) {
         return s.replaceAll("[^\\x09\\x0A\\x0D\\x20-\\uD7FF\\uE000-\\uFFFD\\x{10000}-\\x{10FFFF}]", "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 

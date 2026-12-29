@@ -8,7 +8,9 @@ import '../core/session.dart';
 import '../shell.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'hours.dart' show ClockCard;
 import 'supply.dart' show readyOrder;
+import 'week.dart';
 
 int _days(String d) => DateTime.parse('${d}T00:00:00Z').difference(DateTime.parse('${today()}T00:00:00Z')).inDays;
 
@@ -23,7 +25,7 @@ class _DashboardPageState extends State<DashboardPage> with Queries {
   @override
   Widget build(BuildContext context) {
     q.use('/dashboard${qs({'storeId': session.storeId})}');
-    return PageBody(title: 'Mirë se erdhe, ${session.me.s('name').split(' ').first}', onRefresh: q.reload, actions: [if (session.can('pos.sell')) Btn('Hap arkën', () => page.value = 'pos', icon: LucideIcons.shoppingBasket, kind: K.primary)], children: [Load(q, () => _view(q.row!))]);
+    return PageBody(title: 'Mirë se erdhe, ${session.me.s('name').split(' ').first}', onRefresh: q.reload, actions: [if (session.can('pos.sell')) Btn('Hap arkën', () => page.value = 'pos', icon: LucideIcons.shoppingBasket, kind: K.primary)], children: [if (session.me.s('kind') == 'staff') const ClockCard(), Load(q, () => _view(q.row!))]);
   }
 
   Widget _link(String label, String to) => Btn(label, () => page.value = to, kind: K.ghost, small: true);
@@ -38,8 +40,10 @@ class _DashboardPageState extends State<DashboardPage> with Queries {
             if (tap != null) ...[const SizedBox(width: 10), Btn(label, tap, small: true, kind: K.primary)],
           ]),
         );
-    final low = d.has('toOrder') ? d.j('toOrder') : null, exp = d.l('expiring'), late = d.l('late');
+    final low = d.has('toOrder') ? d.j('toOrder') : null, exp = d.l('expiring'), late = d.l('late'), count = [for (final x in d.l('count')) if (!x.b('counted')) x];
     return [
+      if (count.isNotEmpty)
+        row(false, count.length == 1 ? 'Numëro 1 produkt sot' : 'Numëro ${count.length} produkte sot', '${count.take(3).map((x) => x.s('name')).join(', ')}${count.length > 3 ? '…' : ''}', 'Numëro', () => goTo('stock', 'today')),
       if (low != null && low.i('count') > 0)
         row(true, low.i('count') == 1 ? '1 produkt është afër fundit' : '${low.i('count')} produkte janë afër fundit', '${low.ss('names').join(', ')}${low.i('count') > 3 ? '…' : ''}',
             session.can('supply.manage') ? 'Porosit' : 'Shiko', session.can('supply.manage') ? () => readyOrder(context) : () => goTo('stock', 'low')),
@@ -81,6 +85,7 @@ class _DashboardPageState extends State<DashboardPage> with Queries {
             child: Column(children: [for (final (i, w) in waits.indexed) ...[if (i > 0) Divider(height: 1, color: context.p.line), w]]),
           ),
         ]),
+      if (o('week') case final w? when w.l('rows').isNotEmpty) WeekPanel(w),
       if (stats.isNotEmpty) Stats(stats),
       Cols([
         if (l('days') case final x?) Panel(title: 'Shitjet, 14 ditët e fundit', actions: [_link('Raportet', 'reports'), _link('Financat', 'finance')], child: Bars([for (final i in x) (label: fmtDate(i.s('day')), short: '${i.s('day').substring(8)}.${i.s('day').substring(5, 7)}', value: i.n('revenue'), note: '${i.i('sales')} shitje')])),

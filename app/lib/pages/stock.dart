@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -9,13 +10,15 @@ import '../core/money.dart';
 import '../core/session.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'count.dart';
+import 'giveback.dart';
 import 'pos.dart' show newId;
 
-const _types = {'sale': 'Shitje', 'return': 'Kthim', 'void': 'Anulim', 'purchase': 'Pranim malli', 'adjust': 'Korrigjim', 'waste': 'Dëmtim/skadim', 'inventory': 'Inventar', 'transfer_in': 'Transfer (hyrje)', 'transfer_out': 'Transfer (dalje)', 'initial': 'Stok fillestar'};
+const _types = {'sale': 'Shitje', 'return': 'Kthim', 'void': 'Anulim', 'purchase': 'Pranim malli', 'adjust': 'Korrigjim', 'waste': 'Dëmtim/skadim', 'inventory': 'Inventar', 'transfer_in': 'Transfer (hyrje)', 'transfer_out': 'Transfer (dalje)', 'supplier_return': 'Kthim te distributori', 'initial': 'Stok fillestar'};
 bool _low(J x) => x.n('minStock') > 0 && x.n('qty') <= x.n('minStock');
 
 /// Shtimi, heqja ose dëmtimi i një produkti në pikën [sid]. [now] është stoku i tanishëm.
-void adjustStock(BuildContext context, String sid, J x, double now, {double? waste, String? id, required void Function() done}) {
+void adjustStock(BuildContext context, String sid, J x, double now, {double? waste, String? id, String? expiry, required void Function() done}) {
   final n = ctl(numText(waste)), note = ctl(waste == null ? '' : 'Skaduar');
   var type = waste == null ? 'in' : 'waste';
   final key = newId(), pid = id ?? x.s('id');
@@ -31,7 +34,7 @@ void adjustStock(BuildContext context, String sid, J x, double now, {double? was
           ])) {
             return;
           }
-          final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': orNull(note)}, key: key, queued: () => session.patchStock(sid, {pid: by}));
+          final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': orNull(note), 'expiryDate': type == 'waste' ? expiry : null}, key: key, queued: () => session.patchStock(sid, {pid: by}));
           toast(said(r, 'Stoku u korrigjua.'));
           if (m.mounted) Navigator.pop(m);
           done();
@@ -54,7 +57,7 @@ class _StockPageState extends State<StockPage> with Queries, Busy, Wishes {
   String get wishPage => 'stock';
   @override
   void take(String what, J of) => setState(() {
-        tab = what == 'low' ? 'now' : what;
+        tab = what == 'low' ? 'now' : what == 'today' ? 'inv' : what;
         if (what == 'low') f = 'low';
       });
 
@@ -92,7 +95,7 @@ class _StockPageState extends State<StockPage> with Queries, Busy, Wishes {
     ];
   }
 
-  void adjust(J x, double now, {double? waste, String? id}) => adjustStock(context, sid, x, now, waste: waste, id: id, done: () {
+  void adjust(J x, double now, {double? waste, String? id, String? expiry}) => adjustStock(context, sid, x, now, waste: waste, id: id, expiry: expiry, done: () {
         q.reload();
         if (tab == 'exp') exp.reload();
       });
@@ -116,10 +119,26 @@ class _StockPageState extends State<StockPage> with Queries, Busy, Wishes {
     return [
       SizedBox(width: 220, child: Sel('Afati', days, [for (final d in [7, 14, 30, 60, 90]) ('$d', 'Brenda $d ditësh')], (v) => setState(() => days = v), bare: true)),
       const Muted('Llogaritet nga datat e shënuara gjatë pranimit, duke supozuar se malli i vjetër shitet i pari.'),
-      Load(exp, () => Panel(flush: true, child: Tbl<J>(exp.list, [
+      Load(exp, () {
+        if (exp.list.isEmpty) return const Panel(child: Empty('Asnjë produkt nuk skadon në këtë afat.'));
+        final supply = session.can('supply.manage');
+        // Sipas distributorit që e solli, që të kthehet bashkë.
+        return Gap(by: 14, [
+          for (final MapEntry(value: goods) in groupBy(exp.list, (r) => r.s('supplierId')).entries)
+            Panel(flush: true, title: goods.first.sn('supplier') ?? 'Pa distributor', actions: [
+              if (supply && goods.first.has('supplierId')) ...[
+                Btn('Shkruaji', () => askSupplier(context, goods), icon: LucideIcons.messageCircle, small: true),
+                Btn('Kthe mallin', () => giveBack(context, storeId: sid, supplier: goods.first.s('supplierId'), goods: goods, done: () {
+                      q.reload();
+                      exp.reload();
+                    }), icon: LucideIcons.undo2, small: true),
+              ],
+            ], child: Tbl<J>(goods, [
             Col('Produkti', (r) => r.s('product')), Col('Skadon', (r) => Pill(fmtDate(r.sn('expiryDate')), r.s('expiryDate').compareTo(today(2)) <= 0 ? Tone.bad : Tone.warn)), Col('Sasia', (r) => '${qty(r.n('qty'))} ${r.s('unit')}', right: true),
-            if (edit) Col('', (r) => Btn('Hiqe nga stoku', () => adjust(r, q.list.where((x) => x.s('id') == r.s('productId')).firstOrNull?.n('qty') ?? r.n('qty'), waste: r.n('qty'), id: r.s('productId')), small: true), right: true, w: 160),
-          ], empty: 'Asnjë produkt nuk skadon në këtë afat.'))),
+            if (edit) Col('', (r) => Btn('Hiqe nga stoku', () => adjust(r, q.list.where((x) => x.s('id') == r.s('productId')).firstOrNull?.n('qty') ?? r.n('qty'), waste: r.n('qty'), id: r.s('productId'), expiry: r.sn('expiryDate')), small: true), right: true, w: 160),
+            ])),
+        ]);
+      }),
     ];
   }
 
@@ -133,7 +152,8 @@ class _StockPageState extends State<StockPage> with Queries, Busy, Wishes {
     final rows = [for (final id in counts.keys.toList().reversed) ?by[id]];
     double? diff(J x) => switch (parseNum(counts[x.s('id')])) { null => null, final n => round3(n - x.n('qty')) };
     return [
-      const Muted('Skanoni ose kërkoni produktin dhe shkruani sasinë e numëruar. Numërimi ruhet në këtë pajisje derisa ta përfundoni.', small: false),
+      TodayCount(sid, q.reload),
+      const Muted('Për inventar të plotë: skanoni ose kërkoni produktin dhe shkruani sasinë e numëruar. Numërimi ruhet në këtë pajisje derisa ta përfundoni.', small: false),
       ProductSearch(q.list, (x) {
         final c = {...counts}, old = c.remove(x.s('id'));
         setCounts({...c, x.s('id'): old ?? ''});

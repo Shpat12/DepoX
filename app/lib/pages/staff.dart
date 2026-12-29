@@ -6,6 +6,7 @@ import '../core/dates.dart';
 import '../core/json.dart';
 import '../core/session.dart';
 import '../ui.dart';
+import 'hours.dart';
 
 class StaffPage extends StatefulWidget {
   const StaffPage({super.key});
@@ -14,7 +15,8 @@ class StaffPage extends StatefulWidget {
 }
 
 class _StaffPageState extends State<StaffPage> with Queries {
-  String tab = 'u';
+  final manage = session.can('staff.manage'), wages = session.can('staff.pay');
+  late String tab = manage ? 'u' : 'h';
   late final users = query(), roles = query(), perms = query();
   void reload() {
     users.reload();
@@ -23,14 +25,17 @@ class _StaffPageState extends State<StaffPage> with Queries {
 
   @override
   Widget build(BuildContext context) {
-    users.use('/staff');
-    roles.use('/staff/roles');
-    perms.use('/staff/permissions');
+    if (manage) {
+      users.use('/staff');
+      roles.use('/staff/roles');
+      perms.use('/staff/permissions');
+    }
     final ready = roles.data != null && perms.data != null;
     String names(J u) => u.s('kind') == 'owner' ? 'Pronar' : [for (final r in roles.list) if (u.ss('roleIds').contains(r.s('id'))) r.s('name'), if (u.ss('granted').isNotEmpty || u.ss('denied').isNotEmpty) 'privilegje të veçanta'].join(', ');
-    return PageBody(title: 'Punëtorët', onRefresh: reload, actions: [Btn(tab == 'u' ? 'Punëtor i ri' : 'Rol i ri', ready ? () => tab == 'u' ? user(null) : role(null) : null, icon: LucideIcons.plus, kind: K.primary)], children: [
-      Seg(tab, const [('u', 'Llogaritë'), ('r', 'Rolet')], (v) => setState(() => tab = v)),
-      if (tab == 'u')
+    return PageBody(title: 'Punëtorët', onRefresh: reload, actions: [if (tab != 'h') Btn(tab == 'u' ? 'Punëtor i ri' : 'Rol i ri', ready ? () => tab == 'u' ? user(null) : role(null) : null, icon: LucideIcons.plus, kind: K.primary)], children: [
+      Seg(tab, [if (manage) ...const [('u', 'Llogaritë'), ('r', 'Rolet')], if (wages) ('h', 'Orët dhe rrogat')], (v) => setState(() => tab = v)),
+      if (tab == 'h') const HoursTab()
+      else if (tab == 'u')
         Load(users, () => Panel(flush: true, child: Tbl<J>(users.list, [
               Col('Emri', (u) => two(u.s('fullName'), u.s('username'))), Col('Nr.', (u) => u.s('staffNo'), w: 56, hide: true), Col('Rolet', (u) => names(u).isEmpty ? '—' : names(u)), Col('Kyçja e fundit', (u) => fmtTime(u.sn('lastLoginAt')), hide: true), Col('Statusi', (u) => Pill(u.b('active') ? 'Aktiv' : 'Joaktiv', u.b('active') ? Tone.good : Tone.bad), right: true),
             ], onRow: (u) => u.s('kind') == 'owner' || u.s('id') == session.me.s('id') ? toast('Kjo llogari nuk ndryshohet këtu.') : ready ? user(u) : null)))

@@ -19,7 +19,7 @@ import 'local.dart';
 import 'logo.dart';
 import 'money.dart';
 
-const kMethods = {'cash': 'Cash', 'card': 'Kartelë', 'credit': 'Borxh', 'till': 'Nga arka', 'bank': 'Bankë'};
+const kMethods = {'cash': 'Cash', 'card': 'Kartelë', 'credit': 'Borxh', 'till': 'Nga arka', 'bank': 'Bankë', 'return': 'Mall i kthyer'};
 
 /// Reklama në fund të çdo fature.
 const kAdvert = ('MarketetOS', 'Program për markete', 'Tel. 043 505 299');

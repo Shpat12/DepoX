@@ -75,7 +75,7 @@ const _needs = {
   Ask.profit: ['reports.view', 'products.cost'], Ask.top: ['reports.view'], Ask.seller: ['reports.view'], Ask.dead: ['reports.view'], Ask.till: ['shifts.manage'], Ask.shortage: ['shifts.manage'],
   Ask.low: ['stock.view'], Ask.expiring: ['stock.view'], Ask.debtors: ['customers.manage'], Ask.spent: ['expenses.manage'],
 };
-bool _may(Ask a) => switch (a) { Ask.sales => session.canAny(['reports.view', 'sales.view', 'pos.sell']), Ask.owed => session.canAny(['supply.manage', 'supply.pay']), _ => _needs[a]!.every(session.can) };
+bool _may(Ask a) => switch (a) { Ask.sales => session.canAny(['reports.view', 'sales.view', 'pos.sell']), Ask.owed => session.canAny(['supply.manage', 'supply.pay']), Ask.week => session.canAny(['supply.pay', 'expenses.manage']), _ => _needs[a]!.every(session.can) };
 
 class _AskBox extends StatefulWidget {
   const _AskBox();
@@ -368,6 +368,11 @@ class _AskBoxState extends State<_AskBox> with Queries {
         return card('U kemi borxh distributorëve', null, '/supply/suppliers', (d) {
           final l = [for (final x in d.list) if (x.n('debt') > 0) x]..sort((a, b) => b.n('debt').compareTo(a.n('debt')));
           return l.isEmpty ? [none('Nuk i kemi borxh askujt.')] : [big(euro(l.fold(0, (a, x) => a + cents(x.n('debt'))))), ...firsts(l, (x) => row(x.s('name'), money(x.n('debt')), sub: x.n('overdue') > 0 ? '${money(x.n('overdue'))} me vonesë' : null, tap: () => go('supply', 'one', x)), 'Distributorët', () => go('supply', 'sup'))];
+        });
+      case Ask.week:
+        return card('Për t’u paguar brenda 7 ditësh', null, '/reports/week${qs({'storeId': session.storeId})}', (d) {
+          final l = d.row!.l('rows');
+          return l.isEmpty ? [none('Asgjë nuk ka afat këtë javë.')] : [big(d.row!.n('total')), ...firsts(l, (x) => row(x.s('name'), money(x.n('amount')), sub: '${x.b('late') ? 'me vonesë, ' : ''}${fmtDate(x.sn('due'))}', tap: () => x.s('kind') == 'supplier' ? go('supply', 'one', x) : go('finance', 'pay', x)), 'Kryefaqja', () => go('home'))];
         });
       case Ask.spent:
         return card('Shpenzimet ${q.when}', day, '/expenses$range', (d) {

@@ -10,7 +10,9 @@ import '../core/session.dart';
 import '../theme.dart';
 import '../ui.dart';
 import 'pos.dart' show newId;
+import 'recurring.dart';
 import 'sales.dart';
+import 'week.dart';
 
 const _cats = ['Qiraja', 'Rryma', 'Uji', 'Internet/Telefon', 'Pagat', 'Transporti', 'Mirëmbajtja', 'Tatime', 'Tjetër'];
 
@@ -22,10 +24,12 @@ class FinancePage extends StatefulWidget {
 
 class _FinancePageState extends State<FinancePage> with Queries, Wishes {
   Period p = (from: '${today().substring(0, 8)}01', to: today());
-  late final f = query(), e = query();
+  late final f = query(), e = query(), again = query(), week = query();
   void reload() {
     f.reload();
     e.reload();
+    again.reload();
+    week.reload();
   }
 
   @override
@@ -34,7 +38,11 @@ class _FinancePageState extends State<FinancePage> with Queries, Wishes {
     final range = qs({'storeId': session.storeId, 'from': p.from, 'to': p.to});
     f.use(see ? '/reports/finance$range' : null);
     e.use(spend ? '/expenses$range' : null);
+    again.use(spend ? '/expenses/recurring${qs({'storeId': session.storeId})}' : null);
+    week.use(spend || session.can('supply.pay') ? '/reports/week${qs({'storeId': session.storeId})}' : null);
     return PageBody(title: 'Financat', onRefresh: reload, actions: [if (spend) Btn('Shpenzim i ri', add, icon: LucideIcons.plus, kind: K.primary)], children: [
+      if (week.row case final w?) WeekPanel(w),
+      if (spend) Recurring(again, _cats, reload),
       PeriodPicker(p, (v) => setState(() => p = v)),
       if (see) Load(f, () => _profit(f.row!)),
       if (spend)
@@ -66,7 +74,7 @@ class _FinancePageState extends State<FinancePage> with Queries, Wishes {
   @override
   String get wishPage => 'finance';
   @override
-  void take(String what, J of) => add();
+  void take(String what, J of) => what == 'pay' ? payRecurring(context, of, reload) : add();
 
   void add() {
     final id = newId(), sum = ctl(), note = ctl(), other = ctl(), reg = TillRef(), store = session.store;

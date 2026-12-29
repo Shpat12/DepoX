@@ -6,7 +6,7 @@ import 'package:marketetos/core/json.dart';
 void main() {
   List<Ask> of(String s) => [for (final q in questions(s)) q.what];
 
-  test('dymbëdhjetë pyetjet, në shkrime të ndryshme', () {
+  test('pyetjet e njohura, në shkrime të ndryshme', () {
     const all = {
       Ask.sales: ['Sa shita sot?', 'sa shita', 'sa kam shitur sot', 'sa u shit dje', 'shitjet e djeshme', 'shitjet sot', 'dje sa', 'sa shitëm këtë javë', 'sa shitem kete muaj', 'xhiroja sot', 'sa bera shitje sot', 'SA SHITA DJE', 'sa sot'],
       Ask.profit: ['Sa fitova këtë muaj?', 'fitimi', 'fitimi i djeshëm', 'sa fitim kam sot', 'sa kemi fituar', 'fitimi muaji i kaluar', 'sa fitoj'],
@@ -19,6 +19,7 @@ void main() {
       Ask.dead: ['Çka nuk shitet?', 'malli qe nuk leviz', 'qka nuk po shitet', 'produkte pa lëvizje', 'çka s’shitet'],
       Ask.debtors: ['Kush më ka borxh?', 'kush me ka borxh', 'sa borxh kane klientet', 'klientet me borxh', 'kush na ka borxh', 'borxhet e klientëve', 'kush me ka borgj'],
       Ask.owed: ['Sa u kam borxh distributorëve?', 'kujt i kam borxh', 'sa borxh kam', 'borxhi i furnitoreve', 'sa kemi borxh', 'borxhet e distributorëve'],
+      Ask.week: ['Sa duhet të paguaj këtë javë?', 'cka duhet paguar', 'sa kam per te paguar', 'pagesat e javes', 'çka kemi për të paguar'],
       Ask.spent: ['Sa shpenzova këtë muaj?', 'shpenzimet', 'shpenzimet e muajit', 'sa kam harxhuar', 'sa shpenzuam dje'],
     };
     final wrong = [for (final e in all.entries) for (final s in e.value) if (of(s) case final got when got.length != 1 || got.first != e.key) if (s != 'kush me ka borgj') '$s → $got, pritej ${e.key}'];

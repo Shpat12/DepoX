@@ -18,8 +18,8 @@ public class MarketCopy {
     /** Sipas varësive: çdo tabelë vjen pas atyre që u referohet. */
     static final List<String> TABLES = List.of("stores", "registers", "users", "roles", "user_roles", "user_stores", "categories", "products", "product_barcodes", "stock", "suppliers", "supplier_products", "supplier_names",
             "customers", "customer_ledger", "shifts", "cash_movements", "sales", "sale_items", "sale_payments", "returns", "return_items", "fiscal_coupons", "fiscal_log", "purchase_orders", "purchase_order_items",
-            "purchases", "purchase_items", "supplier_payments", "expenses", "stock_movements", "audit_log");
-    static final Set<String> LEFT_OUT = Set.of("sessions", "idempotency", "devices", "purchase_files", "subscription_payments", "imports", "import_rows", "lan_keys", "audit_heads");
+            "purchases", "purchase_items", "supplier_payments", "supplier_returns", "supplier_return_items", "recurring_expenses", "recurring_skips", "expenses", "work_hours", "staff_pay", "stock_movements", "audit_log");
+    static final Set<String> LEFT_OUT = Set.of("sessions", "idempotency", "devices", "purchase_files", "subscription_payments", "imports", "import_rows", "lan_keys", "audit_heads", "people_imports", "count_lists");
     private static final String SECRETS = " - array['password_hash','totp_secret','totp_pending','totp_codes','totp_step','failed_logins','locked_until','temp_until']";
     private static final int FORMAT = 1, BATCH = 500;
 

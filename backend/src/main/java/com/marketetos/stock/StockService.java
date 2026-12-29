@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /** E vetmja rrugë për ta ndryshuar stokun: çdo ndryshim shkruhet edhe në librin e lëvizjeve. */
@@ -22,16 +23,19 @@ public class StockService {
         return move(store, product, type, delta, unitCost, ref, note, Once.at());
     }
 
-    public BigDecimal move(UUID store, UUID product, String type, BigDecimal delta, BigDecimal unitCost, UUID ref, String note, Instant at) {
+    public BigDecimal move(UUID store, UUID product, String type, BigDecimal delta, BigDecimal unitCost, UUID ref, String note, Instant at) { return move(store, product, type, delta, unitCost, ref, note, at, null); }
+
+    /** expiry: cila skadencë doli nga rafti, kur dihet (hiqet si e skaduar ose i kthehet distributorit). */
+    public BigDecimal move(UUID store, UUID product, String type, BigDecimal delta, BigDecimal unitCost, UUID ref, String note, Instant at, LocalDate expiry) {
         BigDecimal after = db.one("""
                 insert into stock (store_id, product_id, qty) values (:s, :p, :q)
                 on conflict (store_id, product_id) do update set qty = stock.qty + excluded.qty returning qty""",
                 "s", store, "p", product, "q", delta).num("qty");
-        record(store, product, type, delta, after, unitCost, ref, note, at);
+        record(store, product, type, delta, after, unitCost, ref, note, at, expiry);
         // Veprim i vjetër që arrin pasi malli u numërua: numërimi e pa raftin pas tij, prandaj sasia nuk ndryshon përsëri.
         if (countedAfter(store, product, at)) {
             after = db.one("update stock set qty = qty - :q where store_id = :s and product_id = :p returning qty", "q", delta, "s", store, "p", product).num("qty");
-            record(store, product, "inventory", delta.negate(), after, unitCost, ref, "Numërimi i mëvonshëm e përfshinte tashmë", at);
+            record(store, product, "inventory", delta.negate(), after, unitCost, ref, "Numërimi i mëvonshëm e përfshinte tashmë", at, null);
         }
         return after;
     }
@@ -52,14 +56,14 @@ public class StockService {
         // Edhe numërimi pa diferencë shënohet: ai tregon se çka u shit më parë është përfshirë.
         if (delta.signum() == 0 && !type.equals("inventory")) return delta;
         db.exec("update stock set qty = :q where store_id = :s and product_id = :p", "q", now, "s", store, "p", product);
-        record(store, product, type, delta, now, unitCost, ref, note, Once.at());
+        record(store, product, type, delta, now, unitCost, ref, note, Once.at(), null);
         return delta;
     }
 
-    private void record(UUID store, UUID product, String type, BigDecimal delta, BigDecimal after, BigDecimal cost, UUID ref, String note, Instant at) {
+    private void record(UUID store, UUID product, String type, BigDecimal delta, BigDecimal after, BigDecimal cost, UUID ref, String note, Instant at, LocalDate expiry) {
         db.exec("""
-                insert into stock_movements (store_id, product_id, type, qty, qty_after, unit_cost, ref_id, note, user_id, created_at)
-                values (:s, :p, :t, :q, :a, :c, :r, :n, :u, :at)""", "s", store, "p", product, "t", type, "q", delta, "a", after,
-                "c", Money.nz(cost), "r", ref, "n", note, "u", Ctx.user().id(), "at", at);
+                insert into stock_movements (store_id, product_id, type, qty, qty_after, unit_cost, ref_id, note, user_id, created_at, expiry_date)
+                values (:s, :p, :t, :q, :a, :c, :r, :n, :u, :at, :e)""", "s", store, "p", product, "t", type, "q", delta, "a", after,
+                "c", Money.nz(cost), "r", ref, "n", note, "u", Ctx.user().id(), "at", at, "e", expiry);
     }
 }

@@ -29,7 +29,7 @@ class _Import extends StatefulWidget {
 }
 
 class _ImportState extends State<_Import> with Busy {
-  final store = session.store, across = ScrollController(), recent = Q();
+  final store = session.store, recent = Q();
   String file = '', stock = 'new', key = newId();
   String? err;
   List<Sheet> sheets = [];
@@ -53,7 +53,6 @@ class _ImportState extends State<_Import> with Busy {
 
   @override
   void dispose() {
-    across.dispose();
     recent.dispose();
     super.dispose();
   }
@@ -178,7 +177,7 @@ class _ImportState extends State<_Import> with Busy {
       ]),
       if (sheets.length > 1) Sel('Fleta', '$at', [for (final (i, s) in sheets.indexed) ('$i', '${s.name.isEmpty ? 'Fleta ${i + 1}' : s.name} (${s.rows.length} rreshta)')], (v) => setState(() => show(int.parse(v)))),
       const Text('1. Shtypni numrin e rreshtit ku është produkti i parë.   2. Mbi secilën kolonë zgjidhni çka është.'),
-      _grid(),
+      SheetGrid(sheet, start: map.start, cols: map.cols, fields: kFields, without: without, onStart: (n) => change(() => map.start = n), onCol: (i, f) => change(() => map.choose(i, f))),
       Wrap(spacing: 14, runSpacing: 12, children: [
         for (final w in [
           if (map.at('salePrice') != null) vat('salePrice', map.saleNet, (v) => map.saleNet = v),
@@ -207,9 +206,33 @@ class _ImportState extends State<_Import> with Busy {
       ],
     ]);
   }
+}
 
-  Widget _grid() {
-    final p = context.p, w = sheet.width, from = map.start > 25 ? map.start - 25 : 0, count = (sheet.rows.length - from).clamp(0, 200);
+/// Skedari si tabelë: shtypet rreshti i parë dhe mbi secilën kolonë zgjidhet çka është.
+class SheetGrid extends StatefulWidget {
+  const SheetGrid(this.sheet, {super.key, required this.start, required this.cols, required this.fields, required this.onStart, required this.onCol, this.without = const {}});
+  final Sheet sheet;
+  final int start;
+  final List<String?> cols;
+  final Map<String, String> fields;
+  final Set<int> without;
+  final void Function(int row) onStart;
+  final void Function(int col, String? field) onCol;
+  @override
+  State<SheetGrid> createState() => _SheetGridState();
+}
+
+class _SheetGridState extends State<SheetGrid> {
+  final across = ScrollController();
+  @override
+  void dispose() {
+    across.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p, sheet = widget.sheet, w = sheet.width, start = widget.start, cols = widget.cols, from = start > 25 ? start - 25 : 0, count = (sheet.rows.length - from).clamp(0, 200);
     const cell = 148.0, number = 54.0;
     return Container(
       height: 330, decoration: BoxDecoration(border: Border.all(color: p.line), borderRadius: BorderRadius.circular(10)), clipBehavior: Clip.antiAlias,
@@ -225,24 +248,24 @@ class _ImportState extends State<_Import> with Busy {
                 child: Row(children: [
                   const SizedBox(width: number),
                   for (var i = 0; i < w; i++)
-                    Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: SizedBox(width: cell - 8, child: Sel('Kolona ${i + 1}', map.cols[i] ?? '', [('', 'Mos e merr'), for (final f in kFields.entries) (f.key, f.value)], (v) => change(() => map.choose(i, v.isEmpty ? null : v)), bare: true))),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: SizedBox(width: cell - 8, child: Sel('Kolona ${i + 1}', cols[i] ?? '', [('', 'Mos e merr'), for (final f in widget.fields.entries) (f.key, f.value)], (v) => widget.onCol(i, v.isEmpty ? null : v), bare: true))),
                 ]),
               ),
               Expanded(
                 child: ListView.builder(
-                  key: ValueKey('$at:$from'), itemCount: count, itemExtent: 34,
+                  key: ValueKey('${identityHashCode(sheet)}:$from'), itemCount: count, itemExtent: 34,
                   itemBuilder: (_, k) {
-                    final n = from + k, r = sheet.rows[n], first = n == map.start, off = n < map.start || without.contains(n + 1);
+                    final n = from + k, r = sheet.rows[n], first = n == start, off = n < start || widget.without.contains(n + 1);
                     return Container(
                       color: first ? p.goodBg : off ? p.sunk : null,
                       child: Row(children: [
                         InkWell(
                           key: ValueKey('rreshti:${n + 1}'),
-                          onTap: () => change(() => map.start = n),
+                          onTap: () => widget.onStart(n),
                           child: Container(width: number, height: 34, alignment: Alignment.center, color: first ? p.brand : null, child: Text('${n + 1}', semanticsLabel: 'Fillo te rreshti ${n + 1}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: first ? p.brandInk : p.muted))),
                         ),
                         for (var i = 0; i < w; i++)
-                          SizedBox(width: cell, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Text(i < r.length ? cellText(r[i]) : '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: off || map.cols[i] == null ? p.muted : p.ink, fontWeight: !off && map.cols[i] != null ? FontWeight.w500 : null)))),
+                          SizedBox(width: cell, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Text(i < r.length ? cellText(r[i]) : '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: off || cols[i] == null ? p.muted : p.ink, fontWeight: !off && cols[i] != null ? FontWeight.w500 : null)))),
                       ]),
                     );
                   },

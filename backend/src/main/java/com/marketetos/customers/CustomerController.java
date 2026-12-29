@@ -39,7 +39,7 @@ public class CustomerController {
     @GetMapping
     public List<Db.Row> list() {
         return db.list("""
-                select c.id, c.name, c.phone, c.note, c.credit_limit, coalesce(l.balance, 0) as balance, l.last_payment
+                select c.id, c.name, c.phone, c.note, c.credit_limit, c.reminded_at, coalesce(l.balance, 0) as balance, l.last_payment
                 from customers c left join (select customer_id, sum(amount) as balance, max(created_at) filter (where type = 'payment') as last_payment from customer_ledger group by customer_id) l
                   on l.customer_id = c.id where c.active order by coalesce(l.balance, 0) desc, c.name""");
     }
@@ -47,7 +47,7 @@ public class CustomerController {
     @Access(Perm.CUSTOMERS)
     @GetMapping("/{id}")
     public Map<String, Object> detail(@PathVariable UUID id) {
-        var out = new LinkedHashMap<String, Object>(db.one("select id, name, phone, note, credit_limit from customers where id = :id", "id", id));
+        var out = new LinkedHashMap<String, Object>(db.one("select id, name, phone, note, credit_limit, reminded_at from customers where id = :id", "id", id));
         out.put("balance", sales.balance(id));
         out.put("ledger", db.list("select l.id, l.type, l.amount, l.method, l.note, l.ref_id, l.created_at, u.full_name as user_name from customer_ledger l join users u on u.id = l.user_id where l.customer_id = :id order by l.id desc limit 300", "id", id));
         return out;
@@ -80,6 +80,15 @@ public class CustomerController {
         if (sales.balance(id).signum() != 0) throw ApiException.conflict("Klienti ka borxh të hapur.");
         var c = db.one("update customers set active = false where id = :id returning name", "id", id);
         audit.log("customer.delete", null, id, "Fshiu klientin " + c.str("name"));
+        return Map.of("ok", true);
+    }
+
+    /** Kujtesa u hap në WhatsApp, Viber ose SMS; a u dërgua vërtet, programi nuk e di. */
+    @Access(Perm.CUSTOMERS)
+    @PostMapping("/{id}/reminded")
+    public Map<String, Object> reminded(@PathVariable UUID id) {
+        var c = db.one("update customers set reminded_at = :at where id = :id returning name", "at", Once.at(), "id", id);
+        audit.log("customer.remind", null, id, "Kujtesë borxhi për " + c.str("name"));
         return Map.of("ok", true);
     }
 

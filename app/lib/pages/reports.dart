@@ -9,6 +9,8 @@ import '../core/session.dart';
 import '../files.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'care.dart';
+import 'edi.dart';
 
 class ReportsPage extends StatefulWidget {
   const ReportsPage({super.key});
@@ -38,12 +40,12 @@ class _ReportsPageState extends State<ReportsPage> with Queries, Wishes {
     if (tab == 'year') year.use('/reports/year${qs({'storeId': session.storeId, 'year': y})}');
     if (tab == 'dead') dead.use('/reports/dead-stock${qs({'storeId': session.storeId, 'days': days})}');
     return PageBody(title: 'Raportet', onRefresh: switch (tab) { 'dead' => dead.reload, 'year' => year.reload, _ => sales.reload }, children: [
-      Seg(tab, const [('sales', 'Shitjet'), ('year', 'Viti'), ('dead', 'Malli që nuk lëviz')], (v) => setState(() => tab = v)),
+      Seg(tab, [('sales', 'Shitjet'), ('year', 'Viti'), ('dead', 'Malli që nuk lëviz'), if (session.can('audit.view')) ('care', 'Punëtorët'), if (costs) ('saved', 'Kursimet')], (v) => setState(() => tab = v)),
       if (tab == 'sales') ...[
         Wrap(spacing: 10, runSpacing: 10, children: [PeriodPicker(p, (v) => setState(() => p = v)), SizedBox(width: 170, child: Sel('Grupimi', group, const [('day', 'Sipas ditëve'), ('week', 'Sipas javëve'), ('month', 'Sipas muajve'), ('year', 'Sipas viteve')], (v) => setState(() => group = v), bare: true))]),
-        if (costs) Align(alignment: Alignment.centerLeft, child: Btn('Skedari për kontabilistin (Excel)', export, icon: LucideIcons.fileSpreadsheet, busy: busyFile)),
+        if (costs) Wrap(spacing: 9, runSpacing: 9, children: [Btn('Skedari për kontabilistin (Excel)', export, icon: LucideIcons.fileSpreadsheet, busy: busyFile), Btn('Librat për EDI', () => ediBooks(context), icon: LucideIcons.landmark)]),
         Load(sales, () => _sales(sales.row!)),
-      ] else if (tab == 'year') ...[
+      ] else if (tab == 'care') const CareTab() else if (tab == 'saved') const SavedTab() else if (tab == 'year') ...[
         SizedBox(width: 150, child: Sel('Viti', '$y', [for (var x = DateTime.now().year; x >= DateTime.now().year - 6; x--) ('$x', 'Viti $x')], (v) => setState(() => y = int.parse(v)), bare: true)),
         Load(year, () => _year(year.row!)),
       ] else ...[

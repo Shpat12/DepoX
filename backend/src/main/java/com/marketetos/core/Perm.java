@@ -25,6 +25,7 @@ public enum Perm {
     EXPENSES("expenses.manage", "Financat", "Regjistron shpenzime"),
     REPORTS("reports.view", "Financat", "Sheh raportet dhe statistikat"),
     STAFF("staff.manage", "Administrimi", "Menaxhon punëtorët dhe privilegjet"),
+    PAY("staff.pay", "Administrimi", "Sheh orët e punës, rrogat dhe paradhëniet"),
     AUDIT("audit.view", "Administrimi", "Sheh historinë e aktiviteteve"),
     SETTINGS("settings.manage", "Administrimi", "Ndryshon cilësimet e marketit");
 

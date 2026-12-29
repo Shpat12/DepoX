@@ -1800,4 +1800,438 @@ class ApiTest {
         assertEquals(m.product, r.get(0).get("items").get(0).get("productId").asString());
         m.staff("ark", List.of("pos.sell")).get("/sales/recent").fails(403);
     }
+
+    // ───────────── Paraja, humbjet, lehtësimet, punëtorët ─────────────
+    private static String id() { return UUID.randomUUID().toString(); }
+    private static final java.time.ZoneId ZONE = java.time.ZoneId.of("Europe/Belgrade");
+    private String supplier(Market m, String name, Object... more) {
+        var b = new HashMap<String, Object>(Map.of("name", name));
+        for (int i = 0; i < more.length; i += 2) b.put((String) more[i], more[i + 1]);
+        return m.owner.post("/supply/suppliers", b).ok().get("id").asString();
+    }
+    private Map<String, Object> bill(Market m, String supplier, String product, Object qty, Object cost, Object... more) {
+        var b = new HashMap<String, Object>(Map.of("id", id(), "storeId", m.store, "supplierId", supplier, "items", List.of(Map.of("productId", product, "qty", qty, "unitCost", cost))));
+        for (int i = 0; i < more.length; i += 2) b.put((String) more[i], more[i + 1]);
+        return b;
+    }
+    private BigDecimal debt(Market m, String supplier) {
+        for (JsonNode s : m.owner.get("/supply/suppliers").ok()) if (s.get("id").asString().equals(supplier)) return s.get("debt").decimalValue();
+        throw new AssertionError();
+    }
+
+    @Test
+    void repeatingBillsAskEachMonthOnceAndCountInTheWeek() {
+        Market m = new Market();
+        LocalDate now = LocalDate.now(ZONE);
+        String rent = id();
+        var rule = new HashMap<String, Object>(Map.of("id", rent, "storeId", m.store, "category", "Qiraja", "amount", 300, "day", 31, "every", 1, "startsOn", now.withDayOfMonth(1).minusMonths(2).toString()));
+        m.owner.post("/expenses/recurring", rule).ok();
+        m.owner.post("/expenses/recurring", rule).ok(); // ridërgim
+        var list = m.owner.get("/expenses/recurring").ok();
+        assertEquals(1, list.size());
+        // Data 31 te muaji i shkurtër është dita e fundit e tij.
+        LocalDate first = now.withDayOfMonth(1).minusMonths(2), due = first.plusMonths(1).minusDays(1);
+        assertEquals(due.toString(), list.get(0).get("due").asString());
+        int late = list.get(0).get("late").asInt();
+        assertEquals(2, late);
+
+        var pay = new HashMap<String, Object>(Map.of("id", id(), "storeId", m.store, "category", "Qiraja", "amount", 310.5, "method", "till", "registerId", m.register, "recurringId", rent, "forMonth", first.toString()));
+        m.owner.post("/expenses", pay).ok();
+        m.owner.post("/expenses", pay).ok();
+        eq("-260.5", m.expected());
+        pay.put("id", id());
+        assertTrue(m.owner.post("/expenses", pay).fails(409).body().get("message").asString().contains("paguar tashmë"));
+        assertEquals(first.plusMonths(1).toString(), m.owner.get("/expenses/recurring").ok().get(0).get("month").asString());
+        // Fshirja e pagesës e hap përsëri muajin.
+        String paid = m.owner.get("/expenses?from=" + now.minusDays(1) + "&to=" + now).ok().get(0).get("id").asString();
+        m.owner.call("DELETE", "/expenses/" + paid, null).ok();
+        assertEquals(first.toString(), m.owner.get("/expenses/recurring").ok().get(0).get("month").asString());
+        eq("50", m.expected());
+        m.owner.post("/expenses/recurring/" + rent + "/skip", Map.of("month", first.toString())).ok();
+        m.owner.post("/expenses/recurring/" + rent + "/skip", Map.of("month", first.toString())).ok();
+        assertEquals(first.plusMonths(1).toString(), m.owner.get("/expenses/recurring").ok().get(0).get("month").asString());
+
+        String s = supplier(m, "Distributori A");
+        m.owner.post("/supply/purchases", bill(m, s, m.product, 10, 6, "dueDate", now.plusDays(7).toString())).ok();
+        m.owner.post("/supply/purchases", bill(m, s, m.product, 10, 7, "dueDate", now.plusDays(8).toString())).ok();
+        m.owner.post("/supply/purchases", bill(m, s, m.product, 1, 9)).ok();
+        var w = m.owner.get("/reports/week").ok();
+        BigDecimal bills = BigDecimal.ZERO;
+        int seen = 0;
+        for (JsonNode r : w.get("rows")) if (r.get("kind").asString().equals("supplier")) { eq("60", r.get("amount").decimalValue()); seen++; } else bills = bills.add(r.get("amount").decimalValue());
+        assertEquals(1, seen);
+        eq(bills.add(new BigDecimal(60)).toPlainString(), w.get("total").decimalValue());
+        assertTrue(bills.compareTo(new BigDecimal(300)) >= 0);
+        eq("9", w.get("undated").decimalValue());
+        eq("50", w.get("cash").decimalValue());
+        assertEquals(w.get("total").decimalValue(), m.owner.get("/dashboard").ok().get("week").get("total").decimalValue());
+        // Secili sheh vetëm pjesën e vet.
+        var spender = m.staff("shp", List.of("expenses.manage")).get("/reports/week").ok();
+        assertTrue(spender.get("undated") == null && spender.get("cash") == null);
+        for (JsonNode r : spender.get("rows")) assertEquals("expense", r.get("kind").asString());
+        for (JsonNode r : m.staff("pag", List.of("supply.pay")).get("/reports/week").ok().get("rows")) assertEquals("supplier", r.get("kind").asString());
+
+        rule.putAll(Map.of("amount", 350, "day", 5, "every", 12));
+        m.owner.put("/expenses/recurring/" + rent, rule).ok();
+        eq("350", m.owner.get("/expenses/recurring").ok().get(0).get("amount").decimalValue());
+        rule.put("every", 5);
+        m.owner.put("/expenses/recurring/" + rent, rule).fails(400);
+        rule.putAll(Map.of("every", 1, "day", 32));
+        m.owner.put("/expenses/recurring/" + rent, rule).fails(400);
+        m.owner.call("DELETE", "/expenses/recurring/" + rent, null).ok();
+        assertEquals(0, m.owner.get("/expenses/recurring").ok().size());
+        // Marketi tjetër as nuk e sheh, as nuk e paguan.
+        Market other = new Market();
+        other.owner.put("/expenses/recurring/" + rent, rule).fails(400);
+        rule.putAll(Map.of("day", 3));
+        other.owner.put("/expenses/recurring/" + rent, rule).fails(404);
+        var foreign = new HashMap<>(pay);
+        foreign.putAll(Map.of("id", id(), "storeId", other.store, "method", "bank", "forMonth", now.withDayOfMonth(1).toString()));
+        other.owner.post("/expenses", foreign).fails(404);
+    }
+
+    @Test
+    void goodsGoBackToTheSupplierAndTheDebtFalls() {
+        Market m = new Market();
+        LocalDate now = LocalDate.now(ZONE);
+        String s = supplier(m, "Kthimi"), other = supplier(m, "Tjetri");
+        m.owner.post("/supply/purchases", bill(m, s, m.product, 10, 2, "invoiceNumber", "A1", "dueDate", now.minusDays(1).toString())).ok();
+        eq("20", m.stock());
+        eq("20", debt(m, s));
+        var back = new HashMap<String, Object>(Map.of("id", id(), "storeId", m.store, "supplierId", s, "items", List.of(Map.of("productId", m.product, "qty", 3, "unitCost", 2)), "reason", "Skadon", "fromDebt", 6));
+        m.owner.post("/supply/returns", back).ok();
+        m.owner.post("/supply/returns", back).ok(); // ridërgim
+        eq("17", m.stock());
+        eq("14", debt(m, s));
+        var detail = m.owner.get("/supply/suppliers/" + s).ok();
+        assertEquals("return", detail.get("payments").get(0).get("method").asString());
+        eq("6", detail.get("purchases").get(0).get("paid").decimalValue());
+        // Kthimi nuk është humbje malli dhe nuk e ndryshon fitimin.
+        String range = "?from=" + now + "&to=" + now;
+        eq("0", m.owner.get("/reports/finance" + range).ok().get("losses").decimalValue());
+        // Më shumë se borxhi: pjesa tjetër me para, në arkë.
+        back.putAll(Map.of("id", id(), "items", List.of(Map.of("productId", m.product, "qty", 8, "unitCost", 2)), "fromDebt", 16));
+        m.owner.post("/supply/returns", back).fails(409);
+        eq("17", m.stock());
+        eq("14", debt(m, s));
+        back.put("fromDebt", 14);
+        m.owner.post("/supply/returns", back).fails(400);
+        back.putAll(Map.of("method", "till", "registerId", m.register));
+        m.owner.post("/supply/returns", back).ok();
+        eq("9", m.stock());
+        eq("0", debt(m, s));
+        eq("52", m.expected());
+        back.putAll(Map.of("id", id(), "fromDebt", 17));
+        m.owner.post("/supply/returns", back).fails(400);
+        back.putAll(Map.of("id", id(), "fromDebt", 0, "items", List.of(Map.of("productId", m.product, "qty", 0, "unitCost", 2))));
+        m.owner.post("/supply/returns", back).fails(400);
+        var list = m.owner.get("/supply/returns" + range).ok();
+        assertEquals(2, list.size());
+        eq("16", list.get(0).get("total").decimalValue());
+        assertEquals(1, m.owner.get("/supply/returns/" + list.get(0).get("id").asString()).ok().get("items").size());
+        eq("22", m.owner.get("/reports/saved" + range).ok().get("returned").get("total").decimalValue());
+        // Pa internet: stoku dhe koha e vërtetë.
+        String at = java.time.Instant.now().minusSeconds(7200).toString();
+        back.putAll(Map.of("id", id(), "supplierId", other, "method", "bank", "items", List.of(Map.of("productId", m.product, "qty", "0.5", "unitCost", "1.3333"))));
+        back.remove("registerId");
+        m.owner.queued(id(), at, "/supply/returns", back).ok();
+        eq("8.5", m.stock());
+        eq("0.67", m.owner.get("/supply/returns?from=" + now.minusDays(1) + "&to=" + now).ok().valueStream().map(x -> x.get("total").decimalValue()).min(Comparator.naturalOrder()).orElseThrow());
+        m.staff("ark", List.of("pos.sell")).post("/supply/returns", back).fails(403);
+        new Market().owner.get("/supply/returns/" + list.get(0).get("id").asString()).fails(404);
+    }
+
+    @Test
+    void expiringGoodsNameTheirSupplier() {
+        Market m = new Market();
+        String s = supplier(m, "Kosi", "phone", "044 111 222");
+        m.owner.post("/supply/purchases", bill(m, s, m.product, 1, 1)).ok();
+        var in = bill(m, s, m.product, 5, 1);
+        in.put("items", List.of(Map.of("productId", m.product, "qty", 5, "unitCost", 1, "expiryDate", LocalDate.now(ZONE).plusDays(4).toString())));
+        m.owner.post("/supply/purchases", in).ok();
+        var x = m.owner.get("/stock/expiring?days=7").ok().get(0);
+        assertEquals("Kosi", x.get("supplier").asString());
+        assertEquals("044 111 222", x.get("supplierPhone").asString());
+        eq("1", x.get("unitCost").decimalValue());
+        assertNull(m.staff("stk", List.of("stock.view")).get("/stock/expiring?days=7").ok().get(0).get("unitCost"));
+        // Çka u kthye ose u hoq me atë skadencë nuk pritet më të skadojë, edhe kur stoku tjetër mbetet.
+        String day = LocalDate.now(ZONE).plusDays(4).toString();
+        m.owner.post("/supply/returns", Map.of("id", id(), "storeId", m.store, "supplierId", s, "items", List.of(Map.of("productId", m.product, "qty", 2, "unitCost", 1, "expiryDate", day)), "fromDebt", 2)).ok();
+        eq("3", m.owner.get("/stock/expiring?days=7").ok().get(0).get("qty").decimalValue());
+        m.owner.post("/stock/adjust", Map.of("storeId", m.store, "productId", m.product, "type", "waste", "qty", 3, "expiryDate", day)).ok();
+        assertEquals(0, m.owner.get("/stock/expiring?days=7").ok().size());
+        in.put("id", id());
+        m.owner.post("/supply/purchases", in).ok(); // malli i ri me të njëjtën datë shihet përsëri
+        eq("5", m.owner.get("/stock/expiring?days=7").ok().get(0).get("qty").decimalValue());
+    }
+
+    @Test
+    void fiveProductsADayStayTheSameAndShowWhatIsMissing() {
+        Market m = new Market();
+        var ids = new ArrayList<String>();
+        for (int i = 1; i <= 7; i++) ids.add(m.product("P" + i, "10", String.valueOf(i), "10"));
+        m.product("Pa stok", "99", "90", "0");
+        String url = "/stock/today?storeId=" + m.store;
+        var first = m.owner.get(url).ok();
+        assertEquals(List.of("P7", "P6", "P5", "P4", "P3"), first.valueStream().map(x -> x.get("name").asString()).toList());
+        // Shitjet e ditës nuk e ndryshojnë listën.
+        var sale = m.sale("1", "10", "cash", "10");
+        sale.put("items", List.of(Map.of("productId", ids.get(0), "qty", 9, "unitPrice", 10)));
+        sale.put("payments", List.of(Map.of("method", "cash", "amount", 90)));
+        m.owner.post("/sales", sale).ok();
+        assertEquals(first.toString(), m.owner.get(url).ok().toString());
+        m.owner.post("/stock/inventory", Map.of("storeId", m.store, "items", List.of(Map.of("productId", ids.get(6), "counted", 7), Map.of("productId", ids.get(5), "counted", 10)))).ok();
+        var after = m.owner.get(url).ok();
+        assertTrue(after.get(0).get("counted").asBoolean() && after.get(1).get("counted").asBoolean() && !after.get(2).get("counted").asBoolean());
+        eq("-3", after.get(0).get("diff").decimalValue());
+        eq("0", after.get(1).get("diff").decimalValue());
+        String day = LocalDate.now(ZONE).toString();
+        var saved = m.owner.get("/reports/saved?from=" + day + "&to=" + day).ok().get("missing");
+        eq("21", saved.get("total").decimalValue());
+        assertEquals(1, saved.get("count").asInt());
+        assertEquals(2, saved.get("counted").asInt());
+        // Nesër: të numëruarat e sotme vijnë të fundit.
+        db.exec("update count_lists set day = day - 1 where store_id = :s", "s", UUID.fromString(m.store));
+        assertEquals(List.of("P5", "P4", "P1", "P3", "P2"), m.owner.get(url).ok().valueStream().map(x -> x.get("name").asString()).sorted(Comparator.comparing((String n) -> List.of("P5", "P4", "P1", "P3", "P2").indexOf(n))).toList());
+        assertEquals(5, m.owner.get("/dashboard").ok().get("count").size());
+        m.staff("ark", List.of("stock.view")).get(url).fails(403);
+    }
+
+    @Test
+    void theCareReportShowsEachWorker() {
+        Market m = new Market();
+        Client a = m.staff("arta", List.of("pos.sell", "pos.discount", "sales.void", "sales.refund", "stock.adjust"));
+        String who = m.staffId("arta"), day = LocalDate.now(ZONE).toString(), range = "from=" + day + "&to=" + day;
+        var one = m.sale("2", "1.99", "cash", "3.98");
+        a.post("/sales", one).ok();
+        var less = m.sale("1", "1.99", "cash", "1.50");
+        less.put("items", List.of(Map.of("productId", m.product, "qty", 1, "unitPrice", "1.99", "discount", "0.49")));
+        a.post("/sales", less).ok();
+        a.post("/sales/" + one.get("id") + "/void", Map.of("reason", "Gabim")).ok();
+        var item = m.owner.get("/sales/" + less.get("id")).ok().get("items").get(0).get("id").asString();
+        a.post("/sales/" + less.get("id") + "/return", Map.of("id", id(), "method", "cash", "registerId", m.register, "restock", true, "reason", "I prishur", "items", List.of(Map.of("saleItemId", item, "qty", 1)))).ok();
+        a.post("/stock/adjust", Map.of("storeId", m.store, "productId", m.product, "type", "waste", "qty", 2, "note", "Thyer")).ok();
+        a.post("/shifts/" + m.shift + "/close", Map.of("countedCash", 40)).ok();
+        var rows = m.owner.get("/reports/staff?" + range).ok();
+        JsonNode r = rows.valueStream().filter(x -> x.get("id").asString().equals(who)).findFirst().orElseThrow();
+        for (var e : Map.of("sales", "1", "revenue", "1.50", "discounts", "1", "discounted", "0.49", "voids", "1", "voided", "3.98", "returns", "1", "returned", "1.50", "wrong", "1", "short", "-10").entrySet()) eq(e.getValue(), r.get(e.getKey()).decimalValue());
+        eq("2", r.get("wasted").decimalValue());
+        var events = m.owner.get("/reports/staff/" + who + "?" + range).ok();
+        assertEquals(Set.of("void", "return", "discount", "till", "waste"), new HashSet<>(events.valueStream().map(x -> x.get("kind").asString()).toList()));
+        a.get("/reports/staff?" + range).fails(403);
+        assertEquals(0, new Market().owner.get("/reports/staff/" + who + "?" + range).ok().size());
+    }
+
+    @Test
+    void hoursAndWagesAddUp() {
+        Market m = new Market();
+        Client a = m.staff("arta", List.of("pos.sell"));
+        String who = m.staffId("arta"), month = LocalDate.now(ZONE).withDayOfMonth(1).toString();
+        assertTrue(a.get("/staff/clock").ok().get("since").isNull());
+        a.post("/staff/clock", Map.of("id", id(), "in", false, "storeId", m.store)).fails(409);
+        var in = Map.of("id", id(), "in", true, "storeId", m.store);
+        a.post("/staff/clock", in).ok();
+        a.post("/staff/clock", Map.of("id", id(), "in", true, "storeId", m.store)).ok(); // pajisja e dytë: e njëjta hyrje
+        assertFalse(a.get("/staff/clock").ok().get("since").isNull());
+        db.exec("update work_hours set started_at = now() - interval '90 minutes' where user_id = :u", "u", UUID.fromString(who));
+        assertEquals(90, a.post("/staff/clock", Map.of("id", id(), "in", false, "storeId", m.store)).ok().get("minutes").asInt());
+
+        // Pronari shton dhe ndryshon orë; mbivendosja dhe e ardhmja nuk pranohen.
+        var from = java.time.ZonedDateTime.now(ZONE).minusDays(40).withHour(8).withMinute(0).withSecond(0).withNano(0);
+        var h = new HashMap<String, Object>(Map.of("id", id(), "userId", who, "storeId", m.store, "startedAt", from.toInstant().toString(), "endedAt", from.plusHours(8).toInstant().toString()));
+        m.owner.post("/staff/hours", h).ok();
+        m.owner.post("/staff/hours", h).ok();
+        var bad = new HashMap<>(h);
+        bad.put("id", id());
+        m.owner.post("/staff/hours", bad).fails(409);
+        bad.putAll(Map.of("startedAt", from.plusHours(9).toInstant().toString(), "endedAt", from.plusHours(8).toInstant().toString()));
+        m.owner.post("/staff/hours", bad).fails(400);
+        bad.putAll(Map.of("startedAt", java.time.Instant.now().toString(), "endedAt", java.time.Instant.now().plusSeconds(3600).toString()));
+        m.owner.post("/staff/hours", bad).fails(400);
+        bad.putAll(Map.of("startedAt", from.minusHours(30).toInstant().toString(), "endedAt", from.minusHours(1).toInstant().toString()));
+        m.owner.post("/staff/hours", bad).fails(400);
+        String old = from.toLocalDate().withDayOfMonth(1).toString();
+        assertEquals(480, one(m.owner.get("/staff/pay?month=" + old).ok(), who).get("minutes").asInt());
+        h.put("endedAt", from.plusMinutes(470).toInstant().toString());
+        m.owner.put("/staff/hours/" + h.get("id"), h).ok();
+        m.owner.put("/staff/" + who + "/pay", Map.of("kind", "hour", "amount", 3.5)).ok();
+        eq("27.42", one(m.owner.get("/staff/pay?month=" + old).ok(), who).get("due").decimalValue()); // 7,8333 orë × 3,50
+
+        m.owner.put("/staff/" + who + "/pay", Map.of("kind", "month", "amount", 500)).ok();
+        var adv = new HashMap<String, Object>(Map.of("id", id(), "storeId", m.store, "category", "x", "amount", 100, "method", "till", "registerId", m.register, "staffId", who, "staffKind", "advance", "forMonth", month));
+        m.owner.post("/expenses", adv).ok();
+        m.owner.post("/expenses", adv).ok();
+        eq("-50", m.expected());
+        var row = one(m.owner.get("/staff/pay?month=" + month).ok(), who);
+        eq("400", row.get("left").decimalValue());
+        eq("100", row.get("advance").decimalValue());
+        String day = LocalDate.now(ZONE).toString();
+        var spent = m.owner.get("/expenses?from=" + day + "&to=" + day).ok().get(0);
+        assertEquals("Pagat", spent.get("category").asString());
+        assertTrue(spent.get("note").asString().startsWith("Paradhënie: arta"));
+        eq("100", m.owner.get("/reports/finance?from=" + day + "&to=" + day).ok().get("expensesTotal").decimalValue());
+        assertEquals(1, m.owner.get("/staff/" + who + "/hours?month=" + month).ok().get("payments").size());
+        // Rrogat nuk i sheh dhe nuk i shënon askush pa të drejtën e vet.
+        Client fin = m.staff("fin", List.of("expenses.manage", "staff.manage"));
+        fin.get("/staff/pay?month=" + month).fails(403);
+        adv.put("id", id());
+        fin.post("/expenses", adv).fails(403);
+        fin.call("DELETE", "/expenses/" + spent.get("id").asString(), null).fails(403);
+        a.get("/staff/" + who + "/hours?month=" + month).fails(403);
+        m.owner.put("/staff/" + who + "/pay", Map.of()).ok();
+        assertNull(one(m.owner.get("/staff/pay?month=" + month).ok(), who).get("due"));
+        m.owner.call("DELETE", "/staff/hours/" + h.get("id"), null).ok();
+        assertEquals(0, one(m.owner.get("/staff/pay?month=" + old).ok(), who).get("minutes").asInt());
+        new Market().owner.get("/staff/" + who + "/hours?month=" + month).fails(404);
+
+        // Hyrja dhe dalja pa internet mbajnë orën e vërtetë.
+        var now = java.time.Instant.now();
+        a.queued(id(), now.minusSeconds(3000).toString(), "/staff/clock", Map.of("id", id(), "in", true, "storeId", m.store)).ok();
+        assertEquals(40, a.queued(id(), now.minusSeconds(600).toString(), "/staff/clock", Map.of("id", id(), "in", false, "storeId", m.store)).ok().get("minutes").asInt());
+    }
+    private static JsonNode one(JsonNode list, String id) { return list.valueStream().filter(x -> x.get("id").asString().equals(id)).findFirst().orElseThrow(); }
+
+    @Test
+    void peopleArriveWithTheirDebtsAndCanBeUndone() {
+        Market m = new Market();
+        m.owner.post("/customers", Map.of("name", "Agim  Berisha")).ok();
+        var rows = List.of(Map.of("name", "agim berisha", "debt", 5), Map.of("name", "Besa", "phone", "044 1", "debt", "12.5", "creditLimit", 50), Map.of("name", "Drita"), Map.of("name", "besa", "debt", 3));
+        var r = m.owner.post("/people-import", Map.of("kind", "customers", "storeId", m.store, "rows", rows)).ok();
+        assertEquals(2, r.get("created").asInt());
+        assertEquals(2, r.get("skipped").asInt());
+        eq("12.5", m.owner.get("/dashboard").ok().get("customerDebt").get("total").decimalValue());
+        String besa = m.owner.get("/customers").ok().get(0).get("id").asString();
+        m.owner.post("/customers/" + besa + "/payments", Map.of("id", id(), "amount", 2, "method", "bank")).ok();
+        m.owner.post("/customers/" + besa + "/reminded", Map.of()).ok();
+        assertFalse(m.owner.get("/customers/" + besa).ok().get("remindedAt").isNull());
+        String day = LocalDate.now(ZONE).toString();
+        eq("2", m.owner.get("/reports/saved?from=" + day + "&to=" + day).ok().get("collected").get("total").decimalValue());
+        var undo = m.owner.post("/people-import/" + r.get("id").asString() + "/undo", Map.of()).ok();
+        assertEquals(1, undo.get("removed").asInt());
+        assertEquals(1, undo.get("kept").asInt());
+        m.owner.post("/people-import/" + r.get("id").asString() + "/undo", Map.of()).fails(409);
+        assertEquals(2, m.owner.get("/customers").ok().size());
+
+        var s = m.owner.post("/people-import", Map.of("kind", "suppliers", "storeId", m.store, "rows", List.of(Map.of("name", "Firma A", "debt", 200, "taxNumber", "810000001"), Map.of("name", "Firma B", "debt", 70)))).ok();
+        eq("270", s.get("debt").decimalValue());
+        String a = null;
+        for (JsonNode x : m.owner.get("/supply/suppliers").ok()) if (x.get("name").asString().equals("Firma A")) a = x.get("id").asString();
+        eq("200", debt(m, a));
+        // Borxhi i vjetër nuk është blerje e këtij muaji.
+        eq("0", m.owner.get("/reports/finance?from=" + day + "&to=" + day).ok().get("purchases").get("total").decimalValue());
+        assertEquals(0, m.owner.get("/supply/purchases?from=" + day + "&to=" + day).ok().size());
+        eq("270", m.owner.get("/reports/week").ok().get("undated").decimalValue());
+        m.owner.post("/supply/payments", Map.of("id", id(), "supplierId", a, "storeId", m.store, "amount", 50, "method", "bank")).ok();
+        var back = m.owner.post("/people-import/" + s.get("id").asString() + "/undo", Map.of()).ok();
+        assertEquals(1, back.get("removed").asInt());
+        eq("150", m.owner.get("/dashboard").ok().get("supplierDebt").get("total").decimalValue());
+        m.owner.get("/people-import?kind=suppliers").ok();
+        m.owner.get("/people-import?kind=users").fails(400);
+        Client c = m.staff("kli", List.of("customers.manage"));
+        c.post("/people-import", Map.of("kind", "suppliers", "storeId", m.store, "rows", List.of(Map.of("name", "X")))).fails(403);
+        c.post("/people-import", Map.of("kind", "customers", "storeId", m.store, "rows", List.of(Map.of("name", " ")))).fails(400);
+        new Market().owner.post("/people-import/" + s.get("id").asString() + "/undo", Map.of()).fails(404);
+    }
+
+    /** Qelizat e fletës së parë: «B4» → vlera, dhe formula kur ka. */
+    private Map<String, String> cells(Client c, String path) throws Exception {
+        var r = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path)).header("Authorization", "Bearer " + c.token).build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, r.statusCode(), () -> new String(r.body()));
+        var out = new HashMap<String, String>();
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(r.body()))) {
+            for (var e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                assertNotEquals("xl/calcChain.xml", e.getName());
+                if (!e.getName().endsWith(".xml") && !e.getName().endsWith(".rels")) continue;
+                var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new java.io.ByteArrayInputStream(zip.readAllBytes()));
+                if (!e.getName().equals("xl/worksheets/sheet1.xml")) continue;
+                var l = doc.getElementsByTagName("c");
+                for (int i = 0; i < l.getLength(); i++) {
+                    var x = (org.w3c.dom.Element) l.item(i);
+                    var v = x.getElementsByTagName(x.getAttribute("t").equals("inlineStr") ? "t" : "v");
+                    if (v.getLength() > 0) out.put(x.getAttribute("r"), v.item(0).getTextContent());
+                    if (x.getElementsByTagName("f").getLength() > 0) out.put("f:" + x.getAttribute("r"), x.getElementsByTagName("f").item(0).getTextContent());
+                }
+            }
+        }
+        return out;
+    }
+
+    @Test
+    void theEdiBooksFillTheOfficialSample() throws Exception {
+        Market m = new Market();
+        LocalDate now = LocalDate.now(ZONE);
+        String month = now.withDayOfMonth(1).toString(), day = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy").format(now);
+        var empty = cells(m.owner, "/reports/edi?book=purchases&month=" + month);
+        assertEquals("0", empty.get("E4"));
+        assertEquals("0", empty.get("AC4"));
+        String bread = m.owner.post("/products", Map.of("name", "Bukë", "unit", "copë", "salePrice", 1.08, "costPrice", 0.54, "vatRate", 8, "storeId", m.store, "initialStock", 100)).ok().get("id").asString();
+        String news = m.owner.post("/products", Map.of("name", "Gazeta", "unit", "copë", "salePrice", 1, "costPrice", 0.5, "vatRate", 0, "storeId", m.store, "initialStock", 100)).ok().get("id").asString();
+        var sale = m.sale("1", "1.18", "cash", "1.18");
+        sale.put("items", List.of(Map.of("productId", m.product, "qty", 10, "unitPrice", 1.18), Map.of("productId", bread, "qty", 5, "unitPrice", 1.08), Map.of("productId", news, "qty", 3, "unitPrice", 1)));
+        sale.put("payments", List.of(Map.of("method", "cash", "amount", "20.20")));
+        m.owner.post("/sales", sale).ok();
+        String vat = supplier(m, "Me TVSH <&>", "taxNumber", "810000001", "vatNumber", "330000001"), plain = supplier(m, "Pa TVSH", "taxNumber", "123");
+        var b = bill(m, vat, m.product, 1, 1, "invoiceNumber", "F-1");
+        b.put("items", List.of(Map.of("productId", m.product, "qty", 10, "unitCost", "1.18"), Map.of("productId", bread, "qty", 10, "unitCost", "0.54")));
+        m.owner.post("/supply/purchases", b).ok();
+        m.owner.post("/supply/purchases", bill(m, plain, m.product, 2, "1.18")).ok();
+        m.owner.post("/supply/returns", Map.of("id", id(), "storeId", m.store, "supplierId", vat, "items", List.of(Map.of("productId", m.product, "qty", 5, "unitCost", "1.18")), "fromDebt", "5.90")).ok();
+
+        var s = cells(m.owner, "/reports/edi?book=sales&month=" + month);
+        assertEquals("[12]", heads("libri-i-shitjes", "M3"));
+        assertEquals(day, s.get("B4"));
+        assertEquals("1", s.get("E4"));
+        eq("3.00", new BigDecimal(s.get("G4")));
+        eq("10.00", new BigDecimal(s.get("M4")));
+        eq("5.00", new BigDecimal(s.get("S4")));
+        assertEquals("(M4+N4+O4+P4+Q4)*18%", s.get("f:R4"));
+        eq("2.20", new BigDecimal(s.get("X4"))); // 1,80 + 0,40
+        assertEquals("810000001", s.get("E5"));
+        eq("5.00", new BigDecimal(s.get("N5")));
+        assertEquals("R5+W5", s.get("f:X5"));
+        assertNull(s.get("A6"));
+
+        var p = cells(m.owner, "/reports/edi?book=purchases&month=" + month);
+        assertEquals("Me TVSH <&>", p.get("D4"));
+        assertEquals("F-1", p.get("C4"));
+        assertEquals("330000001", p.get("F4"));
+        eq("10.00", new BigDecimal(p.get("M4")));
+        eq("5.00", new BigDecimal(p.get("V4")));
+        eq("2.20", new BigDecimal(p.get("AC4")));
+        eq("2.36", new BigDecimal(p.get("G5"))); // pa numër TVSH-je: pa të drejtë zbritjeje
+        assertNull(p.get("M5"));
+
+        var check = m.owner.get("/reports/edi/check?month=" + month).ok();
+        assertEquals(2, check.get("sales").asInt());
+        assertEquals(2, check.get("purchases").asInt());
+        assertTrue(check.get("problems").toString().contains("numri fiskal nuk është i rregullt"));
+        m.product("I huaj", "2", "1", "5");
+        db.exec("update sale_items set vat_rate = 20 where sale_id = :s and vat_rate = 18", "s", UUID.fromString((String) sale.get("id")));
+        m.owner.get("/reports/edi/check?month=" + month).fails(409);
+        m.owner.get("/reports/edi?book=x&month=" + month).fails(400);
+        db.exec("update businesses set vat_registered = false where id = :b", "b", UUID.fromString(m.businessId));
+        m.owner.get("/reports/edi/check?month=" + month).fails(409);
+    }
+
+    private String heads(String file, String cell) throws Exception {
+        try (var z = new java.util.zip.ZipInputStream(getClass().getResourceAsStream("/edi/" + file + ".xlsx"))) {
+            String shared = "", sheet = "";
+            for (var e = z.getNextEntry(); e != null; e = z.getNextEntry()) {
+                if (e.getName().equals("xl/sharedStrings.xml")) shared = new String(z.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                if (e.getName().equals("xl/worksheets/sheet1.xml")) sheet = new String(z.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            var x = java.util.regex.Pattern.compile("<c r=\"" + cell + "\"[^>]*><v>(\\d+)</v>").matcher(sheet);
+            assertTrue(x.find());
+            var all = java.util.regex.Pattern.compile("<si>.*?</si>", java.util.regex.Pattern.DOTALL).matcher(shared).results().map(r -> r.group().replaceAll("<[^>]+>", "")).toList();
+            return all.get(Integer.parseInt(x.group(1)));
+        }
+    }
+
+    /** Kopja e marketit i mban edhe pjesët e reja, dhe hapet në një server tjetër. */
+    @Test
+    void theNewPartsSurviveTheMarketCopy() throws Exception {
+        for (String t : List.of("recurring_expenses", "recurring_skips", "supplier_returns", "supplier_return_items", "work_hours", "staff_pay")) assertTrue(com.marketetos.copy.CopyTables.kept().contains(t), t);
+        var l = com.marketetos.copy.CopyTables.kept();
+        assertTrue(l.indexOf("recurring_expenses") < l.indexOf("expenses") && l.indexOf("supplier_returns") < l.indexOf("supplier_return_items"));
+    }
 }

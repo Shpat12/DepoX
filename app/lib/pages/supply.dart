@@ -14,7 +14,9 @@ import '../core/session.dart';
 import '../files.dart';
 import '../theme.dart';
 import '../ui.dart';
+import 'giveback.dart';
 import 'invoice.dart';
+import 'people.dart';
 import 'pos.dart' show byWeight, newId;
 import 'products.dart';
 import 'sales.dart';
@@ -68,6 +70,9 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
       case 'new':
         go('sup');
         supplierForm();
+      case 'back':
+        go('back');
+        giveBack(context, storeId: store.s('id'), supplier: of.s('id'), done: reload);
       case 'one':
         go('sup');
         if (sup.list.where((x) => x.s('id') == of.s('id')).firstOrNull case final s?) supplier(s);
@@ -92,8 +97,8 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
     if (tab == 'orders') orders.use('/supply/orders${qs({'storeId': session.storeId})}');
     if (tab == 'suggest') hints.use('/supply/suggestions${qs({'storeId': store.s('id'), 'days': days})}');
     return PageBody(title: 'Furnizimi', onRefresh: reload, actions: [if (manage) Btn('Prano mall', () => receive(), icon: LucideIcons.plus, kind: K.primary)], children: [
-      if (manage) Seg(tab, const [('buy', 'Pranimet'), ('orders', 'Porositë'), ('suggest', 'Çfarë duhet porositur'), ('sup', 'Distributorët dhe borxhet')], (v) => setState(() => tab = v)),
-      ...switch (tab) { 'buy' => _buys(), 'orders' => _orders(), 'suggest' => _suggest(), _ => _suppliers() },
+      if (manage) Seg(tab, const [('buy', 'Pranimet'), ('orders', 'Porositë'), ('suggest', 'Çfarë duhet porositur'), ('back', 'Kthimet'), ('sup', 'Distributorët dhe borxhet')], (v) => setState(() => tab = v)),
+      ...switch (tab) { 'buy' => _buys(), 'orders' => _orders(), 'suggest' => _suggest(), 'back' => const [ReturnsList()], _ => _suppliers() },
     ]);
   }
 
@@ -403,7 +408,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
     double sum(String k) => l.fold(0.0, (a, s) => a + s.n(k));
     return [
       Stats([Stat('Borxhi gjithsej', money(sum('debt'))), Stat('Me vonesë', money(sum('overdue')), bad: sum('overdue') > 0), Stat('Distributorë', l.length)]),
-      if (manage) Align(alignment: Alignment.centerLeft, child: Btn('Distributor i ri', supplierForm, icon: LucideIcons.plus)),
+      if (manage) Wrap(spacing: 9, runSpacing: 9, children: [Btn('Distributor i ri', supplierForm, icon: LucideIcons.plus), Btn('Importo', () => importPeople(context, 'suppliers', sup.reload), icon: LucideIcons.upload)]),
       Load(sup, () => Panel(flush: true, child: Tbl<J>(l, [
             Col('Distributori', (s) => two(s.s('name'), [s.s('contact'), s.s('phone')].where((x) => x.isNotEmpty).join(', '))), Col('Blerja e fundit', (s) => fmtDate(s.sn('lastPurchase')), hide: true),
             Col('Me vonesë', (s) => s.n('overdue') > 0 ? Amount(money(s.n('overdue')), color: context.p.bad) : '—', right: true, hide: true), Col('Borxhi', (s) => Amount(money(s.n('debt')), bold: true), right: true),
@@ -414,7 +419,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
   /// Kthen id-në e distributorit të ri, ose null kur dritarja mbyllet pa ruajtur.
   Future<String?> supplierForm([J? s, String name = '', String tax = '']) async {
     final key = newId();
-    const fields = [('name', 'Emri', true), ('contact', 'Personi kontaktues', false), ('phone', 'Telefoni', false), ('email', 'Email', false), ('taxNumber', 'Nr. fiskal (NUI)', false), ('address', 'Adresa', true), ('note', 'Shënim', true)];
+    const fields = [('name', 'Emri', true), ('contact', 'Personi kontaktues', false), ('phone', 'Telefoni', false), ('email', 'Email', false), ('taxNumber', 'Nr. fiskal (NUI)', false), ('vatNumber', 'Nr. i TVSH-së', false), ('address', 'Adresa', true), ('note', 'Shënim', true)];
     final c = {for (final f in fields) f.$1: ctl(s?.s(f.$1) ?? (f.$1 == 'name' ? name : f.$1 == 'taxNumber' ? tax : null))};
     String? made;
     await modal<void>(context, s?.s('name') ?? 'Distributor i ri', (m) => FormBox(onSave: () async {
@@ -475,6 +480,10 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
                   if (manage) Btn('Ndrysho të dhënat', () {
                     Navigator.pop(m);
                     supplierForm(now);
+                  }),
+                  if (manage) Btn('Kthe mall', () {
+                    Navigator.pop(m);
+                    giveBack(this.context, storeId: store.s('id'), supplier: s.s('id'), done: reload);
                   }),
                   if (payer && now.n('debt') > 0) Btn('Regjistro pagesë', () => pay(m, now, null, paid), kind: K.primary),
                 ]),
