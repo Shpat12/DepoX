@@ -1,6 +1,6 @@
 # Fatura tatimore për biznese
 
-**Gjendja, 29 dhjetor 2026: e ndërtuar dhe e provuar si versioni 1.9.0, e papublikuar.** Skicat e para: [fatura](skica/fatura-tatimore.png), [hapat](skica/fatura-hapat.png), [biznesi i ri në arkë](skica/fatura-biznes-i-ri.png), [bizneset](skica/fatura-bizneset.png), [fatura e muajit dhe profatura](skica/fatura-mujore-profatura.png). Ku është çka në kod: [HARTA.md](HARTA.md).
+**Gjendja, 29 dhjetor 2026: e ndërtuar, e provuar dhe e publikuar si versioni 1.9.0.** Skicat e para: [fatura](skica/fatura-tatimore.png), [hapat](skica/fatura-hapat.png), [biznesi i ri në arkë](skica/fatura-biznes-i-ri.png), [bizneset](skica/fatura-bizneset.png), [fatura e muajit dhe profatura](skica/fatura-mujore-profatura.png). Ku është çka në kod: [HARTA.md](HARTA.md).
 
 ## Çka thotë ligji
 | Burimi | Rregulli |
