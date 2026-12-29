@@ -63,7 +63,9 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | **Fatura e muajit, fletëdërgesa, malli pa u marrë** | `fatura`, `Api` |
 | **Profatura: ruajtja, çmimi i ofruar, pagesa para mallit** | `fatura`, `Api` |
 | **Faturat e papaguara, pagesa e pjesshme, kufiri 300 € me cash** | `fatura`, `Api` |
-| **A4, PDF, dërgimi, email-i vetëm te biznesi** | `papers_test`, `fatura`, `Api` |
+| **A4, PDF, email-i me PDF (me shërbim të rremë), vetëm te biznesi** | `papers_test`, `fatura`, `bizneset`, `Api` |
+| **Njoftimet në kryefaqe: vonesat, faturat që presin, lista e stokut; «Lësho të gjitha»; fshirja e biznesit** | `bizneset` |
+| **Paralajmërimet: distributori mbi 300 € dhe rroga me cash** | `bizneset` |
 | **Importi i klientëve, kujtesa me WhatsApp, Viber, SMS** | `njerezit`, `people_test`, `Api` |
 | Shpenzimet, lloji i ri, fshirja | `errors`, `mbetjet`, `Api` |
 | **Shpenzimet që përsëriten, kapërcimi i një muaji, paratë e javës** | `paraja`, `mbetjet`, `Api` (60 kalendarë të rastit) |
@@ -159,20 +161,20 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 |---|---|
 | Serveri (`Api`) | 83 nga 83 |
 | Aplikacioni pa ekran | 134, asnjë gabim |
-| Me klikime, në kompjuter dhe në madhësi telefoni | 22 prova, të gjitha kaluan në të dyja madhësitë, përveç kamerës (telefon) dhe përditësimit (kompjuter) |
+| Me klikime, në kompjuter dhe në madhësi telefoni | 23 prova, të gjitha kaluan në të dyja madhësitë, përveç kamerës (telefon) dhe përditësimit (kompjuter) |
 | Të drejtat (`drejtat`) | 26 përdorues, 91 faqe, 273 klikime: asnjë veprim që shihet por ndalohet |
 | 40 ditë, 5 markete (`simulo`), me faturat, notat e kreditit dhe faturat e muajit, edhe mbi vitin e ri | 12.618 shitje, 51.975 shifra të krahasuara, 0 gabime |
 | Sulmi | 41.191 kontrolle, 0 vrima |
 | Përditësimi nga 1.8.0 dhe 1.6.0 (`kalimi`) | mbi 2.300 rreshta të njëjtë; çdo veprim i padërguar arriti një herë; 0 humbje |
 | Aplikacioni 1.8.0 me serverin 1.9.0 | prova e plotë, rolet pa internet, gabimet njerëzore dhe kuponët fiskalë kaluan |
+| Serveri i vrarë 3 herë dhe databaza e ndalur 2 herë gjatë shitjeve (`rrëzimi`) | 818 shitje, asnjë e humbur, asnjë e dyfishtë |
+| 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.094 shitje, 249 shifra të krahasuara, asnjë gabim |
+| Ngarkesa me kuponë (`ngarkesa`) | 3.080 kuponë, secili një herë; 194 shitje në sekondë pa gabim |
 
-Nga 1.8.0, pjesë që 1.9.0 nuk i ka ndryshuar ose që provohen kur të ndërtohen instaluesit:
+Nga 1.8.0: provohen përsëri kur të ndërtohen instaluesit.
 
 | Prova | Rezultati |
 |---|---|
-| Serveri i vrarë 3 herë, databaza e ndalur 2 herë, disku plot (`rrëzimi`) | 1.508 shitje, asnjë e humbur, asnjë e dyfishtë |
-| 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.237 shitje, asnjë gabim |
-| Ngarkesa me kuponë (`ngarkesa`) | 3.080 kuponë, secili një herë |
 | Instaluesi i Windows-it, i instaluar dhe i klikuar në Windows | tri provat e plota kaluan |
 | APK-ja, dhe prova e plotë në emulator Android 14 | në rregull |
 | Paketa e serverit në Docker, dhe `perditeso.bat` në Windows | në rregull |
@@ -187,6 +189,7 @@ Gabimet që u gjetën dhe u rregulluan gjatë këtyre provave janë te historia 
 - Printer termik, skaner, peshore dhe kamerë e vërtetë.
 - Telefon i vërtetë: provat bëhen në madhësi telefoni, në kompjuter.
 - iPhone: nuk ka instalues.
+- Disku plot me 1.9.0 (kaloi te 1.8.0).
 - Printer A4 i vërtetë, dhe dërgimi i PDF-së me WhatsApp ose Viber nga një telefon i vërtetë.
 - Përditësimi nga 1.6.0 brenda programit me instaluesin e vërtetë të 1.8.0: provohet kur të publikohet.
 

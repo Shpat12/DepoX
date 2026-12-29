@@ -12,9 +12,12 @@ import 'hours.dart' show lastMonths;
 /// Libri i Shitjes dhe Libri i Blerjes, në mostrën e ATK-së.
 Future<void> ediBooks(BuildContext context) => modal<void>(context, 'Librat për EDI', (m) => const _Edi());
 
+/// Ora për këtë kujtesë; provat e zëvendësojnë.
+DateTime Function() stockClock = DateTime.now;
+
 /// Nga 31 dhjetori deri më 10 janar: dita e listës, kur nuk është nxjerrë ende në këtë pajisje.
 String? stockListDue() {
-  final n = DateTime.now(), y = n.month == 12 && n.day == 31 ? n.year : n.month == 1 && n.day <= 10 ? n.year - 1 : null;
+  final n = stockClock(), y = n.month == 12 && n.day == 31 ? n.year : n.month == 1 && n.day <= 10 ? n.year - 1 : null;
   return y == null || !session.can('reports.view') || !session.can('products.cost') || local.flag('stockList:${session.businessId}:$y') ? null : '$y-12-31';
 }
 
