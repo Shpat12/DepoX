@@ -62,7 +62,7 @@ const List<_Act> _acts = [
   (label: 'Klient i ri', words: 'shto', perms: ['customers.manage'], icon: LucideIcons.userPlus, page: 'customers', what: 'new'),
   (label: 'Biznes i ri', words: 'shto fature tatimore nui kompani', perms: ['customers.manage'], icon: LucideIcons.building, page: 'customers', what: 'firm'),
   (label: 'Faturat e muajit', words: 'fature tatimore biznes lesho presin', perms: ['customers.manage'], icon: LucideIcons.fileText, page: 'customers', what: 'waiting'),
-  (label: 'Lista e stokut (Excel)', words: 'inventar 31 dhjetor kontabilisti bilanci fundi i vitit', perms: ['products.cost'], icon: LucideIcons.fileSpreadsheet, page: 'reports', what: 'stock'),
+  (label: 'Lista e stokut (Excel)', words: '31 dhjetor kontabilisti bilanci fundi i vitit', perms: ['products.cost'], icon: LucideIcons.fileSpreadsheet, page: 'reports', what: 'stock'),
   (label: 'Distributor i ri', words: 'shto furnitor firme', perms: ['supply.manage'], icon: LucideIcons.building2, page: 'supply', what: 'new'),
   (label: 'Inventarizim, numëro stokun', words: 'inventar numerim', perms: ['stock.adjust'], icon: LucideIcons.clipboardCheck, page: 'stock', what: 'inv'),
 ];

@@ -98,6 +98,10 @@ def main():
             check(f'historia: {len(a)} rreshta', len(b) >= len(a), len(b))
         elif t == 'sessions':
             check(f'hyrjet: {len(a)}', len(a) == len(b), len(b))
+        elif t == 'program_log':  # versioni i ri shkruhet te historia: asgjë e vjetër nuk humb
+            check(f'versionet: {len(a)}', set(a) <= set(b), b)
+        elif t == 'audit_heads':  # vula ecën bashkë me rreshtin e ri; zinxhiri kontrollohet më poshtë
+            check('vula e historisë', all(json.loads(y)['no'] >= json.loads(x)['no'] for x, y in zip([x for x in a if x], [y for y in b if y])), b)
         elif a != b:
             lost, new = [x for x in a if x not in set(b)], [x for x in b if x not in set(a)]
             check(f'tabela {t}', False, f'{len(lost)} rreshta ndryshuan, p.sh. {lost[:1]} → {new[:1]}')
