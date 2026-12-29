@@ -14,6 +14,7 @@ import java.util.*;
 /** Lidhja me shërbimin e fiskalizimit të ATK-së. */
 @Component
 class Atk {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(Atk.class);
     private final AppProps props;
     private final ObjectMapper json;
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build();
@@ -26,7 +27,22 @@ class Atk {
     record Answer(int status, JsonNode body) {
         /** Një faqe interneti me 200 (p.sh. hyrja e një Wi-Fi-je ose «mirëmbajtje») nuk është pranim nga ATK-ja. */
         boolean ok() { return status / 100 == 2 && body != null && body.isObject() && !body.hasNonNull("error"); }
-        String text(String field) { return body == null || !body.hasNonNull(field) ? null : body.get(field).asString(); }
+        String text(String field) { return body == null || !body.isObject() || !body.hasNonNull(field) ? null : flat(body.get(field)); }
+
+        /** ATK-ja e shkruan arsyen si tekst, listë ose objekt; mblidhen tekstet, që të lexohet nga njeriu. */
+        private static String flat(JsonNode n) {
+            if (n.isValueNode()) return n.asString();
+            var parts = new ArrayList<String>();
+            for (JsonNode x : n) if (!x.isNull()) parts.add(flat(x));
+            String t = String.join(", ", parts);
+            return t.isBlank() ? n.toString() : t;
+        }
+
+        /** Çka tha ATK-ja për refuzimin, sado e shkruar ndryshe. */
+        String reason() {
+            for (String k : List.of("error", "errors", "message", "detail")) if (text(k) instanceof String t && !t.isBlank()) return t.length() > 300 ? t.substring(0, 300) : t;
+            return body != null && body.isString() && !body.asString().isBlank() ? body.asString() : "gabim " + status;
+        }
     }
 
     Answer post(String mode, String path, Object body, Duration limit) throws IOException, InterruptedException {
@@ -53,7 +69,10 @@ class Atk {
     private Answer ask(String mode, String path, Map<String, ?> body) {
         try {
             var r = post(mode, path, body, Duration.ofSeconds(15));
-            if (!r.ok()) throw ApiException.conflict("ATK-ja e refuzoi: " + Optional.ofNullable(r.text("error")).orElse("gabim " + r.status()));
+            if (!r.ok()) {
+                log.warn("ATK {} {}: përgjigja {}, {}", mode, path, r.status(), r.reason());
+                throw ApiException.conflict("ATK-ja e refuzoi: " + r.reason());
+            }
             return r;
         } catch (IOException e) {
             throw ApiException.conflict("ATK-ja nuk u arrit. Kontrolloni internetin e serverit dhe provoni përsëri.");
@@ -67,7 +86,7 @@ class Atk {
 
     Map<String, String> verify(String mode, Db.Row b, long branch, long pos) {
         var r = ask(mode, "/ca/verify/" + nui(b), Map.of("fiscalization_no", b.str("fiscalNo"), "pos_id", pos, "branch_id", branch, "application_id", b.get("fiscalAppId")));
-        if (r.text("business_name") == null || r.text("verification_code") == null) throw ApiException.conflict("Përgjigje e papritur nga ATK-ja.");
+        if (!r.body().path("business_name").isString() || r.text("verification_code") == null) throw ApiException.conflict("Përgjigje e papritur nga ATK-ja.");
         return Map.of("businessName", r.text("business_name"), "verificationCode", r.text("verification_code"));
     }
 

@@ -1315,7 +1315,8 @@ class ApiTest {
         final com.sun.net.httpserver.HttpServer atk;
         final List<String> got = Collections.synchronizedList(new ArrayList<>());
         volatile String answer = "{\"message\":\"ok\",\"transaction_id\":77}";
-        volatile int status = 200, delay = 0;
+        volatile int status = 200, delay = 0, caStatus = 400;
+        volatile String ca; // përgjigja e regjistrimit, kur nuk është e zakonshmja
         final com.marketetos.fiscal.FiscalSender sender = app.getBean(com.marketetos.fiscal.FiscalSender.class);
         long serial, seq = 0;
         final String pem;
@@ -1334,8 +1335,8 @@ class ApiTest {
             });
             atk.createContext("/ca/", x -> {
                 x.getRequestBody().readAllBytes();
-                byte[] out = (x.getRequestURI().getPath().contains("verify") ? "{\"business_name\":\"Prova\",\"verification_code\":\"K1\"}" : "{\"signed_certificate\":\"CERT\"}").getBytes();
-                x.sendResponseHeaders(200, out.length);
+                byte[] out = (ca != null ? ca : x.getRequestURI().getPath().contains("verify") ? "{\"business_name\":\"Prova\",\"verification_code\":\"K1\"}" : "{\"signed_certificate\":\"CERT\"}").getBytes();
+                x.sendResponseHeaders(ca == null ? 200 : caStatus, out.length);
                 x.getResponseBody().write(out);
                 x.close();
             });
@@ -2990,6 +2991,31 @@ class ApiTest {
             c.put("doc", "invoice");
             c.put("customerId", k);
             m.owner.post("/sales", c).fails(400); // ose kupon, ose faturë
+        }
+    }
+
+    /** ATK-ja e thotë gabimin në forma të ndryshme: pronari e lexon gjithmonë arsyen, kurrë «Ndodhi një gabim». */
+    @Test
+    void theRegistrationSaysWhatTheTaxOfficeSaid() throws Exception {
+        try (var f = new Fiscal("test")) {
+            String path = "/fiscal/registers/" + f.m.register + "/verify";
+            for (String[] x : new String[][]{{"400", "{\"error\":\"Nuk ekziston\"}", "Nuk ekziston"}, {"400", "{\"error\":{\"code\":7,\"message\":\"POS i panjohur\"}}", "POS i panjohur"}, {"422", "{\"error\":[\"NUI i gabuar\"]}", "NUI i gabuar"},
+                    {"422", "{\"errors\":{\"pos_id\":[\"i zënë\"]}}", "i zënë"}, {"404", "{\"message\":\"Biznesi mungon\"}", "Biznesi mungon"}, {"400", "{\"detail\":\"kod i gabuar\"}", "kod i gabuar"}, {"500", "<html>gabim</html>", "500"}, {"404", "", "404"}, {"400", "[]", "400"}, {"400", "\"tekst\"", "tekst"},
+                    {"200", "{\"business_name\":{\"a\":1}}", "papritur"}, {"200", "{}", "papritur"}, {"200", "null", "200"}, {"302", "", "302"}}) {
+                f.caStatus = Integer.parseInt(x[0]);
+                f.ca = x[1];
+                String said = f.m.owner.post(path, Map.of("pos", 1)).fails(409).body().get("message").asString();
+                assertTrue(said.contains(x[2]), x[1] + " → " + said);
+            }
+            // Edhe kuponi: arsyeja si objekt nuk e lë dërgimin pezull.
+            f.ca = null;
+            f.status = 400;
+            f.answer = "{\"error\":{\"code\":3,\"message\":\"Nënshkrimi i gabuar\"}}";
+            var sale = f.sale("test");
+            f.m.owner.post("/sales", sale).ok();
+            var r = f.send(sale);
+            assertEquals("failed", r.get("status").asString());
+            assertTrue(r.get("error").asString().contains("Nënshkrimi i gabuar"), "" + r);
         }
     }
 }
