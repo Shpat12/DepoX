@@ -28,7 +28,7 @@ class QueueItem {
   final String? error;
 
   /// Puna e arkës dërgohet nga kushdo që kyçet; veprimet e tjera vetëm nga ai që i bëri.
-  bool get till => const {'sale', 'shift', 'close', 'cash'}.contains(kind);
+  bool get till => const {'sale', 'shift', 'close', 'cash', 'buyer'}.contains(kind);
 }
 
 /// Puna pa internet: veprimet futen në radhë (SQLite) dhe dërgohen kur kthehet lidhja.

@@ -131,8 +131,14 @@ void main() {
     await buyer('811111111');
     await d.tap(find.text('Kafe Bora SH.P.K.'));
     await d.wait(find.text('Si paguan?'));
+    await d.type('Klienti dha', '3');
+    await d.press('Lësho faturën');
+    await d.said('më e vogël se totali');
+    await d.type('Klienti dha', '5');
+    await d.said('1,60 €');
     await d.shot('f05-fatura');
     await d.press('Lësho faturën');
+    await d.said('Kusuri 1,60 €');
     await d.said('Fatura $year-00001');
     await basket();
     await d.shot('f06-u-leshua');

@@ -42,6 +42,10 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Furnizimi, porositë, distributorët | `supply.dart` | `supply/SupplyController.java` | `purchases`, `purchase_orders`, `suppliers`, `supplier_payments` |
 | Kthimi te distributori, mesazhi për skadencat | `giveback.dart` | `supply/ReturnController.java`; borxhi ulet te `supply/SupplierDebt.java` | `supplier_returns`, `supplier_return_items` |
 | Leximi i faturës nga PDF ose foto | `invoice.dart`; `core/pdf.dart`, `core/ocr.dart`, `core/invoice.dart`, `core/read.dart` (kush lexon) | `supply/SupplyController.java` (`/names`), `supply/ReadController.java`, `supply/Ocr.java` | `supplier_names` |
+| Bizneset: lista, kartela, faturat e papaguara, fatura e muajit, profatura, fletëdërgesa | `business.dart` (skeda «Bizneset» te `customers.dart`) | `invoices/InvoiceController.java`, `invoices/InvoiceService.java` (numri, përmbajtja, nota e kreditit, sa mbetet) | `invoices`, `invoice_sales`, `proformas`, `doc_counters`, `customers.company` |
+| «Faturë për biznes» dhe «+ Biznes i ri» në arkë | `buyer.dart`; lidhja me shportën te `pos.dart` (`invoice`, `_fill`) | `invoices/InvoiceController.java` (`/pos/buyers`, `/proformas`), `pos/SaleService.java` (`doc`) | `sales.doc`, `sales.delivery_no`, `sales.goods_waiting` |
+| Letrat A4 dhe PDF: fatura, nota, profatura, fletëdërgesa | `app/lib/core/papers.dart`; printeri A4 te `print.dart` (`a4`) | përmbajtja e ngrirë `invoices.doc` | `invoices.doc`, `proformas.doc` |
+| Lista e stokut për një datë, blerjet mbi 500 € | `edi.dart` | `finance/ReportController.java` (`STOCK_ON`, `/reports/big-purchases`) | lexon nga lëvizjet |
 | Klientët dhe borxhet | `customers.dart` | `customers/CustomerController.java` | `customers`, `customer_ledger` |
 | Importi i klientëve dhe i distributorëve me borxh | `people.dart`; kolonat te `app/lib/core/people.dart` | `customers/PeopleImportController.java` | `people_imports`, `purchases.opening` |
 | Kujtesa e borxhit (WhatsApp, Viber, SMS) | `app/lib/core/message.dart` | `customers/CustomerController.java` (`/reminded`) | `customers.reminded_at` |
@@ -105,6 +109,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Printeri dhe kuponi | `app/lib/core/print.dart`; ora e serverit `Api.now` te `core/api.dart` |
 | Llogaritja e parave | `app/lib/core/money.dart` dhe `core/Money.java`: duhet të japin të njëjtin rezultat |
 | Veprimi i dërguar dy herë | `core/Once.java` |
+| NUI dhe numri i TVSH-së, kufiri 300 € | `core/TaxNumber.java`, `InvoiceService.CASH_LIMIT`; në aplikacion `app/lib/core/tax.dart` |
 | Gabimet që sheh përdoruesi | `core/ErrorHandler.java`, `core/ApiException.java` |
 | Marketi demo | `admin/Bootstrap.java` |
 | Struktura e databazës | `backend/src/main/resources/db/migration/` |
@@ -128,7 +133,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
 | Ndryshimet e 1.6.0: kutia, porosia e gatshme, menyja, butonat e kartelës | `docs/LEHTESIMI.md`, skicat te `docs/skica/` |
 | Plani i pakos dhe copës (i pandërtuar) | `docs/PAKOT.md` |
-| Fatura tatimore për biznese (vetëm plan) | `docs/FATURA-TATIMORE.md` |
+| Fatura tatimore për biznese (1.9.0): ligji, rregullat, pyetjet e hapura | `docs/FATURA-TATIMORE.md` |
 | Idetë e pranuara: çka u ndërtua te 1.8.0 dhe çka mbetet | `docs/IDETE.md` |
 | Certifikimi te ATK-ja (1.7.0): kërkesat, si janë bërë dhe çka mungon | `docs/FISKALIZIMI.md` |
 | Plani për lidhjen me terminalin e bankës (i pandërtuar) | `docs/KARTELA.md` |
@@ -138,7 +143,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 
 ## Kur doni të ndryshoni diçka
 
-- **Një fushë e re te një faqe:** skedar i ri `V12__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
+- **Një fushë e re te një faqe:** skedar i ri `V13__….sql` te migrimet, pastaj `…Controller.java`, pastaj ekrani te `pages/`. Migrimet e vjetra nuk ndryshohen kurrë.
 - **Një e drejtë e re:** `core/Perm.java`, `@Access` te endpoint-i, `session.can` te ekrani.
 - **Një faqe e re:** skedar te `pages/` dhe një rresht te lista `_nav` në `app/lib/shell.dart`, dhe vendi i saj te `_groups` ose `_more`.
 - **Një veprim që punon pa internet:** `session.act(...)` te ekrani dhe `once.run(...)` te serveri.

@@ -1,6 +1,6 @@
 # Fatura tatimore për biznese
 
-**Gjendja, 29 dhjetor 2026: vetëm plan. Asgjë nuk është ndërtuar.** Pronari kërkoi të bëhet vetëm plani; ndërtimi nis kur ta thotë ai. Pamjet: [fatura](skica/fatura-tatimore.png), [hapat](skica/fatura-hapat.png), [biznesi i ri në arkë](skica/fatura-biznes-i-ri.png), [bizneset dhe zgjedhjet në arkë](skica/fatura-bizneset.png), [fatura e muajit dhe profatura](skica/fatura-mujore-profatura.png).
+**Gjendja, 29 dhjetor 2026: e ndërtuar dhe e provuar si versioni 1.9.0, e papublikuar.** Skicat e para: [fatura](skica/fatura-tatimore.png), [hapat](skica/fatura-hapat.png), [biznesi i ri në arkë](skica/fatura-biznes-i-ri.png), [bizneset](skica/fatura-bizneset.png), [fatura e muajit dhe profatura](skica/fatura-mujore-profatura.png). Ku është çka në kod: [HARTA.md](HARTA.md).
 
 ## Çka thotë ligji
 | Burimi | Rregulli |
@@ -37,10 +37,10 @@ Ndryshimi i vetëm i ligjit të TVSH-së te Gazeta Zyrtare është 08/L-276 (27.
 8. **Biznesi jo në TVSH:** e njëjta fletë me titullin «Faturë», pa TVSH, me shënimin se shitësi nuk është i regjistruar.
 
 ## U gjet gjatë leximit: ligji 08/L-257, neni 6
-- **6.9:** edhe pagesa e distributorit mbi 300 € nuk guxon të bëhet me cash. Programi sot e lejon «Cash nga arka» për çdo shumë.
-- **6.13:** paga i paguhet punëtorit përmes bankës. Programi sot e lejon rrogën dhe paradhënien me cash.
+- **6.9:** edhe pagesa e distributorit mbi 300 € nuk guxon të bëhet me cash. Më parë programi e lejonte pa fjalë «Cash nga arka» për çdo shumë.
+- **6.13:** paga i paguhet punëtorit përmes bankës. Më parë programi e lejonte pa fjalë rrogën dhe paradhënien me cash.
 
-Propozohet paralajmërim te të dyja.
+Të dyja paralajmërojnë dhe kërkojnë konfirmim; nuk ndalen, sepse vendos pronari.
 
 ## Për kontabilistin
 1. A shënohen kthimet e faturave me minus në të njëjtën kolonë?
@@ -87,35 +87,26 @@ Të gjitha faturat, notat e kreditit, fletëdërgesat dhe profaturat; sa ka bler
 - **«Erdhi pagesa» para mallit:** fatura lëshohet menjëherë për tërë shumën (nenet 22.3 dhe 44.1.2), dhe malli mbetet «Pa u marrë» derisa të dorëzohet. Kur paguhet vetëm një pjesë, pjesa tjetër mbetet borxh me afat. Kështu nuk duhet faturë e veçantë për avansin.
 
 ## U gjetën edhe këto
-| | Çka | Burimi | Propozimi |
+| | Çka | Burimi | Si u bë |
 |---|---|---|---|
-| A | **Lista e stokut më 31 dhjetor**, gati deri më 10 janar. Programi tregon vetëm vlerën e përgjithshme, jo listën | Ligji 08/L-257, neni 6.5 | Një skedar Excel me çdo produkt, sasinë dhe koston, për çdo ditë të zgjedhur. Llogaritet nga lëvizjet, prandaj del edhe më vonë. Bëhet **e para** |
-| B | **Borxhi i biznesit mbi 300 €** sot mund të paguhet cash te «Klientët» | Neni 6.9 | Për faturat mbi 300 € lejohet vetëm bankë ose kartelë, edhe kur paguhet me pjesë |
+| A | **Lista e stokut më 31 dhjetor**, gati deri më 10 janar. Programi tregonte vetëm vlerën e përgjithshme | Ligji 08/L-257, neni 6.5 | Një skedar Excel me çdo produkt, sasinë dhe koston, për çdo ditë të zgjedhur. Llogaritet nga lëvizjet, prandaj del edhe më vonë. Te «Raportet»; kryefaqja e kujton nga 31 dhjetori deri më 10 janar |
+| B | **Borxhi i biznesit mbi 300 €** mund të paguhej cash te «Klientët» | Neni 6.9 | Për faturat mbi 300 € lejohet vetëm bankë ose kartelë, edhe kur paguhet me pjesë |
 | C | **Teksti «KUPON JO FISKAL»** te profatura dhe fletëdërgesa | Kërkesat teknike | Printohet gjithmonë |
 | D | **Importi i bizneseve** nga Excel nuk i merr NUI-n, TVSH-në dhe adresën | Kodi, `core/people.dart` | Shtohen tri kolona te importi që ekziston |
-| E | **Blerjet mbi 500 €** nga një furnizues, pasqyrë vjetore | Neni 1.26.2 | Të dhënat ekzistojnë; bëhet vetëm nëse kontabilisti thotë se kërkohet |
+| E | **Blerjet mbi 500 €** nga një furnizues, pasqyrë vjetore | Neni 1.26.2 | Të dhënat ekzistojnë; dalin si Excel te «Raportet»; a duhet dorëzuar, e thotë kontabilisti |
 | F | **Fatura që nuk paguhet kurrë:** TVSH-ja mund të kthehet pas 6 muajsh, me kushte | Ligji 05/L-037, neni 43 | Vetëm shënim te kartela: «pyetni kontabilistin» |
 
-## Ndërtimi, me radhë
-Secili hap provohet para se të nisë tjetri.
+## Si është ndërtuar
+- **Një numërues** për faturat dhe notat e kreditit, me vit (`2026-00012`); të tjerë për fletëdërgesat (`D-`) dhe profaturat (`P-`). Numri merret në transaksionin e dokumentit, prandaj një refuzim nuk lë vrimë.
+- **Përmbajtja ngrihet** te `invoices.doc`. Databaza vetë nuk e lejon ndryshimin ose fshirjen e një fature; korrigjimi bëhet me notë krediti.
+- **Sa mbetet pa u paguar** nuk ruhet, llogaritet: së pari pagesat e shënuara për një faturë, pastaj pagesat e tjera e mbyllin borxhin më të vjetër. Shuma e mbetur është gjithmonë borxhi i biznesit.
+- **Shitja pa internet nuk ndalet:** kur mungojnë të dhënat, ruhet dhe shihet te «Presin faturën». Biznesi i krijuar nga dy arka njëkohësisht bëhet një, sipas NUI-t.
+- **Libri i Shitjes:** fatura hyn te muaji kur u dha malli, edhe kur lëshohet muajin tjetër. Shuma e librit para dhe pas lëshimit është e njëjtë.
+- **Printeri A4 zgjidhet me dorë te Cilësimet.** Pa të fatura ruhet si PDF, që të mos dalë te printeri i kuponëve. Fletëdërgesa pa printer A4 del te printeri i faturave.
+- Kërkon që serveri të përditësohet i pari. Aplikacionet e vjetra vazhdojnë të punojnë dhe nuk i fshijnë të dhënat e reja.
 
-| Hapi | Çka | Ku |
-|---|---|---|
-| 1 | Lista e stokut për një datë (A), sepse ka afat | `finance/ReportController.java`, `stock.dart` |
-| 2 | Databaza V12: të dhënat e biznesit te klienti, afati, banka; `invoices` dhe `invoice_sales` (një faturë, disa shitje) që vetëm shtohen; numëruesit e veçantë për faturat, fletëdërgesat dhe profaturat; `proformas`; lidhja e pagesës me faturën | `db/migration` |
-| 3 | Serveri: fatura bashkë me shitjen, nota e kreditit, biznesi i ri nga arka, kufiri 300 € kudo (B) | `pos/`, `customers/` |
-| 4 | Serveri: fletëdërgesa dhe fatura e muajit; profatura dhe pagesa para mallit | `pos/` |
-| 5 | Libri i Shitjes për EDI: faturat veç nga qarkullimi ditor, me të njëjtën shumë gjithsej | `finance/Edi.java` |
-| 6 | Aplikacioni: «Bizneset», kartela, të papaguarat, importi (D) | `customers.dart`, `people.dart` |
-| 7 | Aplikacioni: dritarja në arkë me tri zgjedhjet, përsëritja, «Shitjet» | `pos.dart`, `sales.dart` |
-| 8 | Letrat: fatura, nota e kreditit, fletëdërgesa, profatura; A4, PDF, printeri A4, dërgimi | `core/print.dart` |
-| 9 | Paralajmërimet: distributori mbi 300 € me cash, rroga me cash, fatura e muajit që pret | `supply.dart`, `hours.dart`, `care.dart` |
-| 10 | Provat: çdo rol, gabimet njerëzore, pa internet, dy arka njëkohësisht, kthimi, fundi i muajit dhe i vitit, EDI, përditësimi nga 1.8.0 pa humbje, sulmi | si te [PROVAT.md](PROVAT.md) |
-
-Versioni do të jetë 1.9.0 dhe kërkon që serveri të përditësohet i pari. Brenda hyn edhe 1.8.1 (kuponi me cash gjithmonë në letër). Aplikacionet e vjetra vazhdojnë të punojnë, pa këto dokumente.
-
-## Raste që duhen vendosur
-| Rasti | Propozimi |
+## Rastet
+| Rasti | Si bëhet |
 |---|---|
 | Biznesi e kërkon faturën pas shitjes | «Lësho faturë tatimore» te «Shitjet», deri më 14 të muajit tjetër |
 | Shitja ka marrë tashmë kupon fiskal | Nuk lëshohet edhe faturë: bëhet kthimi dhe shitet përsëri me faturë |
@@ -125,5 +116,8 @@ Versioni do të jetë 1.9.0 dhe kërkon që serveri të përditësohet i pari. B
 | Muaji mbaron dhe biznesit i mungon adresa ose NUI | Fatura nuk lëshohet; kryefaqja tregon çka mungon |
 | Profatura kërkohet pa internet | Ruhet në pajisje dhe numri vjen kur kthehet lidhja |
 
-## Më vonë, nëse kërkohet
-Zbritje e përhershme për një biznes, p.sh. 5%.
+## Mbetet
+- Përgjigjet e kontabilistit dhe të ATK-së (më lart).
+- Nënshkrimi elektronik i PDF-së, kur të dihet cili duhet.
+- Zbritje e përhershme për një biznes, p.sh. 5%, kur ta kërkojë një market.
+- Dokumentet e aplikimit te ATK-ja (`docs/aplikimi`) përshkruajnë 1.8.1: ripërtërihen para aplikimit.

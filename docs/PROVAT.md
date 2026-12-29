@@ -1,6 +1,6 @@
 # Çdo funksion, çdo situatë, dhe prova që e mbulon
 
-Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butonat e tyre. Kur shtoni një funksion, shtojeni këtu bashkë me provën.
+Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butonat e tyre. Kur shtoni një funksion, shtojeni këtu bashkë me provën.
 
 **Si lexohen provat:** `Api` = `backend/…/ApiTest.java`; emrat me `_test` = `app/integration_test/` (klikime në programin e vërtetë) ose `app/test/`; `rrëzimi`, `ngarkesa`, `simulo` = `simulimi/`; `sulmi` = `security/sulmi.py`.
 
@@ -58,12 +58,19 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 | Funksioni | Prova |
 |---|---|
 | Klienti, limiti, pagesa, fletorja | `full`, `errors`, `roles`, `Api` |
+| **Biznesi i ri në arkë: NUI i gabuar, i dyfishtë, pa internet, nga dy arka njëherësh** | `fatura`, `core_test`, `Api` |
+| **Fatura tatimore: përmbajtja sipas nenit 45, numrat pa vrima, pa kupon, nota e kreditit** | `fatura`, `papers_test`, `Api` |
+| **Fatura e muajit, fletëdërgesa, malli pa u marrë** | `fatura`, `Api` |
+| **Profatura: ruajtja, çmimi i ofruar, pagesa para mallit** | `fatura`, `Api` |
+| **Faturat e papaguara, pagesa e pjesshme, kufiri 300 € me cash** | `fatura`, `Api` |
+| **A4, PDF, dërgimi, email-i vetëm te biznesi** | `papers_test`, `fatura`, `Api` |
 | **Importi i klientëve, kujtesa me WhatsApp, Viber, SMS** | `njerezit`, `people_test`, `Api` |
 | Shpenzimet, lloji i ri, fshirja | `errors`, `mbetjet`, `Api` |
 | **Shpenzimet që përsëriten, kapërcimi i një muaji, paratë e javës** | `paraja`, `mbetjet`, `Api` (60 kalendarë të rastit) |
 | Kryefaqja, «Kërkon vëmendje», kutia «Kërko ose pyet» | `v16`, `paraja`, `ask_test`, `Api` |
 | Raporti ditor, i shitjeve, vjetor, malli që nuk lëviz, Excel-i i kontabilistit | `full`, `roles`, `month`, `mbetjet`, `Api` (deri në cent) |
-| **Raporti për punëtorët, kursimet, librat e EDI-t** | `paraja`, `Api` |
+| **Raporti për punëtorët, kursimet, librat e EDI-t (me faturat)** | `paraja`, `fatura`, `Api` |
+| **Lista e stokut për një datë, blerjet mbi 500 €** | `fatura`, `Api` |
 
 ### Punëtorët, cilësimet, administrimi
 | Funksioni | Prova |

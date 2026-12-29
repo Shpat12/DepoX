@@ -424,6 +424,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     toast('${number == null ? 'U ruajt në pajisje, dërgohet kur të kthehet interneti' : 'Shitja #$number u regjistrua'}${receipt['invoice'] != null ? ' · Fatura ${receipt['invoice']}' : receipt['deliveryNo'] != null ? ' · Fletëdërgesa ${receipt['deliveryNo']}' : ''}${change > 0 ? ' · Kusuri ${money(euro(change))}' : ''}${print && coupon == null && deal == null ? ' · Po printohet fatura' : ''}');
     if (deal != null) {
       if (print) unawaited(_paper(J(receipt)));
+      if (cash > 0 && printer.network && local.flag('drawer')) unawaited(printer.openDrawer().catchError(fail));
     } else if (print && coupon == null) {
       unawaited(_print(J(receipt), drawer: cash > 0));
     } else if (cash > 0 && printer.network && local.flag('drawer')) {
@@ -528,7 +529,7 @@ class _PosPageState extends State<PosPage> with Wishes {
           },
           onDone: (d, print) async {
             if (d.doc == 'proforma') return _proforma(m, d, print);
-            await finish([{'method': d.pay, 'amount': euro(total)}], customer: d.buyer, print: print, deal: d);
+            await finish([{'method': d.pay, 'amount': euro(total)}], tendered: d.given, customer: d.buyer, print: print, deal: d);
             if (m.mounted) Navigator.pop(m);
           },
         ));

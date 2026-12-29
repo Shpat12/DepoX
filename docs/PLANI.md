@@ -22,6 +22,7 @@
 10. Historia e aktiviteteve, lëvizjet e stokut dhe borxhet janë **vetëm-shtim**: aplikacioni nuk ka të drejtë t'i ndryshojë.
 11. **Programi lidhet me databazën pa të drejta administratori**, dhe databaza nuk shihet nga interneti.
 12. **Gabimet në kyçje bllokojnë adresën që sulmon**, jo pronarin: përndryshe kushdo do ta nxirrte jashtë me qëllim.
+13. **Fatura e lëshuar nuk ndryshon kurrë**: përmbajtja ngrihet, numrat nuk kanë vrima, dhe korrigjimi bëhet me notë krediti ([FATURA-TATIMORE.md](FATURA-TATIMORE.md)).
 
 ## Çfarë u shtua mbi idenë fillestare
 

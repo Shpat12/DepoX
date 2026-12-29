@@ -250,6 +250,21 @@ void main() {
       expect(q.of('b'), isEmpty);
     });
 
+    test('biznesi i krijuar pa internet nga dy arka bëhet një: fatura shkon te ai që ekziston', () async {
+      unplug();
+      await q.send('buyer', 'Biznes i ri', '/pos/buyers', {'id': 'im', 'taxNumber': '811111111'}, businessId: 'b', userId: 'u', userName: 'A', key: 'im');
+      await q.sell({'id': 'sh', 'customerId': 'im', 'doc': 'invoice', 'soldAt': '2026-01-01T10:00:00Z'}, businessId: 'b', userName: 'A', total: 1, clearCart: () {}, restoreCart: () {});
+      plug();
+      srv.reply = (p, _) => (200, p.endsWith('buyers') ? {'id': 'ekziston', 'known': true} : {'number': 1});
+      await q.sync('b');
+      expect(srv.calls.last.$2['customerId'], 'ekziston');
+      // Edhe shitja që niset pas dërgimit, kur arka ende e mban blerësin e vet.
+      Map? told;
+      await q.sell({'id': 'sh2', 'customerId': 'ekziston', 'soldAt': '2026-01-01T11:00:00Z'}, businessId: 'b', userName: 'A', total: 1, clearCart: () {}, restoreCart: () {}, served: (r) => told = r);
+      expect(told?['number'], 1);
+      expect(q.of('b'), isEmpty);
+    });
+
     test('çka hyn gjatë një dërgimi niset pas tij, dhe «Dërgo tani» nuk mbaron para se ta dërgojë', () async {
       unplug();
       await sell('1');

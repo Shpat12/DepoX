@@ -11,7 +11,7 @@ import '../ui.dart';
 import 'pos.dart' show newId;
 
 /// Çka zgjodhi punëtori për një biznes: faturë tani, fatura e muajit ose profaturë.
-typedef Deal = ({J buyer, String doc, String pay, String due, String until});
+typedef Deal = ({J buyer, String doc, String pay, String due, String until, double? given});
 
 /// Zgjedhja e blerësit, me «+ Biznes i ri» gjithmonë te lista: punëtori nuk del nga arka.
 class BuyerPick extends StatefulWidget {
@@ -118,6 +118,7 @@ class _InvoiceBoxState extends State<InvoiceBox> with Queries {
   String doc = 'invoice';
   late String pay = euro(widget.total) > kCashLimit ? 'card' : 'cash';
   String days = '', valid = '14';
+  final given = TextEditingController();
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +141,10 @@ class _InvoiceBoxState extends State<InvoiceBox> with Queries {
     Future<void> go(bool print) async {
       if (later && none) throw const Fail('Ky biznes paguan tani. Pagesën më vonë e lejon pronari te «Klientët».');
       if (over) throw Fail('«${w.s('name')}» e kalon limitin e borxhit prej ${money(limit)}.');
-      await widget.onDone((buyer: w, doc: doc, pay: later ? 'credit' : pay, due: today(int.parse(due)), until: today(int.parse(valid))), print);
+      final cash = doc == 'invoice' && pay == 'cash', gave = cash ? parseNum(given.text) : null;
+      if (gave != null && cents(gave) < widget.total) throw const Fail('Shuma e dhënë është më e vogël se totali.');
+      if (gave != null && gave > sum + 500) throw const Fail('Shuma që dha klienti duket gabim. Mos skanuat një produkt në këtë fushë?');
+      await widget.onDone((buyer: w, doc: doc, pay: later ? 'credit' : pay, due: today(int.parse(due)), until: today(int.parse(valid)), given: gave), print);
     }
 
     final paper = doc == 'monthly' || widget.paperReady;
@@ -154,6 +158,10 @@ class _InvoiceBoxState extends State<InvoiceBox> with Queries {
         if (doc == 'invoice') ...[
           Labeled('Si paguan?', row([choice('Cash', pay == 'cash', sum > kCashLimit ? null : () => setState(() => pay = 'cash')), choice('Kartelë', pay == 'card', () => setState(() => pay = 'card')), choice('Më vonë', pay == 'later', credit && !none ? () => setState(() => pay = 'later') : null)])),
           if (sum > kCashLimit) const Muted(kCashRule),
+          if (pay == 'cash') ...[
+            Txt('Klienti dha', given, number: true, placeholder: money(sum), hint: 'Lëreni bosh nëse dha shumën e saktë', onChanged: (_) => setState(() {})),
+            if (parseNum(given.text) case final g? when cents(g) > widget.total) PL([('Kusuri', money(euro(cents(g) - widget.total)), 2)]),
+          ],
           if (pay == 'card') const Muted('Kryeni pagesën në terminalin e bankës, pastaj lëshoni faturën.'),
           if (pay == 'later') Sel('Paguhet brenda', due, [for (final n in {'7', '15', '30', '60', due}.toList()..sort((a, b) => int.parse(a) - int.parse(b))) (n, '$n ditësh, deri më ${fmtDate(today(int.parse(n)))}')], (v) => setState(() => days = v)),
           if (credit && none) const Muted('Ky biznes paguan tani. Pagesën më vonë e lejon pronari te «Klientët», me një limit borxhi.'),

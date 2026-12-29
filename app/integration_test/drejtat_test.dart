@@ -135,6 +135,7 @@ void main() {
         await d.tick(250);
         await look('$where → $name');
         await close();
+        if (find.byType(PageBody).evaluate().isEmpty && was != 'pos') fail('$where → $name: faqja u zhduk');
         if (shell.page.value != was) {
           await look('$where → $name → ${shell.page.value}');
           await d.go(was);
@@ -150,7 +151,8 @@ void main() {
       }
     }
 
-    for (final (user, name) in people) {
+    const only = String.fromEnvironment('VETEM'); // një rol i vetëm, kur kërkohet një gabim
+    for (final (user, name) in people.where((p) => only.isEmpty || p.$2.contains(only))) {
       await d.tap(find.byTooltip('Dil'));
       await d.login(user, 'dielli mbi mal');
       await d.entered();

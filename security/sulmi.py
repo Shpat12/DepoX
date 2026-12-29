@@ -5,7 +5,7 @@
 
 Endpoint-et lexohen nga vetë kodi Java, që asnjë i ri të mos mbetet pa u provuar.
 Kodi i daljes është 0 vetëm kur asnjë sulm nuk kaloi."""
-import base64, collections, glob, http.client, json, os, re, socket, ssl, statistics, subprocess, sys, threading, time, urllib.parse, uuid
+import base64, collections, glob, http.client, json, os, random, re, socket, ssl, statistics, subprocess, sys, threading, time, urllib.parse, uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import telefoni
@@ -59,16 +59,18 @@ def login(user, password):
 
 def endpoints():
     perms = dict(re.findall(r'(\w+)\("([\w.]+)", "', open(f'{SRC}/core/Perm.java').read()))
-    out = []
-    for f in glob.glob(f'{SRC}/*/*.java'):
+    out, shared = [], {}
+    # Shërbimet lexohen të parat: rreshtat e tyre (p.sh. artikulli i shitjes) i përdorin edhe të tjerët.
+    for f in sorted(glob.glob(f'{SRC}/*/*.java'), key=lambda f: 'Service' not in f):
         s = open(f).read()
         prefix = re.search(r'@RequestMapping\("([^"]+)"\)', s)
-        if not prefix:
-            continue
-        records = {}
+        records = dict(shared)
         for m in re.finditer(r'record (\w+)\((.*?)\) \{', s, re.S):
             fields = re.sub(r'@\w+(\((?:[^()"]|"(?:[^"\\]|\\.)*")*\))?\s*', '', m[2])
             records[m[1]] = [tuple(x.strip().rsplit(' ', 1)) for x in re.split(r',(?![^<]*>)', fields) if x.strip()]
+        if not prefix:
+            shared.update(records)
+            continue
         for m in re.finditer(r'@Access(?:\((.*?)\))?\s+@(Get|Post|Put|Delete)Mapping(?:\("([^"]*)"\))?\s+public [^\n]*?\w+\(([^{]*)\) (?:throws \w+ )?\{', s):
             access, args = m[1] or '', m[4]
             body = re.search(r'@RequestBody (?:[\w.]*\.)?(\w+) \w+', args)
@@ -87,7 +89,7 @@ def value(type_, name, ids, records, depth=0):
     if type_.startswith('List<') or type_.startswith('Set<'):
         return [value(type_[type_.index('<') + 1:-1], name, ids, records, depth + 1)] if depth < 3 else []
     if type_ == 'UUID':
-        key = {'storeId': 'store', 'fromStoreId': 'store', 'toStoreId': 'store2', 'productId': 'product', 'registerId': 'register', 'shiftId': 'shift', 'supplierId': 'supplier', 'customerId': 'customer', 'categoryId': 'category', 'saleItemId': 'saleItem', 'purchaseId': 'purchase', 'soldBy': 'user'}.get(name)
+        key = {'storeId': 'store', 'fromStoreId': 'store', 'toStoreId': 'store2', 'productId': 'product', 'registerId': 'register', 'shiftId': 'shift', 'supplierId': 'supplier', 'customerId': 'customer', 'categoryId': 'category', 'saleItemId': 'saleItem', 'purchaseId': 'purchase', 'soldBy': 'user', 'invoiceId': 'invoice', 'proformaId': 'proforma'}.get(name)
         return str(uuid.uuid4()) if name == 'id' else ids.get(key)
     if type_ in ('BigDecimal', 'Double', 'double'):
         return 1
@@ -100,7 +102,7 @@ def value(type_, name, ids, records, depth=0):
     if type_ == 'Instant':
         return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     if type_ == 'String':
-        return {'type': 'adjust', 'method': 'cash', 'payMethod': 'cash', 'status': 'active', 'stockPolicy': 'warn', 'scaleCode': '', 'mode': 'off', 'unit': 'copë'}.get(name, f'Prova {uuid.uuid4().hex[:6]}')
+        return {'type': 'adjust', 'method': 'cash', 'payMethod': 'cash', 'status': 'active', 'stockPolicy': 'warn', 'scaleCode': '', 'mode': 'off', 'unit': 'copë', 'paperNo': None, 'doc': None, 'taxNumber': None, 'vatNumber': None, 'email': None}.get(name, f'Prova {uuid.uuid4().hex[:6]}')
     short = type_.split('.')[-1]
     return {n: value(t, n, ids, records, depth + 1) for t, n in records[short]} if short in records else None
 
@@ -137,6 +139,24 @@ def fingerprint(business):
     return {t: psql(f"select md5(coalesce(string_agg(x::text, '' order by x::text), '')) from {t} x where business_id = '{business}'") for t in tables}
 
 
+def papers(token, store, cat):
+    """Një biznes me faturë dhe me profaturë, që edhe ato të provohen."""
+    nui = '81%07d' % random.randrange(10 ** 7)
+    b = call('GET', '/auth/me', token=token)[1]['business']
+    call('PUT', '/settings/business', dict(name=b['name'], taxNumber='810000000', address='Rr. 1', phone=b.get('phone'), vatRegistered=True, defaultVat=18, receiptFooter='', expiryAlertDays=14), token)
+    call('PUT', '/settings/invoice', dict(vatNumber='330000000', bankAccount='1'), token)
+    s, r, _ = call('POST', '/pos/buyers', dict(id=str(uuid.uuid4()), name='SEKRET-B', taxNumber=nui, address='Rr. 2'), token)
+    reg, item = next((x for x in cat['registers'] if x.get('shiftId')), None), (cat['products'] or [None])[0]
+    if s != 200 or not reg or not item:
+        return {}
+    line = [dict(productId=item['id'], qty=1, unitPrice=item['salePrice'])]
+    s, sale, _ = call('POST', '/sales', dict(id=str(uuid.uuid4()), registerId=reg['id'], shiftId=reg['shiftId'], customerId=r['id'], items=line, payments=[dict(method='card', amount=item['salePrice'])], doc='invoice'), token)
+    assert s == 200, sale
+    s, form, _ = call('POST', '/proformas', dict(id=str(uuid.uuid4()), storeId=store, customerId=r['id'], items=line), token)
+    assert s == 200, form
+    return dict(invoice=sale['invoice']['id'], proforma=form['id'], customer=r['id'])
+
+
 def ids_of(token):
     me = call('GET', '/auth/me', token=token)[1]
     store = me['stores'][0]['id']
@@ -147,11 +167,11 @@ def ids_of(token):
     first = lambda l: (l[0].get('id') if l else None)
     return dict(business=me['business']['id'], user=me['id'], store=store, store2=me['stores'][-1]['id'], product=first(cat['products']), register=first(cat['registers']), shift=next((r['shiftId'] for r in cat['registers'] if r.get('shiftId')), None), category=first(cat['categories']),
                 customer=first(get('/customers')), supplier=first(get('/supply/suppliers')), purchase=first(get('/supply/purchases?from=2026-01-01')), sale=sale.get('id'), saleItem=(detail.get('items') or [{}])[0].get('id'),
-                staff=next((u['id'] for u in get('/staff') if u['kind'] == 'staff'), None), role=first(get('/staff/roles')), order=first(get('/supply/orders')), expense=first(get('/expenses?from=2026-01-01')))
+                staff=next((u['id'] for u in get('/staff') if u['kind'] == 'staff'), None), role=first(get('/staff/roles')), order=first(get('/supply/orders')), expense=first(get('/expenses?from=2026-01-01')), **papers(token, store, cat))
 
 
 def fill(ep, ids):
-    kind = {'/sales': 'sale', '/shifts': 'shift', '/customers': 'customer', '/supply/suppliers': 'supplier', '/supply/purchases': 'purchase', '/supply/orders': 'order', '/products': 'product', '/categories': 'category', '/expenses': 'expense', '/staff/roles': 'role', '/staff': 'staff', '/settings/stores': 'store', '/settings/registers': 'register', '/fiscal/registers': 'register', '/admin/businesses': 'business'}
+    kind = {'/sales': 'sale', '/shifts': 'shift', '/customers': 'customer', '/pos/buyers': 'customer', '/invoices': 'invoice', '/invoices/sales': 'sale', '/proformas': 'proforma', '/supply/suppliers': 'supplier', '/supply/purchases': 'purchase', '/supply/orders': 'order', '/products': 'product', '/categories': 'category', '/expenses': 'expense', '/staff/roles': 'role', '/staff': 'staff', '/settings/stores': 'store', '/settings/registers': 'register', '/fiscal/registers': 'register', '/admin/businesses': 'business'}
     pre = ep['path'].split('/{')[0]
     return re.sub(r'\{(\w+)}', lambda m: str(ids.get('product' if m[1] == 'productId' else kind.get(pre)) or uuid.uuid4()), ep['path'])
 
