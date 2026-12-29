@@ -40,6 +40,8 @@ Nuk preken: kuponi i nënshkruar me çelësin e arkës, protokolli sipas shembul
 |---|---|
 | Shumëgjuhësia (KT 25.14): shqip dhe serbisht | Vetëm shqip; bëhet nëse e kërkon ATK-ja |
 | Kodi burimor i mbrojtur (KT 26.8) | Repoja është publike |
+| Gjurmët e ndryshimeve në vetë SEF-in (KT 26.6) | Versioni i serverit dhe i aplikacioneve nuk shënohet te historia kur ndryshon |
+| Puna 24/7 (KT 26.5) | Varet nga serveri: në një kompjuter shtëpie, kur fiket, kuponët dalin «OFFLINE» |
 | Shenja «RKS MF» si skedar zyrtar | Nuk u gjet si skedar: as te `pos-csharp` e `pos-golang` në GitHub-in e ATK-së, as te dokumentet e saj. `app/assets/sef/rks.png` është nxjerrë nga faqja e logos te KT (faqja 78). Versioni i 2025-ës shkruante «RKS MFPT»; në fuqi është «RKS MF» |
 
 ## Çelësi i historisë
@@ -80,5 +82,5 @@ Kur ATK-ja nuk përgjigjet, nuk dihet a e mori kuponin. Ridërgimi përdor të n
 
 ## Çka mbetet
 1. **Prova te ATK-ja**, pas emrit dhe kompanisë.
-2. Dokumentet e aplikimit: përshkrimi, manuali, deklarata.
+2. Dokumentet e aplikimit (KP 5.5): formulari, dokumenti i aplikuesit, përshkrimi i zgjidhjes me teknologjitë, manuali, deklarata e pajtueshmërisë. Aplikon personi fizik ose kompania; shitja dhe instalimi lejohen vetëm pas certifikimit (UA 35.3), dhe certifikimi nuk e zëvendëson regjistrimin e biznesit (UA 35.7).
 3. **Serbishtja**, vetëm nëse kërkohet.
