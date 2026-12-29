@@ -176,6 +176,16 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | APK-ja, dhe prova e plotë në emulator Android (ndërtimi 52610868856) | në rregull |
 | Paketa e serverit në Docker, dhe përditësimi në Windows (ndërtimi 52610862384) | në rregull |
 
+Me 1.9.1, 30 dhjetor 2026:
+
+| Prova | Rezultati |
+|---|---|
+| Testet e serverit | 86, të gjitha kaluan |
+| `ushtrimi` dhe `sef`, në kompjuter dhe telefon; `roles`, `full`, `printeri`, `bizneset` në kompjuter; `errors` në telefon | të gjitha kaluan |
+| Aplikacioni 1.9.0 me serverin 1.9.1: prova e plotë dhe kuponët fiskalë | kaluan |
+| Përditësimi nga 1.9.0 (`kalimi`) | 2.320 rreshta të njëjtë, 0 gabime |
+| Sulmi | 41.191 kontrolle, 0 vrima |
+
 Nga 1.8.0:
 
 | Prova | Rezultati |
