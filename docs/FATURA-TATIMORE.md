@@ -17,10 +17,10 @@
 Ndryshimi i vetëm i ligjit të TVSH-së te Gazeta Zyrtare është 08/L-276 (27.12.2024), për bazën e akteve nënligjore. UA 06/2016 dhe 01/2018 janë skanime; aty nuk u gjet asgjë për faturat.
 
 ## Si do të bëhet
-1. **Klienti:** NUI, numri i TVSH-së, adresa. Kontrollohen me të njëjtat rregulla si te distributorët.
+1. **Bizneset kanë vendin e tyre** (kërkesë e pronarit): te «Klientët» shtohet skeda «Bizneset», veç nga personat me borxh. Aty krijohen, ndryshohen dhe fshihen, me emrin, NUI-n, numrin e TVSH-së, adresën, telefonin dhe limitin. NUI dhe numri i TVSH-së kontrollohen para ruajtjes.
 2. **Cilësimet:** banka dhe llogaria e biznesit, për faturat me transfer.
 3. **Arka:** «Faturë për biznes»: blerësi, pastaj cash (deri 300 €), kartelë, ose transfer më vonë (borxh me afat). Për këtë shitje nuk lëshohet kupon fiskal, dhe serveri e pranon pa të.
-   - **Biznes i ri po aty** (kërkesë e pronarit): «+ Biznes i ri» brenda së njëjtës dritare, me emrin, NUI-n, numrin e TVSH-së dhe adresën. Punëtori nuk del nga arka dhe shporta nuk preket.
+   - **Biznes i ri po aty** (kërkesë e pronarit): «+ Biznes i ri» brenda së njëjtës dritare, me emrin, NUI-n, numrin e TVSH-së dhe adresën. Butoni është gjithmonë te lista e blerësve, edhe kur kërkimi nuk gjen asgjë; çka u shkrua te kërkimi kalon vetë te emri ose te NUI. Punëtori nuk del nga arka dhe shporta e skanuar nuk preket. Biznesi i ri shihet menjëherë edhe te «Bizneset».
    - Mjafton e drejta për të shitur; e drejta «Menaxhon klientët» nuk duhet. Punëtori shton biznes ose plotëson fushat bosh, por nuk ndryshon ato që janë shkruar.
    - I njëjti NUI nuk krijohet dy herë: hapet biznesi që ekziston.
    - Biznesi i shtuar nga punëtori ka limit borxhi 0, prandaj paguan tani; «Transfer, më vonë» e hap pronari te «Klientët». Kush i menaxhon klientët, e krijon pa këtë kufizim.
@@ -30,8 +30,6 @@ Ndryshimi i vetëm i ligjit të TVSH-së te Gazeta Zyrtare është 08/L-276 (27.
 6. **Kthimi dhe anulimi:** notë krediti me numër të vetin.
 7. **EDI:** faturat dalin nga qarkullimi ditor dhe shkruhen në rreshta të vetë, me emrin, NUI-n dhe numrin e TVSH-së.
 8. **Biznesi jo në TVSH:** e njëjta fletë me titullin «Faturë», pa TVSH, me shënimin se shitësi nuk është i regjistruar.
-
-Më vonë: fatura përmbledhëse mujore për klientët që marrin mall çdo ditë.
 
 ## U gjet gjatë leximit: ligji 08/L-257, neni 6
 - **6.9:** edhe pagesa e distributorit mbi 300 € nuk guxon të bëhet me cash. Programi sot e lejon «Cash nga arka» për çdo shumë.
@@ -61,3 +59,16 @@ Versioni do të jetë 1.9.0 dhe kërkon që serveri të përditësohet i pari. B
 | Shitja ka marrë tashmë kupon fiskal | Nuk lëshohet edhe faturë: bëhet kthimi dhe shitet përsëri me faturë |
 | Biznesi kthen mall mbi 300 € | Paratë kthehen në kartelë ose zbriten nga borxhi, jo me cash |
 | Klienti ndryshon emrin ose adresën më vonë | Faturat e lëshuara mbeten siç ishin |
+
+## Çka mund të shtohet (pa u vendosur)
+| | Çka | Pse |
+|---|---|---|
+| 1 | **Fatura përmbledhëse mujore** (neni 44.2): mallrat e marra gjatë muajit në një faturë | Kafeneja që merr mall çdo ditë do një faturë, jo tridhjetë |
+| 2 | **Faturat e papaguara:** cilat presin, afati, sa ditë vonesë, dhe kujtesa me WhatsApp ose Viber | Paratë nuk harrohen; kujtesa e borxhit ekziston tashmë |
+| 3 | **Dërgimi i faturës si PDF** me WhatsApp ose email | Kontabilisti i blerësit e do në telefon ose kompjuter |
+| 4 | **Kartela e biznesit:** të gjitha faturat, sa ka blerë, sa ka borxh | Shihet cili biznes vlen më shumë |
+| 5 | **Përsërite blerjen e fundit** në arkë | Bizneset shpesh marrin të njëjtin mall |
+| 6 | **Profatura:** çmimi para blerjes, kthehet në faturë me një klikim | Disa biznese e kërkojnë para pagesës |
+| 7 | Zbritje e dakorduar për një biznes, p.sh. 5% | Vetëm nëse marketi ua jep |
+
+Propozimi: 1, 2 dhe 3 bashkë me faturën; 4 është pothuajse falas, sepse vendi i bizneseve bëhet gjithsesi; 5, 6 dhe 7 më vonë, kur ta kërkojë një market. Dërgimi elektronik i faturës lejohet kur blerësi pajtohet (neni 50); a duhet nënshkrim elektronik, e thotë kontabilisti ose ATK-ja.
