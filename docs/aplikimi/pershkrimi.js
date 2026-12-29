@@ -164,9 +164,8 @@ write(process.argv[2], 'Përshkrimi i zgjidhjes softuerike: SEF MarketetOS',
 
   h1('14. Përditësimi dhe mirëmbajtja'),
   ul([
-    '**Përditësimi i serverit** bën dhe provon së pari kopjen rezervë. Nëse versioni i ri nuk niset, kthehet vetë i mëparshmi.',
+    '**Përditësimi i serverit** bën dhe provon së pari kopjen rezervë. Nëse versioni i ri nuk niset, kthehet i mëparshmi. Kuponët dhe çelësat nuk preken.',
     '**Aplikacioni** e gjen vetë versionin e ri dhe e kontrollon skedarin (SHA-256) para instalimit.',
-    'Versioni i ri nuk i prek kuponët, çelësat dhe veprimet që presin dërgimin.',
     'ATK-ja njoftohet para çdo ndryshimi që prek krijimin, ruajtjen ose dërgimin e të dhënave fiskale.',
     'Ndihma teknike: [[telefoni, email-i dhe orari]].',
   ]),
