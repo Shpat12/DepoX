@@ -131,7 +131,7 @@ public class InvoiceController {
             if (!s.str("status").equals("completed")) throw ApiException.conflict("Shitja është anuluar.");
             LocalDate day = Range.day(s.time("soldAt"));
             if (s.get("doc") == null) {
-                if (db.find("select 1 as x from fiscal_coupons where sale_id = :s and type = 1 and status <> 'replaced'", "s", id).isPresent()) throw ApiException.conflict("Kjo shitje ka kupon fiskal. Bëni kthimin dhe shiteni përsëri me faturë.");
+                if (db.find("select 1 as x from fiscal_coupons c where c.sale_id = :s and c.type = 1 and c.status <> 'replaced' and" + com.marketetos.fiscal.FiscalService.COUNTS, "s", id).isPresent()) throw ApiException.conflict("Kjo shitje ka kupon fiskal. Bëni kthimin dhe shiteni përsëri me faturë.");
                 if (Range.today().isAfter(InvoiceService.deadline(day))) throw ApiException.conflict("Afati ka kaluar: fatura lëshohet para datës 15 të muajit pas shitjes (ligji 05/L-037, neni 44.4).");
                 if (s.num("total").compareTo(InvoiceService.CASH_LIMIT) > 0 && db.find("select 1 as x from sale_payments where sale_id = :s and method = 'cash'", "s", id).isPresent())
                     throw ApiException.conflict("Kjo shitje u pagua cash mbi 300 €. Mes bizneseve kjo shumë paguhet vetëm me bankë ose kartelë.");

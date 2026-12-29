@@ -92,6 +92,7 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | Dërgimi para printimit, «OFFLINE», radha, refuzimi, kuponi i ri | `sef`, `printeri`, `Api` |
 | Origjinali dhe kopja, kthimi, anulimi, blloku i letrës | `sef`, `printeri`, `Api` |
 | Regjistrimi i refuzuar: arsyeja e ATK-së lexohet, sado e shkruar ndryshe (1.9.1) | `Api` |
+| **Ushtrim, pa ATK** (1.9.1): ndizet pa asnjë numër, asgjë nuk del jashtë, letra me «PROVË», anulimi, kthimi, shiriti te arkëtari, dalja nga ushtrimi | `ushtrimi`, `Api` |
 | Eksporti CSV dhe PDF | `sef`, `Api` |
 
 ## 2. Situatat

@@ -30,16 +30,16 @@ public class FiscalController {
     }
 
     public record Branch(@NotNull UUID id, @Min(1) @Max(9_999_999_999L) Long branch, @Size(max = 60) String city) {}
-    public record Settings(@NotNull @Pattern(regexp = "off|test|live") String mode, @Size(max = 60) String fiscalNo, @Positive Long appId, @NotNull List<@Valid Branch> stores,
+    public record Settings(@NotNull @Pattern(regexp = "off|train|test|live") String mode, @Size(max = 60) String fiscalNo, @Positive Long appId, @NotNull List<@Valid Branch> stores,
                            @Size(max = 160) String legalName, @Pattern(regexp = "[0-9 ]{6,20}", message = "vetëm shifra") String vatNumber) {}
     /** serials: pajisja numëron sipas numrit që i jep serveri; versionet para 1.7.0 nuk e dinë. */
-    public record Device(@Min(1) @Max(99) long pos, boolean serials, @NotNull @Pattern(regexp = "test|live") String mode, @NotBlank @Size(max = 600) String publicKey, @Size(max = 3000) String csr, @Size(max = 300) String businessName, @Size(max = 300) String verificationCode) {}
+    public record Device(@Min(1) @Max(99) long pos, boolean serials, @NotNull @Pattern(regexp = "train|test|live") String mode, @NotBlank @Size(max = 600) String publicKey, @Size(max = 3000) String csr, @Size(max = 300) String businessName, @Size(max = 300) String verificationCode) {}
     public record Verify(@Min(1) @Max(99) long pos) {}
 
     @Access(Perm.SETTINGS)
     @PutMapping("/settings")
     public Map<String, Object> settings(@Valid @RequestBody Settings in) {
-        if (!in.mode().equals("off")) {
+        if (!in.mode().equals("off") && !in.mode().equals("train")) {
             var biz = db.one("select tax_number, vat_registered, fiscal_app_id from businesses");
             String nui = biz.str("taxNumber");
             if (nui == null || !nui.replaceAll("\\s", "").matches("\\d{6,12}")) throw ApiException.bad("Shkruani fillimisht numrin fiskal (NUI) te «Biznesi».");
@@ -59,7 +59,7 @@ public class FiscalController {
                 audit.log("settings.fiscal", b.id(), null, "Numri i njësisë ndryshoi: arkat e kësaj pike duhen regjistruar përsëri");
             db.exec("update stores set city = :c where id = :id", "c", b.city(), "id", b.id());
         }
-        audit.log("settings.fiscal", null, null, "Kuponi fiskal: " + switch (in.mode()) { case "live" -> "i ndezur"; case "test" -> "në provë"; default -> "i fikur"; });
+        audit.log("settings.fiscal", null, null, "Kuponi fiskal: " + switch (in.mode()) { case "live" -> "i ndezur"; case "test" -> "në provë"; case "train" -> "në ushtrim, pa ATK"; default -> "i fikur"; });
         return Map.of("ok", true);
     }
 
@@ -90,6 +90,7 @@ public class FiscalController {
         Ctx.store(r.id("storeId"));
         var b = business();
         if (b.str("fiscalMode").equals("off")) throw ApiException.bad("Ndizni fillimisht kuponin fiskal.");
+        if (b.str("fiscalMode").equals("train")) throw ApiException.bad("Në ushtrim arka nuk regjistrohet te ATK-ja.");
         if (b.str("fiscalNo") == null || b.str("fiscalNo").isBlank()) throw ApiException.bad("Shkruani numrin e fiskalizimit nga EDI.");
         if (r.get("fiscalBranch") == null) throw ApiException.bad("Shkruani fillimisht numrin e njësisë për këtë pikë.");
         return atk.verify(b.str("fiscalMode"), b, r.lng("fiscalBranch"), in.pos());
@@ -101,15 +102,16 @@ public class FiscalController {
         var r = db.one("select r.store_id, r.name, s.fiscal_branch from registers r join stores s on s.id = r.store_id where r.id = :id for no key update of r", "id", id);
         Ctx.store(r.id("storeId"));
         if (!in.serials()) throw ApiException.conflict("Ky version i aplikacionit i numëron kuponët ndryshe. Përditësojeni aplikacionin.");
-        if (r.get("fiscalBranch") == null) throw ApiException.bad("Shkruani fillimisht numrin e njësisë për këtë pikë.");
+        boolean train = in.mode().equals("train");
+        if (!train && r.get("fiscalBranch") == null) throw ApiException.bad("Shkruani fillimisht numrin e njësisë për këtë pikë.");
         db.one("select id from businesses where id = current_business() for no key update");
         FiscalService.key(in.publicKey());
         if (in.mode().equals("live") && in.csr() == null) throw ApiException.bad("Arka duhet të regjistrohet te ATK-ja.");
-        String certificate = in.csr() == null ? null : atk.certificate(in.mode(), business(), r.lng("fiscalBranch"), in.pos(), in.businessName(), in.verificationCode(), in.csr());
+        String certificate = train || in.csr() == null ? null : atk.certificate(in.mode(), business(), r.lng("fiscalBranch"), in.pos(), in.businessName(), in.verificationCode(), in.csr());
         // Numrat e mëparshëm mbeten te kuponët, edhe kur një arkë është hequr.
         long serial = db.one("select greatest(coalesce((select max(fiscal_serial) from registers), 0), coalesce((select max(coupon_no / 1000000000) from fiscal_coupons), 0)) + 1 as n").lng("n");
-        db.exec("update registers set fiscal_pos = :p, fiscal_mode = :m, fiscal_key = :k, fiscal_at = now(), fiscal_since = coalesce(fiscal_since, now()), fiscal_serial = :s where id = :id", "s", serial, "p", in.pos(), "m", in.mode(), "k", in.publicKey(), "id", id);
-        audit.log("settings.fiscal", r.id("storeId"), id, "Regjistroi arkën «" + r.str("name") + "» për kupon fiskal, numri " + in.pos() + (in.mode().equals("test") ? " (provë)" : ""));
+        db.exec("update registers set fiscal_pos = :p, fiscal_mode = :m, fiscal_key = :k, fiscal_at = now(), fiscal_since = coalesce(fiscal_since, case when :m <> 'train' then now() end), fiscal_serial = :s where id = :id", "s", serial, "p", in.pos(), "m", in.mode(), "k", in.publicKey(), "id", id);
+        audit.log("settings.fiscal", r.id("storeId"), id, "Regjistroi arkën «" + r.str("name") + "» për kupon fiskal, numri " + in.pos() + (train ? " (ushtrim)" : in.mode().equals("test") ? " (provë)" : ""));
         return certificate == null ? Map.of("ok", true, "serial", serial) : Map.of("ok", true, "serial", serial, "certificate", certificate);
     }
 
@@ -119,7 +121,7 @@ public class FiscalController {
         Range r = Range.of(from, to);
         Object[] p = {"s", Ctx.stores(storeId), "from", r.from(), "to", r.to(), "tz", Range.tz(), "st", status};
         var out = new LinkedHashMap<String, Object>();
-        out.put("totals", db.one("select count(*) filter (where status = 'sent') as sent, count(*) filter (where status = 'pending') as pending, count(*) filter (where status = 'failed') as failed from fiscal_coupons where store_id = any(:s) and " + Range.on("issued_at"), p));
+        out.put("totals", db.one("select count(*) filter (where status = 'sent' and mode <> 'train') as sent, count(*) filter (where mode = 'train') as train, count(*) filter (where status = 'pending') as pending, count(*) filter (where status = 'failed') as failed from fiscal_coupons where store_id = any(:s) and " + Range.on("issued_at"), p));
         out.put("missing", db.one("select count(*) as n from sales x where x.store_id = any(:s) and " + Range.on("x.sold_at") + " and " + FiscalService.MISSING, p).get("n"));
         out.put("rows", db.list("select c.id, c.coupon_no, c.type, c.total, c.vat, c.mode, c.issued_at, c.status, c.transaction_no, c.error, c.attempts, c.day_no, c.offline, g.name as register, x.number, x.id as sale_id from fiscal_coupons c join registers g on g.id = c.register_id join sales x on x.id = c.sale_id"
                 + " where c.store_id = any(:s) and (:st = '' or c.status = :st) and " + Range.on("c.issued_at") + " order by c.issued_at desc limit 500", p));
@@ -133,6 +135,7 @@ public class FiscalController {
         Ctx.store(c.id("storeId"));
         if (c.str("status").equals("sent")) return Map.of("ok", true); // ndërkohë e pranoi vetë
         if (c.str("status").equals("replaced")) throw ApiException.conflict("Ky kupon është zëvendësuar me një tjetër.");
+        if (c.str("mode").equals("train")) throw ApiException.conflict("Kuponi i ushtrimit nuk dërgohet te ATK-ja. Lëshoni një kupon të ri.");
         db.exec("update fiscal_coupons set status = 'pending', attempts = 0, next_try = now() where id = :id", "id", id);
         sender.wake(c.str("mode"));
         audit.log("fiscal.retry", c.id("storeId"), id, "Kërkoi ridërgimin e kuponit fiskal " + c.get("couponNo"));
@@ -170,9 +173,9 @@ public class FiscalController {
         if (db.find("select id from fiscal_coupons where id = :id", "id", in.id()).isPresent()) return Map.of("ok", true);
         if (s.get("doc") != null) throw ApiException.conflict("Kjo shitje ka faturë tatimore, prandaj nuk ka kupon fiskal.");
         if (!s.str("status").equals("completed") || db.find("select id from returns where sale_id = :id", "id", id).isPresent()) throw ApiException.conflict("Shitja është anuluar ose ka kthime.");
-        if (db.find("select id from fiscal_coupons where sale_id = :id and type = 1 and status in ('pending','sent')", "id", id).isPresent()) throw ApiException.conflict("Kjo shitje e ka kuponin.");
+        if (db.find("select c.id from fiscal_coupons c where c.sale_id = :id and c.type = 1 and c.status in ('pending','sent') and" + FiscalService.COUNTS, "id", id).isPresent()) throw ApiException.conflict("Kjo shitje e ka kuponin.");
         FiscalSender.still(db, id);
-        db.exec("update fiscal_coupons set status = 'replaced' where sale_id = :id and status = 'failed'", "id", id);
+        db.exec("update fiscal_coupons c set status = 'replaced' where c.sale_id = :id and (c.status = 'failed' or c.type = 1 and not" + FiscalService.COUNTS + ")", "id", id);
         fiscal.keep(in, FiscalService.SALE, s.id("storeId"), id, null, s.num("total"), false);
         audit.log("fiscal.again", s.id("storeId"), id, "Lëshoi kupon fiskal të ri " + in.no() + " për shitjen #" + s.get("number"));
         return Map.of("ok", true);

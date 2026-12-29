@@ -278,7 +278,7 @@ void main() {
     Finder panel(String title, String button) => find.descendant(of: find.byWidgetPredicate((w) => w is Panel && w.title == title), matching: find.widgetWithText(Btn, button));
     await d.tap(panel('Biznesi', 'Ruaj'));
     await d.said('Cilësimet u ruajtën.');
-    await d.choose('Gjendja', 'Provë (nuk vlen si kupon fiskal)');
+    await d.choose('Gjendja', 'Provë me serverin e ATK-së');
     await d.type('Numri i fiskalizimit', 'F-1');
     await d.type('Kodi i softuerit për provë (Application ID)', '1234');
     await d.type('Numri i njësisë: ${session.store.s('name')}', '5130484');

@@ -615,11 +615,12 @@ class _PosPageState extends State<PosPage> with Wishes {
   bool _blocked(J r) => fiscalState(r) == FiscalState.missing && session.business.s('fiscalMode') == 'live';
 
   Widget _fiscalNotes(J r) => ListenableBuilder(listenable: Listenable.merge([fiscalNet, api.online, offline]), builder: (context, _) {
-        final state = fiscalState(r), n = fiscalNet.value, wait = n.waiting + couponsHere();
+        final state = fiscalState(r), n = fiscalNet.value, wait = n.waiting + couponsHere(), train = session.business.s('fiscalMode') == 'train';
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (state == FiscalState.missing) Note(_blocked(r) ? 'Kjo pajisje nuk është regjistruar për kupon fiskal, prandaj nuk mund të shesë. Regjistrojeni te Cilësimet.' : 'Kjo pajisje nuk është regjistruar për kupon fiskal: shitjet dalin pa të. Regjistrojeni te Cilësimet.', bad: true),
-          if (state == FiscalState.ready && (!api.online.value || n.down || wait > 0)) Note('OFFLINE. Kuponët ruhen dhe dërgohen vetë te ATK-ja.${wait > 0 ? ' Presin $wait.' : ''}'),
-          if (state == FiscalState.ready && n.refused > 0) Note('ATK-ja nuk pranoi ${n.refused == 1 ? 'një kupon' : '${n.refused} kuponë'}.${session.can('sales.void') ? '' : ' Tregojani pronarit.'}', bad: true, trailing: session.can('sales.void') ? Btn('Shiko', () => refusedCoupons(context).then((_) => lookCoupons(storeId)), small: true) : null),
+          if (train) const Note('USHTRIM. Kuponët nuk vlejnë dhe nuk shkojnë te ATK-ja. Stoku dhe paratë ndryshojnë si zakonisht.'),
+          if (!train && state == FiscalState.ready && (!api.online.value || n.down || wait > 0)) Note('OFFLINE. Kuponët ruhen dhe dërgohen vetë te ATK-ja.${wait > 0 ? ' Presin $wait.' : ''}'),
+          if (!train && state == FiscalState.ready && n.refused > 0) Note('ATK-ja nuk pranoi ${n.refused == 1 ? 'një kupon' : '${n.refused} kuponë'}.${session.can('sales.void') ? '' : ' Tregojani pronarit.'}', bad: true, trailing: session.can('sales.void') ? Btn('Shiko', () => refusedCoupons(context).then((_) => lookCoupons(storeId)), small: true) : null),
         ]);
       });
 
@@ -868,6 +869,7 @@ class _PosPageState extends State<PosPage> with Wishes {
   }
 
   Widget _couponState(J c) => switch (c.s('status')) {
+        'sent' when c.s('mode') == 'train' => const Align(alignment: Alignment.centerLeft, child: Pill('Kupon ushtrimi, nuk shkoi te ATK-ja')),
         'sent' => const Align(alignment: Alignment.centerLeft, child: Pill('Kuponi u pranua nga ATK-ja', Tone.good)),
         'failed' => Note('ATK-ja nuk e pranoi kuponin: ${c.sn('error') ?? 'pa arsye'}', bad: true),
         _ => c.b('offline') ? const Align(alignment: Alignment.centerLeft, child: Pill('Kuponi: OFFLINE, dërgohet vetë', Tone.warn)) : const Align(alignment: Alignment.centerLeft, child: Pill('Kuponi po dërgohet te ATK-ja')),

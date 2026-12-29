@@ -125,7 +125,7 @@ Secili kyçet një herë me fjalëkalim dhe vendos PIN-in e vet te Cilësimet. P
 
 ### Kuponi fiskal (Kosovë)
 
-Te **Cilësimet → Kuponi fiskal** ka tri gjendje: i fikur, provë dhe i vërtetë. Kuponi, dërgimi dhe regjistrat janë bërë sipas kërkesave të ATK-së ([docs/FISKALIZIMI.md](docs/FISKALIZIMI.md)), por **nuk janë provuar me shërbimin e saj dhe programi nuk është i certifikuar**. Para përdorimit të vërtetë duhen:
+Te **Cilësimet → Kuponi fiskal** ka katër gjendje: i fikur, ushtrim pa ATK (kuponët dalin me «PROVË» dhe nuk i dërgohen askujt), provë me serverin e ATK-së, dhe i vërtetë. Kuponi, dërgimi dhe regjistrat janë bërë sipas kërkesave të ATK-së ([docs/FISKALIZIMI.md](docs/FISKALIZIMI.md)), por **nuk janë provuar me shërbimin e saj dhe programi nuk është i certifikuar**. Para përdorimit të vërtetë duhen:
 
 1. certifikimi i programit te ATK-ja; kodi që jep ajo dhe NUI i zhvilluesit shkruhen te `.env` i serverit (`FISCAL_APP_ID`, `FISCAL_DEVELOPER`) dhe vlejnë për të gjitha marketet;
 2. te çdo market: emri i tatimpaguesit, numri i TVSH-së, numri i fiskalizimit nga EDI, numri i njësisë nga regjistri;

@@ -57,8 +57,10 @@ class _FiscalPanelState extends State<FiscalPanel> with Queries {
         if (mounted) setState(() {});
         toast('Cilësimet u ruajtën.');
       }, children: [
-        Sel('Gjendja', mode, const [('off', 'I fikur'), ('test', 'Provë (nuk vlen si kupon fiskal)'), ('live', 'I vërtetë, te ATK-ja')], (v) => setState(() => mode = v)),
-        if (mode != 'off') ...[
+        Sel('Gjendja', mode, const [('off', 'I fikur'), ('train', 'Ushtrim, pa ATK'), ('test', 'Provë me serverin e ATK-së'), ('live', 'I vërtetë, te ATK-ja')], (v) => setState(() => mode = v)),
+        if (mode == 'train') const Muted('Për të provuar dhe mësuar. Kuponët dalin me «PROVË» dhe nuk i dërgohen askujt, prandaj nuk duhen numra nga ATK-ja. Stoku dhe paratë e arkës ndryshojnë si zakonisht: pas ushtrimit anulojini shitjet.'),
+        if (mode == 'test') const Muted('Kuponët shkojnë te serveri i provës i ATK-së. Ai i pranon vetëm me numra të vërtetë dhe me kodin që jep portali i saj.'),
+        if (mode == 'test' || mode == 'live') ...[
           Txt('Emri zyrtar i tatimpaguesit', legal, hint: 'Siç është te certifikata e biznesit'),
           Half(Txt('Numri i TVSH-së', vat, plain: true, keyboard: TextInputType.number)), Half(Txt('Numri i fiskalizimit', no, plain: true, hint: 'Merret nga EDI')),
           for (final s in session.stores) ...[Half(Txt('Numri i njësisë: ${s.s('name')}', branch[s.s('id')]!, plain: true, keyboard: TextInputType.number, hint: 'Nga regjistri, p.sh. 5130484')), Half(Txt('Qyteti: ${s.s('name')}', city[s.s('id')]!))],
@@ -77,7 +79,7 @@ class _FiscalPanelState extends State<FiscalPanel> with Queries {
             ])),
         if (d != null) ...[
           const Head2('Kuponët, 30 ditët e fundit'),
-          PL([
+          PL(now == 'train' ? [('Kuponë ushtrimi', '${d.j('totals').i('train')}', 0)] : [
             ('Të pranuar nga ATK-ja', '${d.j('totals').i('sent')}', 0), ('Presin dërgimin', '${d.j('totals').i('pending')}', 0), ('Të refuzuar', '$refused', 0), ('Shitje pa kupon fiskal', '${d.i('missing')}', 0),
           ]),
           if (refused > 0) Note(refused == 1 ? 'Një kupon nuk u pranua.' : '$refused kuponë nuk u pranuan.', bad: true, trailing: Btn('Shiko', () => refusedCoupons(context).then((_) => list.reload()), small: true)),
@@ -91,20 +93,23 @@ class _FiscalPanelState extends State<FiscalPanel> with Queries {
   }
 
   void register(J r, String mode) {
-    final pos = ctl(r.has('fiscalPos') ? '${r.i('fiscalPos')}' : '');
+    // Numri i lirë i radhës, që të mos kërkohet me mend.
+    final used = {for (final x in regs.list) if (x.s('storeId') == r.s('storeId')) x.i('fiscalPos')}, free = [for (var i = 1; i < 100; i++) if (!used.contains(i)) i].firstOrNull;
+    final pos = ctl(r.has('fiscalPos') ? '${r.i('fiscalPos')}' : '${free ?? ''}');
     var atk = mode == 'live';
+    final train = mode == 'train';
     modal<void>(context, 'Regjistro «${r.s('name')}»', (m) => Live(builder: (_, set) => FormBox(submit: 'Regjistro', onSave: () async {
           final n = _whole(pos.text), nui = _whole(session.business.s('taxNumber').replaceAll(' ', ''));
           if (n == null || n < 1 || n > 99) throw const Fail('Numri i arkës duhet të jetë 1 deri në 99.');
-          if (nui == null || !r.has('fiscalBranch')) throw const Fail('Plotësoni dhe ruani fillimisht NUI-n dhe numrin e njësisë.');
+          if (!train && (nui == null || !r.has('fiscalBranch'))) throw const Fail('Plotësoni dhe ruani fillimisht NUI-n dhe numrin e njësisë.');
           final key = FiscalKey.create(), id = r.s('id');
           J? biz;
           if (atk) biz = J.of(await api.call('/fiscal/registers/$id/verify', body: {'pos': n}));
           final done = J.of(await api.call('/fiscal/registers/$id', method: 'PUT', body: {
             'pos': n, 'serials': true, 'mode': mode, 'publicKey': key.public,
-            if (biz != null) ...{'csr': key.csr(business: biz.s('businessName'), nui: nui, branch: r.i('fiscalBranch'), pos: n), 'businessName': biz.s('businessName'), 'verificationCode': biz.s('verificationCode')},
+            if (biz != null) ...{'csr': key.csr(business: biz.s('businessName'), nui: nui!, branch: r.i('fiscalBranch'), pos: n), 'businessName': biz.s('businessName'), 'verificationCode': biz.s('verificationCode')},
           }));
-          fiscal.save(id, mode: mode, key: key, nui: nui, branch: r.i('fiscalBranch'), pos: n, app: session.business.i('fiscalAppId'), city: r.s('city'), serial: done.i('serial'), today: r.i('todayNo'), at: api.now, certificate: done.sn('certificate'));
+          fiscal.save(id, mode: mode, key: key, nui: nui ?? 0, branch: r.i('fiscalBranch'), pos: n, app: session.business.i('fiscalAppId'), city: r.s('city'), serial: done.i('serial'), today: r.i('todayNo'), at: api.now, certificate: done.sn('certificate'));
           local.set('register:${r.s('storeId')}', id);
           toast('Arka u regjistrua në këtë pajisje.');
           if (m.mounted) Navigator.pop(m);
@@ -242,7 +247,7 @@ String _sum(double v) => v.toStringAsFixed(2).replaceAll('.', ',');
           for (final r in rows)
             [
               fmtTime(r.sn('issuedAt')), r.s('store'), r.s('register'), r.s('branch'), r.s('pos'), r.s('couponNo'), r.s('dayNo'), _kinds[r.i('type')]!, r.i('referenceNo') == 0 ? '' : r.s('referenceNo'), r.s('verificationNo'), _sum(r.n('total')), _sum(r.n('vat')),
-              _states[r.s('status')]!, r.b('offline') ? 'po' : 'jo', r.s('attempts'), r.has('sentAt') ? fmtTime(r.s('sentAt')) : '', r.s('transactionNo'), r.s('error'), r.s('sale'), r.s('operator'), if (part == 'waiting') ...[r.s('details'), r.s('signature')],
+              r.s('mode') == 'train' ? 'ushtrim, nuk u dërgua' : _states[r.s('status')]!, r.b('offline') ? 'po' : 'jo', r.s('attempts'), r.has('sentAt') ? fmtTime(r.s('sentAt')) : '', r.s('transactionNo'), r.s('error'), r.s('sale'), r.s('operator'), if (part == 'waiting') ...[r.s('details'), r.s('signature')],
             ],
         ],
       );

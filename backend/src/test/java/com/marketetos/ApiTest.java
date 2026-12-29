@@ -3018,4 +3018,74 @@ class ApiTest {
             assertTrue(r.get("error").asString().contains("Nënshkrimi i gabuar"), "" + r);
         }
     }
+
+    /** Ushtrim: kuponi bëhet pa asnjë numër nga ATK-ja, nuk i dërgohet askujt, dhe pas ushtrimit shitja nuk mbetet e bllokuar. */
+    @Test
+    void practiceNeverReachesTheTaxOffice() throws Exception {
+        try (var f = new Fiscal("test")) {
+            var plain = new Market(); // pa NUI, pa numër njësie, pa kod
+            plain.owner.put("/fiscal/settings", Map.of("mode", "train", "stores", List.of())).ok();
+            plain.owner.put("/fiscal/registers/" + plain.register, Map.of("pos", 1, "serials", true, "mode", "train", "publicKey", f.pem)).ok();
+            assertEquals("train", plain.owner.get("/fiscal/registers").ok().get(0).get("fiscalMode").asString());
+            plain.owner.post("/fiscal/registers/" + plain.register + "/verify", Map.of("pos", 1)).fails(400);
+
+            var tested = f.sale("test"); // para ushtrimit
+            f.m.owner.post("/sales", tested).ok();
+            assertEquals("sent", f.send(tested).get("status").asString());
+            f.m.owner.put("/fiscal/settings", f.settings("train", 5130484)).ok();
+            f.register("train");
+            f.got.clear();
+            var sale = f.sale("train");
+            f.m.owner.post("/sales", sale).ok();
+            assertEquals("sent", f.send(sale).get("status").asString());
+            String id = "" + ((Map<?, ?>) sale.get("fiscal")).get("id");
+            f.m.owner.post("/fiscal/coupons/" + id + "/retry", Map.of()).ok();
+            f.sender.send();
+            assertEquals(List.of(), f.got);
+            String list = "/fiscal/coupons?from=" + today() + "&to=" + today();
+            var totals = f.m.owner.get(list).ok().get("totals");
+            assertEquals(1, totals.get("train").asInt());
+            assertEquals(1, totals.get("sent").asInt());
+            assertEquals(0, totals.get("pending").asInt());
+
+            // Kthimi gjatë ushtrimit do kuponin e vet; ai i provës së kaluar nuk e bllokon.
+            f.m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "ushtrim")).fails(409);
+            var back = f.next("1.99", "train");
+            back.put("reference", ((Map<?, ?>) sale.get("fiscal")).get("no"));
+            f.m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "ushtrim", "fiscal", back)).ok();
+            f.m.owner.post("/sales/" + tested.get("id") + "/void", Map.of("reason", "provë")).ok();
+
+            // Mbaroi ushtrimi: shitja e tij anulohet pa kupon, dhe mund të marrë kupon tjetër.
+            var one = f.sale("train");
+            var two = f.sale("train");
+            f.m.owner.post("/sales", one).ok();
+            f.m.owner.post("/sales", two).ok();
+            f.m.owner.put("/fiscal/settings", f.settings("off", 5130484)).ok();
+            f.m.owner.post("/sales/" + one.get("id") + "/void", Map.of("reason", "ushtrim")).ok();
+            f.m.owner.put("/fiscal/settings", f.settings("test", 5130484)).ok();
+            f.register("test");
+            assertTrue(f.m.owner.get("/sales/" + two.get("id")).ok().get("couponDue").asBoolean());
+            var real = f.next("1.99", "test");
+            f.m.owner.post("/fiscal/sales/" + two.get("id") + "/coupon", real).ok();
+            assertEquals("sent", f.send(Map.of("fiscal", real)).get("status").asString());
+            assertEquals(1, f.got.size());
+            assertFalse(f.m.owner.get("/sales/" + two.get("id")).ok().get("couponDue").asBoolean());
+        }
+    }
+
+    /** Kuponi i vërtetë nuk anulohet me një kupon ushtrimi. */
+    @Test
+    void practiceDoesNotCancelARealCoupon() throws Exception {
+        try (var f = new Fiscal("live")) {
+            var sale = f.sale("live");
+            f.m.owner.post("/sales", sale).ok();
+            assertEquals("sent", f.send(sale).get("status").asString());
+            f.m.owner.put("/fiscal/settings", f.settings("train", 5130484)).ok();
+            f.register("train");
+            var back = f.next("1.99", "train");
+            back.put("reference", ((Map<?, ?>) sale.get("fiscal")).get("no"));
+            f.m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "x", "fiscal", back)).fails(409);
+            f.m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "x")).fails(409);
+        }
+    }
 }

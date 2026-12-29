@@ -164,12 +164,13 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
   /// Kuponi fiskal i anulimit ose i kthimit, kur shitja kishte kupon fiskal.
   Map<String, dynamic>? _coupon(J s, int type, List<J> items, List<J> payments) {
     final sold = soldCoupon(s);
-    if (sold == null) return null;
+    if (sold == null || !couponCounts(sold)) return null;
     // Çka ATK-ja nuk e ka pranuar nuk ka nevojë t'i anulohet; për kthim duhet rregulluar së pari.
     if (sold.s('status') == 'failed') {
       if (type == kCancel) return null;
       throw const Fail('Kuponin e kësaj shitjeje ATK-ja nuk e ka pranuar. Lëshoni fillimisht kupon të ri, pastaj kthejeni mallin.');
     }
+    if (sold.s('mode') != session.business.s('fiscalMode')) throw const Fail('Kjo shitje ka kupon fiskal të vërtetë. Kthejeni gjendjen te «I vërtetë, te ATK-ja», pastaj bëni kthimin ose anulimin.');
     final reg = fiscal.registerIn(session.business, s.s('storeId'));
     if (reg == null) throw const Fail('Kjo shitje ka kupon fiskal. Kthimin ose anulimin bëjeni në një arkë të regjistruar për kupon fiskal.');
     return fiscal.issue(reg, type, items: items, payments: payments, operator: operatorId(), registered: session.business.b('vatRegistered'), at: api.now, reference: sold.i('no'));

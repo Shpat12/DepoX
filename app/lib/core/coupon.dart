@@ -73,6 +73,9 @@ Future<void> printCoupon(J sale, J coupon, {J? back, bool first = false, bool dr
 
 J? storeOf(J sale) => session.stores.where((x) => x.s('id') == sale.s('storeId')).firstOrNull ?? session.store;
 
+/// A ka vlerë sot ky kupon: i vërteti gjithmonë, ai i provës ose i ushtrimit vetëm sa zgjat ajo gjendje.
+bool couponCounts(J c) => c.s('mode') == 'live' || c.s('mode') == session.business.s('fiscalMode');
+
 /// Kuponi i shitjes që ATK-ja e ka marrë ose do ta marrë.
 J? soldCoupon(J sale) => sale.has('fiscal') ? sale.j('fiscal') : sale.l('coupons').where((c) => c.i('type') == kSale).firstOrNull;
 

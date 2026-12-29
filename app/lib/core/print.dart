@@ -149,7 +149,7 @@ List<PLine> couponLines(J sale, J coupon, J b, J? store, {Uint8List? logo, Uint8
     if (pick('address') case final a?) PLine.center('ADRESA E NJËSISË: ${a.toUpperCase()}'),
     if (store?.sn('city') case final c?) PLine.center('VENDI: ${c.toUpperCase()}'),
     if (pick('phone') case final p?) PLine.center('TELEFONI: $p'),
-    PLine.center('NF-NUI: ${b.s('taxNumber')}', bold: true),
+    if (b.s('taxNumber').trim().isNotEmpty) PLine.center('NF-NUI: ${b.s('taxNumber')}', bold: true),
     if (registered && b.has('vatNumber')) PLine.center('NUMRI I TVSH-SË: ${b.s('vatNumber')}', bold: true),
     const PLine.hash(),
     PLine('', 'EMRI I PUNËTORIT: ${who.$1.toUpperCase()}${who.$2 == null ? '' : ' (Nr. ${who.$2!.padLeft(2, '0')})'}'),

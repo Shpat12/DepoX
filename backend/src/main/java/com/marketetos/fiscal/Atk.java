@@ -46,6 +46,7 @@ class Atk {
     }
 
     Answer post(String mode, String path, Object body, Duration limit) throws IOException, InterruptedException {
+        if (!mode.equals("live") && !mode.equals("test")) throw new IllegalStateException("Kjo gjendje nuk lidhet me ATK-në: " + mode);
         var q = HttpRequest.newBuilder(URI.create((mode.equals("live") ? props.fiscalLiveUrl() : props.fiscalTestUrl()) + path)).timeout(limit)
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
         // Afati i HttpRequest mbaron te kokat: një trup që ndalet në mes do ta mbante dërgimin përgjithmonë.

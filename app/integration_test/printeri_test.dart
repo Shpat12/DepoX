@@ -90,7 +90,7 @@ void main() {
     await d.type('Nr. fiskal (NUI)', '810000000');
     await d.tap(panel('Biznesi', 'Ruaj'));
     await d.said('Cilësimet u ruajtën.');
-    await d.choose('Gjendja', 'Provë (nuk vlen si kupon fiskal)');
+    await d.choose('Gjendja', 'Provë me serverin e ATK-së');
     await d.type('Emri zyrtar i tatimpaguesit', 'Market Demo SH.P.K.');
     await d.type('Numri i fiskalizimit', 'F-1');
     await d.type('Numri i njësisë: ${session.store.s('name')}', '5130484');
