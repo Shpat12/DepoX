@@ -170,14 +170,14 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | Serveri i vrarë 3 herë dhe databaza e ndalur 2 herë gjatë shitjeve (`rrëzimi`) | 818 shitje, asnjë e humbur, asnjë e dyfishtë |
 | 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.094 shitje, 249 shifra të krahasuara, asnjë gabim |
 | Ngarkesa me kuponë (`ngarkesa`) | 3.080 kuponë, secili një herë; 194 shitje në sekondë pa gabim |
+| Instaluesi i Windows-it, i instaluar dhe i klikuar në Windows (ndërtimi 52610865573) | në rregull |
+| APK-ja, dhe prova e plotë në emulator Android (ndërtimi 52610868856) | në rregull |
+| Paketa e serverit në Docker, dhe përditësimi në Windows (ndërtimi 52610862384) | në rregull |
 
-Nga 1.8.0: provohen përsëri kur të ndërtohen instaluesit.
+Nga 1.8.0:
 
 | Prova | Rezultati |
 |---|---|
-| Instaluesi i Windows-it, i instaluar dhe i klikuar në Windows | tri provat e plota kaluan |
-| APK-ja, dhe prova e plotë në emulator Android 14 | në rregull |
-| Paketa e serverit në Docker, dhe `perditeso.bat` në Windows | në rregull |
 | Aplikacionet 1.3.0, 1.4.0, 1.4.1, 1.5.0 dhe 1.6.0 me serverin 1.8.0 | secili kaloi provën e plotë, rolet pa internet dhe gabimet njerëzore; kuponi fiskal kërkon aplikacionin e ri |
 | Përditësimi nga secili prej tyre (`kalimi`) | mbi 2.300 rreshta të njëjtë, 11 veprime të padërguara arritën secili një herë; 0 humbje |
 
