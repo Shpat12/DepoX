@@ -128,6 +128,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Publikimi i një instaluesi të gatshëm | `.github/workflows/publiko.yml` |
 | Ndryshimet e 1.6.0: kutia, porosia e gatshme, menyja, butonat e kartelës | `docs/LEHTESIMI.md`, skicat te `docs/skica/` |
 | Plani i pakos dhe copës (i pandërtuar) | `docs/PAKOT.md` |
+| Fatura tatimore për biznese (vetëm plan) | `docs/FATURA-TATIMORE.md` |
 | Idetë e pranuara: çka u ndërtua te 1.8.0 dhe çka mbetet | `docs/IDETE.md` |
 | Certifikimi te ATK-ja (1.7.0): kërkesat, si janë bërë dhe çka mungon | `docs/FISKALIZIMI.md` |
 | Plani për lidhjen me terminalin e bankës (i pandërtuar) | `docs/KARTELA.md` |
