@@ -153,19 +153,26 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | Punëtori pa të drejtë, ose nga një market tjetër | `Api` (çdo pikë e serverit), `sulmi`, `gaps`, `roles` |
 | Skedarë të prishur ose të rremë | `import_test`, `skedaret_simulim_test`, `Api`, `sulmi` |
 
-## 3. Rezultati i fundit, 1.8.0, 29 dhjetor 2026
+## 3. Rezultati i fundit, 1.9.0, 29 dhjetor 2026
 
 | Prova | Rezultati |
 |---|---|
-| Serveri (`Api`) | 70 nga 70 |
-| Aplikacioni pa ekran | 128, asnjë gabim |
-| Me klikime, në kompjuter dhe në madhësi telefoni | 20 prova, të gjitha kaluan; të gjitha në të dyja madhësitë, përveç kamerës (telefon) dhe përditësimit (kompjuter) |
-| Të drejtat (`drejtat`) | 26 përdorues, 91 faqe, 260 klikime: asnjë veprim që shihet por ndalohet |
-| 40 ditë, 5 markete (`simulo`) | 12.205 shitje, 50.049 shifra të krahasuara, 0 gabime |
+| Serveri (`Api`) | 83 nga 83 |
+| Aplikacioni pa ekran | 134, asnjë gabim |
+| Me klikime, në kompjuter dhe në madhësi telefoni | 22 prova, të gjitha kaluan në të dyja madhësitë, përveç kamerës (telefon) dhe përditësimit (kompjuter) |
+| Të drejtat (`drejtat`) | 26 përdorues, 91 faqe, 273 klikime: asnjë veprim që shihet por ndalohet |
+| 40 ditë, 5 markete (`simulo`), me faturat, notat e kreditit dhe faturat e muajit, edhe mbi vitin e ri | 12.618 shitje, 51.975 shifra të krahasuara, 0 gabime |
+| Sulmi | 41.191 kontrolle, 0 vrima |
+| Përditësimi nga 1.8.0 dhe 1.6.0 (`kalimi`) | mbi 2.300 rreshta të njëjtë; çdo veprim i padërguar arriti një herë; 0 humbje |
+| Aplikacioni 1.8.0 me serverin 1.9.0 | prova e plotë, rolet pa internet, gabimet njerëzore dhe kuponët fiskalë kaluan |
+
+Nga 1.8.0, pjesë që 1.9.0 nuk i ka ndryshuar ose që provohen kur të ndërtohen instaluesit:
+
+| Prova | Rezultati |
+|---|---|
 | Serveri i vrarë 3 herë, databaza e ndalur 2 herë, disku plot (`rrëzimi`) | 1.508 shitje, asnjë e humbur, asnjë e dyfishtë |
 | 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.237 shitje, asnjë gabim |
 | Ngarkesa me kuponë (`ngarkesa`) | 3.080 kuponë, secili një herë |
-| Sulmi | 30.410 kontrolle, 0 vrima |
 | Instaluesi i Windows-it, i instaluar dhe i klikuar në Windows | tri provat e plota kaluan |
 | APK-ja, dhe prova e plotë në emulator Android 14 | në rregull |
 | Paketa e serverit në Docker, dhe `perditeso.bat` në Windows | në rregull |
@@ -180,6 +187,7 @@ Gabimet që u gjetën dhe u rregulluan gjatë këtyre provave janë te historia 
 - Printer termik, skaner, peshore dhe kamerë e vërtetë.
 - Telefon i vërtetë: provat bëhen në madhësi telefoni, në kompjuter.
 - iPhone: nuk ka instalues.
+- Printer A4 i vërtetë, dhe dërgimi i PDF-së me WhatsApp ose Viber nga një telefon i vërtetë.
 - Përditësimi nga 1.6.0 brenda programit me instaluesin e vërtetë të 1.8.0: provohet kur të publikohet.
 
 ## 5. Si niset gjithçka

@@ -127,6 +127,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Serveri që rrëzohet gjatë shitjeve | `simulimi/rrezimi.py` |
 | Përditësimi nga versionet e vjetra pa humbje | `simulimi/kalimi.py`, me `kalimi_para_test.dart` dhe `kalimi_pas_test.dart` |
 | Situatat e rralla (printeri, ora, disku, Wi-Fi me hyrje) | `app/test/situatat_test.dart` |
+| Fatura tatimore dhe bizneset | `app/integration_test/fatura_test.dart`, letrat `app/test/papers_test.dart` |
 | Çdo funksion dhe çdo situatë, me provën që e mbulon | `docs/PROVAT.md` |
 | Simulimet e aplikacionit | `app/test/lan_simulim_test.dart` rrjeti, `app/test/skedaret_simulim_test.dart` faturat dhe importi të rastit, `app/test/rrjeti_keq_test.dart` (me `SERVER=`) dhe `app/test/lan_keq_test.dart` rrjeti i ngadaltë, i prerë dhe i ndarë; `app/test/gjithcka_test.dart` disa markete me disa Wi-Fi të këqija njëherësh (përgatitja: `simulimi/markete.py`) |
 | Instaluesit | `.github/workflows/instaluesit.yml`, `app/packaging/` |

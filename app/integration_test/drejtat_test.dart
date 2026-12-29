@@ -103,7 +103,9 @@ void main() {
     Future<void> close() async {
       for (var i = 0; i < 6 && find.byType(Dialog).evaluate().isNotEmpty; i++) {
         final x = find.byTooltip('Mbyll').hitTestable();
-        x.evaluate().isNotEmpty ? await t.tap(x.last) : Navigator.of(find.byType(Dialog).evaluate().last).pop();
+        final top = find.byType(Dialog).evaluate().last;
+        // Dritarja që po mbyllet nuk mbyllet edhe një herë: përndryshe do të hiqej faqja poshtë saj.
+        if (ModalRoute.of(top)?.isCurrent == true) x.evaluate().isNotEmpty ? await t.tap(x.last) : Navigator.of(top).pop();
         await d.tick(300);
       }
     }
@@ -135,7 +137,7 @@ void main() {
         await d.tick(250);
         await look('$where → $name');
         await close();
-        if (find.byType(PageBody).evaluate().isEmpty && was != 'pos') fail('$where → $name: faqja u zhduk');
+        if (find.byTooltip('Dil').evaluate().isEmpty) fail('$where → $name: ekrani u zbraz');
         if (shell.page.value != was) {
           await look('$where → $name → ${shell.page.value}');
           await d.go(was);

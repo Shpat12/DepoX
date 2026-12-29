@@ -27,6 +27,9 @@ void main() {
       await d.go('reports');
       await d.see(find.text('Shitjet gjithsej'));
       await d.see(find.text(total));
+      // Faqja u rrëshqit deri te shuma: skeda lart gjendet kur ajo hapet përsëri.
+      await d.go('home');
+      await d.go('reports');
       await d.tab('Viti');
       await d.see(find.text('Pasqyra e vitit 2026'));
       for (final k in ['revenue', 'vat', 'netProfit']) {
