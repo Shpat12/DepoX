@@ -157,6 +157,9 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 | 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.237 shitje, asnjë gabim |
 | Ngarkesa me kuponë (`ngarkesa`) | 3.080 kuponë, secili një herë |
 | Sulmi | 30.410 kontrolle, 0 vrima |
+| Instaluesi i Windows-it, i instaluar dhe i klikuar në Windows | tri provat e plota kaluan |
+| APK-ja, dhe prova e plotë në emulator Android 14 | në rregull |
+| Paketa e serverit në Docker, dhe `perditeso.bat` në Windows | në rregull |
 | Aplikacioni 1.6.0 me serverin 1.8.0, dhe kalimi i databazës | në rregull |
 
 Gabimet që u gjetën dhe u rregulluan gjatë këtyre provave janë te historia e kodit (commit-et e 29 dhjetorit).
@@ -167,7 +170,7 @@ Gabimet që u gjetën dhe u rregulluan gjatë këtyre provave janë te historia 
 - Printer termik, skaner, peshore dhe kamerë e vërtetë.
 - Telefon i vërtetë: provat bëhen në madhësi telefoni, në kompjuter.
 - iPhone: nuk ka instalues.
-- Windows: ky version nuk është ndërtuar ende; instaluesi provohet kur të publikohet.
+- Përditësimi nga 1.6.0 brenda programit me instaluesin e vërtetë të 1.8.0: provohet kur të publikohet.
 
 ## 5. Si niset gjithçka
 
