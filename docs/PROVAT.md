@@ -185,6 +185,9 @@ Me 1.9.1, 30 dhjetor 2026:
 | Aplikacioni 1.9.0 me serverin 1.9.1: prova e plotë dhe kuponët fiskalë | kaluan |
 | Përditësimi nga 1.9.0 (`kalimi`) | 2.320 rreshta të njëjtë, 0 gabime |
 | Sulmi | 41.191 kontrolle, 0 vrima |
+| Çdo rol, çdo faqe (`drejtat`) | 26 përdorues, 91 faqe, 273 klikime, pa probleme |
+| Testet e aplikacionit | të gjitha kaluan, përveç `lan_keq_test`, që ra 2 herë nga 3 kur u nis bashkë me të tjerat dhe kaloi çdo herë vetëm: te rrjeti i ndarë pajisjet dinin edhe shitjet e anës tjetër. Asnjë shitje e humbur; kodi i rrjetit lokal është ai i 1.9.0. Shkaku nuk u gjet |
+| Instaluesi i Windows-it (52635135853), APK-ja në emulator (52635138815), serveri në Docker dhe Windows (52637422827) | në rregull, të publikuar |
 
 Nga 1.8.0:
 
