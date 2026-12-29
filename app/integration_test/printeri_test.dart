@@ -50,11 +50,24 @@ void main() {
       ..set('printerIp', '127.0.0.1:$port');
     Finder panel(String title, String button) => find.descendant(of: find.byWidgetPredicate((w) => w is Panel && w.title == title), matching: find.widgetWithText(Btn, button));
     Future<J> last() async => J.of(await api.call('/sales/${J.of(await api.call('/sales')).l('rows').first.s('id')}'));
-    Future<void> sell() async {
+    bool phone() => find.byTooltip('Largo menynë').evaluate().isEmpty && find.byTooltip('Shfaq menynë').evaluate().isEmpty;
+    Future<void> unbasket() async {
+      if (find.byTooltip('Mbyll shportën').evaluate().isNotEmpty) await d.tap(find.byTooltip('Mbyll shportën'));
+    }
+
+    Future<void> basket() async {
+      if (phone() && find.byTooltip('Mbyll shportën').evaluate().isEmpty) await d.tap(find.textContaining('Shporta ('));
+    }
+
+    Future<void> sell([String? says]) async {
+      await unbasket();
       await d.scan('5449000000439');
+      await basket();
       await d.press('Cash');
       await d.press('Përfundo + fatura (Enter)');
       await d.wait(find.byType(Dialog), gone: true, s: 12);
+      if (says != null) await d.said(says);
+      await basket(); // në telefon përgjigjja shihet te shporta
     }
 
     Future<void> printed(int n) => d.until(() => paper.papers.length == n, 'Pritej letra $n, dolën ${paper.papers.length}', s: 12);
@@ -101,8 +114,7 @@ void main() {
     /* ── Pa letër gjatë shitjes ── */
     await d.go('pos');
     paper.status = const [0x12, 0x72];
-    await sell();
-    await d.said('Printerit i ka mbaruar letra');
+    await sell('Printerit i ka mbaruar letra');
     await printed(1);
     paper.status = const [0x12, 0x12];
     await d.press('Printo kuponin');
@@ -113,27 +125,36 @@ void main() {
     expect(paper.papers.last, contains('KOPJE E KUPONIT'));
     // I njëjti rast, por arkëtari e gjen më vonë te «Shitjet»: ende origjinali.
     await paper.s.close();
-    await sell();
-    await d.said('Printeri nuk u përgjigj');
+    await sell('Printeri nuk u përgjigj');
     await d.until(() => api.online.value && !offline.waiting(session.businessId), 'Radha nuk u dërgua');
     await d.tick(800);
     expect((await last()).l('coupons').single.b('printed'), isFalse);
     await paper.open(port);
+    await unbasket();
     await d.go('sales');
-    await d.tap(find.text('#${(await last()).i('number')}'));
+    final number = (await last()).i('number');
+    await d.tap(find.text('#$number'));
     await d.press('Printo kuponin');
     await printed(4);
     expect(paper.papers.last, isNot(contains('KOPJE')));
     await d.wait(find.text('Printo kopje'));
     await d.shut();
+    // Pa server lista e ruajtur nuk e di ende; pajisja e di.
+    await wire.cut();
+    await d.tap(find.text('#$number'));
+    await d.press('Printo kopje');
+    await printed(5);
+    expect(paper.papers.last, contains('KOPJE E KUPONIT'));
+    await d.shut();
+    await wire.plug();
+    await d.until(() => api.online.value, 'Serveri nuk u kthye', s: 30);
     d.step('pa letër dhe i fikur: origjinali del një herë, pastaj vetëm kopje');
 
     /* ── Pa internet dhe pa printer njëherësh ── */
     await d.go('pos');
     await wire.cut();
     await paper.s.close();
-    await sell();
-    await d.said('Printeri nuk u përgjigj');
+    await sell('Printeri nuk u përgjigj');
     await wire.plug();
     await d.until(() => api.online.value && !offline.waiting(session.businessId), 'Radha nuk u dërgua', s: 40);
     await d.tick(500);
@@ -144,8 +165,7 @@ void main() {
 
     /* ── I refuzuari nga «Shitjet» ── */
     atk.status = 400;
-    await sell();
-    await d.said('ATK-ja nuk e pranoi kuponin');
+    await sell('ATK-ja nuk e pranoi kuponin');
     await d.press('Shiko');
     await d.press('Shiko shitjen');
     await d.wait(find.widgetWithText(Btn, 'Lësho kupon të ri'));

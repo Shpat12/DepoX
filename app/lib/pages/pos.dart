@@ -717,7 +717,7 @@ class _PosPageState extends State<PosPage> with Wishes {
             if (c.s('status') == 'failed') Btn('Provo përsëri', () => _retry(d.receipt), small: true)
             else ...[
               Btn('Shfaq kuponin me QR', () => showCoupon(context, J(d.receipt), c), icon: LucideIcons.qrCode, small: true),
-              Btn(c.b('printed') ? 'Printo kopje' : 'Printo kuponin', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true),
+              Btn(couponPrinted(c) ? 'Printo kopje' : 'Printo kuponin', () => _print(J(d.receipt)), icon: LucideIcons.printer, small: true),
             ],
           ], Btn('Hyrje / dalje parash', moveCash, small: true), Btn('Mbyll arkën', close, small: true),
         ]),

@@ -156,7 +156,7 @@ class Market:
             for i in range(times):
                 who = role.lower() + (str(i + 1) if times > 1 else '')
                 user = f'{who}{self.n}'.replace('ë', 'e')
-                self.post('pronari', '/staff', dict(fullName=f'{who} M{self.n}Q', username=user, password='fillestar-77', active=True, allStores=True, storeIds=[], roleIds=[roles[role]], granted=[], denied=[]))
+                self.call('pronari', 'POST', '/staff', dict(fullName=f'{who} M{self.n}Q', username=user, password='fillestar-77', active=True, allStores=True, storeIds=[], roleIds=[roles[role]], granted=[], denied=[]))
                 self.enter(who, user)
         self.cashiers = [w for w in self.tok if w.startswith('arkëtar')] or ['pronari']
         for i, v in enumerate(VOICES):

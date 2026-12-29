@@ -38,23 +38,37 @@ Future<void> lookCoupons(String store) async {
   }
 }
 
+/// Kuponët që dolën nga kjo pajisje: lista e shitjeve mund të lexohet para se serveri ta marrë vesh.
+final _out = <String>{};
+
+/// A ka dalë origjinali? Çka di kjo pajisje dhe çka pret në radhën e saj vlen më shumë se përgjigjja e serverit.
+bool couponPrinted(J c) {
+  if (_out.contains(c.s('id'))) return true;
+  final wait = offline.of(session.businessId).where((i) => i.path == '/fiscal/coupons/${c.s('id')}/printed').lastOrNull;
+  return wait == null ? c.b('printed') : wait.payload['printed'] == true;
+}
+
 /// Printon kuponin: herën e parë origjinalin, pastaj «KOPJE E KUPONIT». [first]: sapo u lëshua dhe del menjëherë.
 /// [coupon] ndryshohet: mban mend që u printua.
 Future<void> printCoupon(J sale, J coupon, {J? back, bool first = false, bool drawer = false}) async {
   if (coupon.s('status') == 'failed') throw const Fail('ATK-ja nuk e ka pranuar këtë kupon, prandaj nuk printohet.');
-  final original = first || !coupon.b('printed'), store = storeOf(sale);
+  final original = first || !couponPrinted(coupon), store = storeOf(sale);
   final lines = await printer.couponPaper(sale, coupon, session.business, store, copy: !original, back: back);
   coupon.m['printed'] = true;
+  _out.add(coupon.s('id'));
   // Serveri duhet ta dijë, që edhe nga «Shitjet» ose nga një pajisje tjetër të dalë origjinali a kopja e duhur. Pa internet pret në radhë, pas shitjes.
-  void tell(bool done) => unawaited(session.act(done ? 'Kuponi u printua' : 'Kuponi nuk doli nga printeri', '/fiscal/coupons/${coupon.s('id')}/printed', {'printed': done}).then((_) {}, onError: (_) {}));
+  Future<void> tell(bool done) => session.act(done ? 'Kuponi u printua' : 'Kuponi nuk doli nga printeri', '/fiscal/coupons/${coupon.s('id')}/printed', {'printed': done}).then<void>((_) {}, onError: (_) {}).timeout(const Duration(seconds: 3), onTimeout: () {});
   try {
     await printer.lines(lines, 'Kuponi fiskal', drawer: drawer);
   } catch (_) {
-    if (original) coupon.m['printed'] = false; // letra nuk doli: herën tjetër është ende origjinali
-    if (first) tell(false);
+    if (original) {
+      coupon.m['printed'] = false; // letra nuk doli: herën tjetër është ende origjinali
+      _out.remove(coupon.s('id'));
+    }
+    if (first) unawaited(tell(false));
     rethrow;
   }
-  if (original && !first) tell(true);
+  if (original && !first) await tell(true);
 }
 
 J? storeOf(J sale) => session.stores.where((x) => x.s('id') == sale.s('storeId')).firstOrNull ?? session.store;

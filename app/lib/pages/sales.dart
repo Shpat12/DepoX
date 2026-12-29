@@ -115,7 +115,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
           Btn('Printo', () => printer.receipt(s, session.business, storeOf(s)).catchError(fail), icon: LucideIcons.printer)
         else if (tax.s('status') != 'failed') ...[
           Btn('Shfaq kuponin me QR', () => showCoupon(context, s, tax).catchError(fail), icon: LucideIcons.qrCode),
-          Btn(tax.b('printed') ? 'Printo kopje' : 'Printo kuponin', () => printCoupon(s, tax).then((_) => changed()).catchError(fail), icon: LucideIcons.printer),
+          Btn(couponPrinted(tax) ? 'Printo kopje' : 'Printo kuponin', () => printCoupon(s, tax).then((_) => changed()).catchError(fail), icon: LucideIcons.printer),
         ],
         if (kept.where((c) => c.i('type') == kCancel && c.s('status') != 'failed').firstOrNull case final c?) Btn('Printo anulimin', () => printCoupon(s, c).catchError(fail), icon: LucideIcons.printer),
       ]),

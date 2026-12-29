@@ -1,4 +1,5 @@
 // Situatat e rralla: printeri, ora, disku, serveri i prishur, Wi-Fi me hyrje, programi i hapur dy herë.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -227,7 +228,10 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('kyci');
     addTearDown(() => dir.delete(recursive: true));
     final path = '${dir.path}/k', other = await Process.start('python3', ['-c', 'import fcntl,sys,time\nf=open(sys.argv[1],"a")\nfcntl.lockf(f,fcntl.LOCK_EX)\nprint("gati",flush=True)\ntime.sleep(60)', path]);
-    await other.stdout.transform(utf8.decoder).firstWhere((x) => x.contains('gati'));
+    // Dëgjimi nuk ndërpritet: me lidhjen e mbyllur ndihmësi përfundon vetë dhe e liron kyçin.
+    final ready = Completer<void>();
+    other.stdout.transform(utf8.decoder).listen((x) => x.contains('gati') && !ready.isCompleted ? ready.complete() : null);
+    await ready.future;
     expect(await onlyOne(path), isFalse);
     other.kill(ProcessSignal.sigkill);
     await other.exitCode;

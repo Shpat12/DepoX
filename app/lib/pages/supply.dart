@@ -322,12 +322,12 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
               Tbl<J>(d.l('items'), [Col('Produkti', (i) => i.s('name')), Col('Sasia', (i) => '${qty(i.n('qty'))} ${i.s('unit')}', right: true), Col('Çmimi', (i) => money(i.n('unitCost')), right: true)]),
               if (d.sn('note') case final n?) Muted(n, small: false),
               Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
-                if (open) Btn('Anulo porosinë', () => ask(m, 'Anulo porosinë #${d.i('number')}', submit: 'Anulo porosinë', onOk: (_) async {
-                      await api.call('/supply/orders/${r.s('id')}/cancel', method: 'POST');
-                      toast('Porosia u anulua.');
-                      if (m.mounted) Navigator.pop(m);
-                      orders.reload();
-                    }), kind: K.danger),
+                if (open) Btn('Anulo porosinë', () async {
+                  if (!await ask(m, 'Anulo porosinë #${d.i('number')}', submit: 'Anulo porosinë', onOk: (_) => api.call('/supply/orders/${r.s('id')}/cancel', method: 'POST'))) return;
+                  toast('Porosia u anulua.');
+                  if (m.mounted) Navigator.pop(m);
+                  orders.reload();
+                }, kind: K.danger),
                 Btn('Dërgo tekstin', () => sendOrder(context, d.i('number'), d.l('items')).catchError(fail)),
                 if (open) Btn('Prano mallin', () {
                   Navigator.pop(m);
