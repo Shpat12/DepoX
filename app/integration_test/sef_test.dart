@@ -86,9 +86,15 @@ void main() {
         await d.scan(c);
       }
       await basket();
-      await d.press('Cash');
+      // Me para në dorë kuponi del gjithmonë në letër; pa letër vetëm me kartelë, kur klienti pajtohet.
+      await d.press(print ? 'Cash' : 'Kartelë');
+      if (print) expect(find.widgetWithText(Btn, 'Përfundo'), findsNothing);
       pressed = DateTime.now();
-      await d.press(print ? (isPhoneOs ? 'Përfundo + fatura' : 'Përfundo + fatura (Enter)') : 'Përfundo');
+      await d.press(print ? 'Përfundo + kuponi (Enter)' : 'U pagua, kuponi në ekran');
+      if (!print) {
+        await d.wait(find.byType(Paper), s: 12);
+        await d.shut();
+      }
       await d.wait(find.byType(Dialog), gone: true, s: 12);
       await basket(); // në telefon përgjigjja shihet te shporta
     }
@@ -142,11 +148,27 @@ void main() {
     await d.shut();
     expect(await next(() => d.press('Printo kopje')), contains('KOPJE E KUPONIT'));
     atk.wait = 0;
+    final letters = paper.papers.length;
     await sell([coca], print: false);
     await d.wait(find.text('Kuponi u pranua nga ATK-ja'));
+    expect(paper.papers.length, letters, reason: 'në ekran, pa letër');
+    await unbasket();
+    await d.scan(coca);
+    await basket();
+    await d.press('Me borxh');
+    await d.wait(d.button('Përfundo + kuponi (Enter)'));
+    expect(find.widgetWithText(Btn, 'Përfundo'), findsNothing);
+    await d.press('Anulo');
+    await d.tap(find.byTooltip('Zbraz shportën'));
+    if (find.widgetWithText(Btn, 'Zbraz').evaluate().isNotEmpty) await d.press('Zbraz');
+    await d.go('sales');
+    await d.tap(find.text('#${(await last()).i('number')}'));
     expect(await next(() => d.press('Printo kuponin')), isNot(contains('KOPJE')));
+    await d.wait(find.text('Printo kopje'));
     expect(await next(() => d.press('Printo kopje')), contains('KOPJE E KUPONIT'));
     expect((await last()).l('coupons').single.b('printed'), true);
+    await d.shut();
+    await d.go('pos');
     d.step('kuponi printohet pas përgjigjes; herën e dytë është kopje; pamja me QR');
 
     /* ── ATK-ja hesht, pastaj bie edhe serveri ── */

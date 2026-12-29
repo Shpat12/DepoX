@@ -61,7 +61,7 @@ void main() {
       await d.tick(900);
     }
 
-    const print = 'Përfundo + fatura (Enter)';
+    const print = 'Përfundo + kuponi (Enter)';
 
     /* ── Lidhja dhe kyçja ── */
     await app.boot('${(await getTemporaryDirectory()).path}/manuali-${DateTime.now().millisecondsSinceEpoch}.db');
@@ -139,7 +139,7 @@ void main() {
     await d.scan(coca);
     await d.press('Kartelë');
     await shot('13-kartela', card());
-    await d.press('U pagua + fatura (Enter)');
+    await d.press('U pagua + kuponi (Enter)');
     await d.wait(find.byType(Dialog), gone: true);
     await d.tick(900);
     if (find.text('Me borxh').evaluate().isNotEmpty) {

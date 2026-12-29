@@ -115,7 +115,8 @@ Lista është nxjerrë nga vetë kodi: 167 pikat e serverit, 13 faqet dhe butona
 | Hesht, bie, është e ngadaltë | «OFFLINE» pas 5 sekondash; të tjerët nuk presin | `sef`, `Api` |
 | Përgjigjet me faqe interneti, bosh, ridrejtim, 429, 5xx | Nuk quhet kurrë e pranuar; provohet përsëri | `Api` (13 lloje përgjigjesh) |
 | Përgjigjja ndalet në mes | Nuk pritet pa fund | `Api` |
-| E refuzon | Nuk printohet, tregohet arsyeja | `sef`, `printeri`, `Api` |
+| E refuzon | Nuk printohet, tregohet arsyeja; provohet vetë përsëri, gjithnjë e më rrallë | `sef`, `printeri`, `Api` |
+| Cash me kupon fiskal | Shitja nuk mbyllet pa printim; me kartelë edhe në ekran, kur klienti pajtohet | `sef`, `printeri` |
 | Kthehet pas një ndërprerjeje të gjatë | Radha e numrave ruhet, secili një herë | `Api`, `ngarkesa` |
 
 ### Printeri

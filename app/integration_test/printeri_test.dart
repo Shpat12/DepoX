@@ -64,7 +64,7 @@ void main() {
       await d.scan('5449000000439');
       await basket();
       await d.press('Cash');
-      await d.press('Përfundo + fatura (Enter)');
+      await d.press('Përfundo + kuponi (Enter)');
       await d.wait(find.byType(Dialog), gone: true, s: 12);
       if (says != null) await d.said(says);
       await basket(); // në telefon përgjigjja shihet te shporta
@@ -116,9 +116,11 @@ void main() {
     paper.status = const [0x12, 0x72];
     await sell('Printerit i ka mbaruar letra');
     await printed(1);
+    await d.wait(find.textContaining('Klienti duhet ta marrë në letër'));
     paper.status = const [0x12, 0x12];
     await d.press('Printo kuponin');
     await printed(2);
+    await d.wait(find.textContaining('Klienti duhet ta marrë në letër'), gone: true);
     expect(paper.papers.last, allOf(contains('KUPON FISKAL'), isNot(contains('KOPJE'))));
     await d.press('Printo kopje');
     await printed(3);

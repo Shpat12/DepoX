@@ -129,8 +129,11 @@ public class FiscalController {
     @Access({Perm.SETTINGS, Perm.SELL, Perm.SALES_VOID})
     @PostMapping("/coupons/{id}/retry")
     public Map<String, Object> retry(@PathVariable UUID id) {
-        var c = db.one("update fiscal_coupons set status = 'pending', attempts = 0, next_try = now() where id = :id and status <> 'sent' returning store_id, coupon_no, mode", "id", id);
+        var c = db.one("select store_id, coupon_no, mode, status from fiscal_coupons where id = :id for update", "id", id);
         Ctx.store(c.id("storeId"));
+        if (c.str("status").equals("sent")) return Map.of("ok", true); // ndërkohë e pranoi vetë
+        if (c.str("status").equals("replaced")) throw ApiException.conflict("Ky kupon është zëvendësuar me një tjetër.");
+        db.exec("update fiscal_coupons set status = 'pending', attempts = 0, next_try = now() where id = :id", "id", id);
         sender.wake(c.str("mode"));
         audit.log("fiscal.retry", c.id("storeId"), id, "Kërkoi ridërgimin e kuponit fiskal " + c.get("couponNo"));
         return Map.of("ok", true);
@@ -167,6 +170,7 @@ public class FiscalController {
         if (db.find("select id from fiscal_coupons where id = :id", "id", in.id()).isPresent()) return Map.of("ok", true);
         if (!s.str("status").equals("completed") || db.find("select id from returns where sale_id = :id", "id", id).isPresent()) throw ApiException.conflict("Shitja është anuluar ose ka kthime.");
         if (db.find("select id from fiscal_coupons where sale_id = :id and type = 1 and status in ('pending','sent')", "id", id).isPresent()) throw ApiException.conflict("Kjo shitje e ka kuponin.");
+        FiscalSender.still(db, id);
         db.exec("update fiscal_coupons set status = 'replaced' where sale_id = :id and status = 'failed'", "id", id);
         fiscal.keep(in, FiscalService.SALE, s.id("storeId"), id, null, s.num("total"), false);
         audit.log("fiscal.again", s.id("storeId"), id, "Lëshoi kupon fiskal të ri " + in.no() + " për shitjen #" + s.get("number"));

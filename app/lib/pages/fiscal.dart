@@ -131,7 +131,7 @@ Future<void> refusedCoupons(BuildContext context) => modal<void>(context, 'Kupon
         }
 
         return Gap([
-          if (rows.isEmpty) const Text('Asnjë. Të gjithë kuponët janë pranuar ose presin dërgimin.') else const Muted('«Provo përsëri» dërgon të njëjtin kupon. «Kupon i ri» lëshon një tjetër për të njëjtën shitje, me të dhënat e tanishme të biznesit.'),
+          if (rows.isEmpty) const Text('Asnjë. Të gjithë kuponët janë pranuar ose presin dërgimin.') else const Muted('Programi i provon vetë përsëri, gjithnjë e më rrallë. «Provo përsëri» dërgon të njëjtin kupon tani. «Kupon i ri» lëshon një tjetër për të njëjtën shitje, me të dhënat e tanishme të biznesit.'),
           for (final c in rows)
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               two('${_kinds[c.i('type')]} #${c.i('number')}, ${money(c.n('total'))}, ${fmtTime(c.sn('issuedAt'))}', 'Kuponi ${c.i('couponNo')}, ${c.s('register')}'),

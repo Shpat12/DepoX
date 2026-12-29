@@ -370,6 +370,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     }
     final receipt = <String, dynamic>{
       'number': number, 'storeId': storeId, 'soldAt': at, 'cashier': session.me.s('name'), 'staffNo': session.me.sn('staffNo'), 'customer': customer?.s('name'), 'discount': euro(sold.fold(0, (a, l) => a + l.disc)), 'total': sum, 'tendered': tendered, 'payments': payments, 'items': items,
+      if (coupon != null) 'paper': print,
       if (coupon != null) 'fiscal': {...coupon, 'status': 'pending', 'offline': number == null}..remove('details')..remove('signature'),
     };
     local.setJson(session.own('lastReceipt'), receipt);
@@ -401,7 +402,10 @@ class _PosPageState extends State<PosPage> with Wishes {
   Future<void> _deliver(Map<String, dynamic> receipt, {required bool print}) async {
     final c = receipt['fiscal'] as Map<String, dynamic>;
     if (c['offline'] != true) await _send(receipt);
-    if (print && c['status'] != 'failed') await _print(J(receipt), first: true);
+    if (c['status'] == 'failed') return;
+    if (print) return _print(J(receipt), first: true);
+    // Klienti u pajtua ta marrë pa letër: e skanon nga ekrani. Kur arka ka nisur shportën tjetër, hapet me butonin te «Shitjet».
+    if (mounted && lines.isEmpty && identical(paid?.receipt, receipt)) await showCoupon(context, J(receipt), J(c));
   }
 
   Future<void> _send(Map<String, dynamic> receipt) async {
@@ -425,8 +429,12 @@ class _PosPageState extends State<PosPage> with Wishes {
       if (mounted) setState(() {});
     } catch (e) {
       fail(e);
+      if (mounted) setState(() {}); // «kuponi nuk doli nga printeri»
     }
   }
+
+  /// Kjo shitje lëshon kupon fiskal. Me para në dorë ai jepet gjithmonë në letër (UA 01/2026, neni 39).
+  bool get _coupon => total > 0 && fiscalState(reg!) == FiscalState.ready;
 
   Future<void> cash() async {
     if (await _checked() && mounted) _cash();
@@ -438,19 +446,22 @@ class _PosPageState extends State<PosPage> with Wishes {
     if (m.mounted) Navigator.pop(m);
   }
 
-  void _cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), (t, print) => _done(m, total > 0 ? [{'method': 'cash', 'amount': euro(total)}] : [], print, tendered: t)));
+  void _cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), _coupon, (t, print) => _done(m, total > 0 ? [{'method': 'cash', 'amount': euro(total)}] : [], print, tendered: t)));
 
   Future<void> card() async {
     if (total == 0 || !await _checked() || !mounted) return;
     Future<void> pay(BuildContext m, bool print) => _done(m, [{'method': 'card', 'amount': euro(total)}], print);
     await modal<void>(context, 'Pagesë me kartelë: ${money(euro(total))}', (m) => FormBox(
-        no: 'Pagesa nuk u bë', submit: isPhoneOs ? 'U pagua + fatura' : 'U pagua + fatura (Enter)', onSave: () => pay(m, true), other: ('U pagua', () => pay(m, false)),
-        children: const [EnterKey(child: Text('Kryeni pagesën në terminalin e bankës. Çka tregoi ai?'))]));
+        no: 'Pagesa nuk u bë', submit: _enter('U pagua + ${_coupon ? 'kuponi' : 'fatura'}'), onSave: () => pay(m, true), other: (_coupon ? 'U pagua, kuponi në ekran' : 'U pagua', () => pay(m, false)),
+        children: [
+          const EnterKey(child: Text('Kryeni pagesën në terminalin e bankës. Çka tregoi ai?')),
+          if (_coupon) const Muted('Kuponi në ekran vetëm kur klienti pajtohet ta marrë pa letër.', small: false),
+        ]));
   }
 
   Future<void> credit() async {
     if (total == 0 || !await _checked() || !mounted) return;
-    await modal<void>(context, 'Me borxh: ${money(euro(total))}', (m) => _Credit(total, J(cat!).l('customers'), (c, print) => _done(m, [{'method': 'credit', 'amount': euro(total)}], print, customer: c)));
+    await modal<void>(context, 'Me borxh: ${money(euro(total))}', (m) => _Credit(total, _coupon, J(cat!).l('customers'), (c, print) => _done(m, [{'method': 'credit', 'amount': euro(total)}], print, customer: c)));
   }
 
   Future<double?> _qty(String name, String unit, double price, double? start) => modal<double>(context, name, (m) => _Qty(unit, price, start, (q) => Navigator.pop(m, q)));
@@ -708,7 +719,10 @@ class _PosPageState extends State<PosPage> with Wishes {
       child: Gap(by: 6, [
         Row(children: [Icon(LucideIcons.circleCheck, size: 21, color: context.p.good), const SizedBox(width: 8), Text(d.how == 'credit' ? 'U shënua borxh' : d.how == 'card' ? 'U pagua me kartelë' : 'U pagua', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.p.good))]),
         if (d.change > 0) ...[row('Totali', money(d.total)), if (d.given case final g?) row('Klienti dha', money(g))],
-        if (d.receipt['fiscal'] != null) _couponState(J.of(d.receipt['fiscal'])),
+        if (d.receipt['fiscal'] != null) ...[
+          _couponState(J.of(d.receipt['fiscal'])),
+          if (d.receipt['paper'] == true && J.of(d.receipt['fiscal']).s('status') != 'failed' && !couponPrinted(J.of(d.receipt['fiscal']))) const Note('Kuponi nuk doli nga printeri. Klienti duhet ta marrë në letër.', bad: true),
+        ],
         const Muted('Largohet kur të skanohet produkti tjetër.'),
         const SizedBox(height: 4),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -878,13 +892,15 @@ class _QtyState extends State<_Qty> {
   }
 }
 
-/// Enter-i e mbyll shitjen dhe e printon faturën; pa faturë mbyllet vetëm me klikim.
-String get payEnter => isPhoneOs ? 'Përfundo + fatura' : 'Përfundo + fatura (Enter)';
+/// Enter-i e mbyll shitjen dhe e printon faturën; pa faturë mbyllet vetëm me klikim, dhe me kupon fiskal nuk mbyllet pa letër.
+String _enter(String s) => isPhoneOs ? s : '$s (Enter)';
+String payEnter(bool coupon) => _enter('Përfundo + ${coupon ? 'kuponi' : 'fatura'}');
 const payOnly = 'Përfundo';
 
 class _Cash extends StatefulWidget {
-  const _Cash(this.total, this.onPay);
+  const _Cash(this.total, this.coupon, this.onPay);
   final double total;
+  final bool coupon;
   final Future<void> Function(double?, bool print) onPay;
   @override
   State<_Cash> createState() => _CashState();
@@ -903,7 +919,7 @@ class _CashState extends State<_Cash> {
       await widget.onPay(t, print);
     }
 
-    return FormBox(submit: payEnter, onSave: () => pay(true), other: (payOnly, () => pay(false)), children: [
+    return FormBox(submit: payEnter(widget.coupon), onSave: () => pay(true), other: widget.coupon ? null : (payOnly, () => pay(false)), children: [
       Txt('Klienti dha', c, number: true, big: true, auto: true, placeholder: money(widget.total), hint: 'Lëreni bosh nëse dha shumën e saktë', onChanged: (_) => setState(() {})),
       Row(children: [for (final b in bills) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Btn('$b €', () => setState(() => c.text = '$b'))))]),
       _Total('Kusuri', money(euro(change)), bad: change < 0),
@@ -912,8 +928,9 @@ class _CashState extends State<_Cash> {
 }
 
 class _Credit extends StatefulWidget {
-  const _Credit(this.total, this.customers, this.onPay);
+  const _Credit(this.total, this.coupon, this.customers, this.onPay);
   final int total;
+  final bool coupon;
   final List<J> customers;
   final Future<void> Function(J, bool print) onPay;
   @override
@@ -932,7 +949,7 @@ class _CreditState extends State<_Credit> {
       await widget.onPay(who!, print);
     }
 
-    return FormBox(submit: payEnter, onSave: () => pay(true), other: (payOnly, () => pay(false)), children: [
+    return FormBox(submit: payEnter(widget.coupon), onSave: () => pay(true), other: widget.coupon ? null : (payOnly, () => pay(false)), children: [
       if (who != null)
         EnterKey(child: Row(children: [Expanded(child: two(who!.s('name'), 'Borxhi tani ${money(who!.n('balance'))}${limit == null ? '' : ', limiti ${money(limit)}'}')), Btn('Ndërro', () => setState(() => who = null), small: true)]))
       else

@@ -25,7 +25,9 @@ public class FiscalSender {
     private static final Duration AT_TILL = Duration.ofSeconds(5), LATER = Duration.ofSeconds(15);
     /** Sa arka dërgojnë njëkohësisht pas një ndërprerjeje, dhe sa kuponë të prapambetur dërgon arka vetë para të riut. */
     private static final int TOGETHER = 12, CATCH_UP = 5;
-    private static final String FREE = " and status = 'pending' and (claimed_at is null or claimed_at < now() - interval '40 seconds')";
+    private static final String IDLE = " and (claimed_at is null or claimed_at < now() - interval '40 seconds')", FREE = " and status = 'pending'" + IDLE;
+    /** I refuzuari provohet vetë përsëri (KT 26.5), gjithnjë e më rrallë: për rreth katër ditë, pastaj vetëm me dorë. */
+    private static final int AGAIN = 24;
 
     private final Db db;
     private final Atk atk;
@@ -71,7 +73,22 @@ public class FiscalSender {
                 }
                 if (due.size() < 500) break;
             }
+            if (!quiet(mode)) again(mode);
         }
+    }
+
+    /** Vetëm ata që i refuzoi ATK-ja (attempts > 0), jo ata që serveri i gjeti të prishur. P.sh. numri i njësisë u regjistrua më vonë te ATK-ja: i njëjti kupon atëherë pranohet, pa e kujtuar askush. */
+    private void again(String mode) {
+        for (var c : db.list("select id, business_id, mode, details, signature, attempts from fiscal_coupons where mode = :m and status = 'failed' and attempts between 1 and " + (AGAIN - 1) + " and next_try <= now()" + IDLE + " order by coupon_no limit 50", "m", mode)) {
+            if (db.exec("update fiscal_coupons set claimed_at = now() where id = :id and status = 'failed'" + IDLE, "id", c.id("id")) > 0 && !one(c, LATER)) return;
+        }
+    }
+
+    /** Kuponi i refuzuar që po provohet pikërisht tani nuk zëvendësohet: ATK-ja mund ta pranojë në këtë çast. */
+    static void still(Db db, UUID sale) {
+        // Rreshti kyçet: ose e sheh dërgimin që ka nisur, ose dërgimi e gjen kuponin të zëvendësuar.
+        if (db.list("select claimed_at > now() - interval '40 seconds' as now from fiscal_coupons where sale_id = :s and status = 'failed' for update", "s", sale).stream().anyMatch(r -> Boolean.TRUE.equals(r.get("now"))))
+            throw ApiException.conflict("Kuponi po i dërgohet ATK-së pikërisht tani. Provoni përsëri pas pak.");
     }
 
     /** Dërgon një kupon tani dhe kthen çka tha ATK-ja: sent, pending (printohet «OFFLINE») ose failed. */
@@ -148,7 +165,7 @@ public class FiscalSender {
             String text = "ATK " + r.status() + ": " + error.substring(0, Math.min(300, error.length()));
             tx.executeWithoutResult(t -> {
                 db.exec("update fiscal_coupons set status = :s, error = :e, attempts = :n, next_try = :t, claimed_at = null where id = :id", "s", refused ? "failed" : "pending", "e", text, "n", tries,
-                        "t", Instant.now().plusSeconds(Math.min(1800, 15L << Math.min(tries, 8))), "id", c.id("id"));
+                        "t", Instant.now().plusSeconds(refused ? Math.min(21600, 60L << Math.min(tries - 1, 9)) : Math.min(1800, 15L << Math.min(tries, 8))), "id", c.id("id"));
                 note(c, refused ? "refused" : "error", text);
             });
             reached(mode);

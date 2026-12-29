@@ -22,7 +22,8 @@ Moduli i auditimit me çelës fizik; fjalëkalimi me 12 shenja; UUID, MAC dhe nu
 | Koha e ATK-së (KT 26.5) | Ora e serverit; pa internet, dallimi i fundit i njohur (`Api.now`) |
 | Së pari ATK-ja, pastaj printeri (KT 26.5) | Pas shitjes arka thërret `/fiscal/coupons/{id}/send` dhe pret deri 5 sekonda |
 | «OFFLINE» në kupon dhe në ekran, dërgimi sipas radhës (KT 26.12) | Pas një heshtjeje arkat e tjera nuk presin; serveri provon vetë çdo 5–60 sekonda |
-| I refuzuari (KT 26.5) | Nuk printohet; arsyeja shihet te arka. «Provo përsëri», ose «Kupon i ri» me të dhënat e ndrequra |
+| I refuzuari (KT 26.5) | Nuk printohet; arsyeja shihet te arka. Serveri e provon vetë përsëri, pas 1, 2, 4… minutash deri në 6 orë, për rreth katër ditë. «Provo përsëri», ose «Kupon i ri» me të dhënat e ndrequra |
+| Kuponi në letër (UA 39.1, 39.2; KT 28.2) | Me para në dorë dhe me borxh shitja mbyllet vetëm me printim. Me kartelë edhe në ekran me QR, kur klienti pajtohet. Kur printeri dështon, arka e thotë derisa kuponi të dalë |
 | «KOPJE E KUPONIT» | Çdo printim pas të parit |
 | Asnjë shitje pa kupon | Te «I vërtetë» pajisja e paregjistruar nuk shet, dhe serveri nuk e pranon. Shitja që ka ndodhur pa internet nuk humbet: del te «Pa kupon fiskal» |
 | Blloku i letrës (KT 25.16) | Shitjet → «Kupon nga blloku i letrës» |
@@ -41,7 +42,8 @@ Nuk preken: kuponi i nënshkruar me çelësin e arkës, protokolli sipas shembul
 
 | Kërkesa | Tani |
 |---|---|
-| Shumëgjuhësia (KT 25.14): shqip dhe serbisht | Vetëm shqip; bëhet nëse e kërkon ATK-ja |
+| Shumëgjuhësia (KT 25.14, UA 32.2.9): teksti thotë «duhet» | Vetëm shqip. Pa serbishten kërkesa nuk plotësohet sipas shkronjës; vendoset me pronarin ose me përgjigjen e ATK-së |
+| Njoftimi për klientët në lokal (UA 40): detyrim i tatimpaguesit | Përmbajtjen e cakton ATK-ja; nuk varet nga programi |
 | Kodi burimor i mbrojtur (KT 26.8) | Repoja është publike |
 | Puna 24/7 (KT 26.5) | Varet nga serveri: në një kompjuter shtëpie, kur fiket, kuponët dalin «OFFLINE» |
 | Shenja «RKS MF» si skedar zyrtar | Nuk u gjet si skedar: as te `pos-csharp` e `pos-golang` në GitHub-in e ATK-së, as te dokumentet e saj. `app/assets/sef/rks.png` është nxjerrë nga faqja e logos te KT (faqja 78). Versioni i 2025-ës shkruante «RKS MFPT»; në fuqi është «RKS MF» |
@@ -78,6 +80,9 @@ KP 7.4: ATK-ja njoftohet paraprakisht vetëm për ndryshimet që prekin krijimin
 - Kur prishet pajisja, rryma ose softueri lëshohen kuponë me dorë, të miratuar nga ATK-ja (101.6).
 - **Mirëmbajtësi (107):** 150 € kur nuk ndërhyn brenda 48 orësh, dhe përsëri për çdo 48 orë vonesë; 150 € kur gjendet pajisje e instaluar që nuk i plotëson kërkesat. Neni flet për operatorët e arkave fiskale; UA 49.2 thotë se vlen përshtatshmërisht edhe për SEF. A vlen për zhvilluesin e SEF-it, e thotë avokati ose ATK-ja.
 - **Manipulimi (106.3):** ndjekje penale për personin që përpiqet të regjistrojë të dhëna të pasakta.
+
+## Rileximi i 29 dhjetorit 2026
+KT 2026 (nenet 24–28), plotësimi i 22.06.2026 dhe UA 01/2026 (nenet 7, 32–42) u krahasuan përsëri me kodin, pikë për pikë. U gjetën dy mangësi, të rregulluara te 1.8.1: shitja me cash mund të mbyllej pa e printuar kuponin, dhe i refuzuari provohej vetëm me dorë. Mbeten ato te «Mungon».
 
 ## Dërgimi i dyfishtë
 Kur ATK-ja nuk përgjigjet, nuk dihet a e mori kuponin. Ridërgimi përdor të njëjtin kupon me të njëjtin numër. Sipas një zhvilluesi, ATK-ja nuk i bashkon dërgimet e dyfishta: çka përgjigjet për një numër që e ka tashmë duhet parë me mjedisin e provës, pastaj njihet te `FiscalSender.one`.

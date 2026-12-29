@@ -1341,6 +1341,8 @@ class ApiTest {
             });
             atk.start();
             sender.wake(mode);
+            // Të refuzuarit e provave të tjera do të provoheshin vetë gjatë kësaj.
+            db.exec("update fiscal_coupons set status = 'replaced' where status = 'failed'");
             var gen = java.security.KeyPairGenerator.getInstance("EC");
             gen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             var pair = gen.generateKeyPair();
@@ -1455,6 +1457,57 @@ class ApiTest {
 
             // Një market tjetër nuk e prek kuponin; arkëtari pa këtë pikë as.
             new Market().owner.post("/fiscal/coupons/" + again.get("id") + "/send", Map.of()).fails(404);
+        }
+    }
+
+    /** KT 26.5: edhe i refuzuari provohet vetë, por gjithnjë e më rrallë, dhe kurrë pasi zëvendësohet. */
+    @Test
+    void aRefusedCouponIsTriedAgainByItself() throws Exception {
+        try (var f = new Fiscal("test")) {
+            f.status = 400;
+            f.answer = "{\"error\":\"unknown unit\"}";
+            var sale = f.sale("test");
+            var other = f.sale("test");
+            f.m.owner.post("/sales", sale).ok();
+            f.m.owner.post("/sales", other).ok();
+            assertEquals("failed", f.send(sale).get("status").asString());
+            assertEquals("failed", f.send(other).get("status").asString());
+            String id = ((Map<?, ?>) sale.get("fiscal")).get("id").toString(), late = ((Map<?, ?>) other.get("fiscal")).get("id").toString();
+            f.got.clear();
+            f.sender.send();
+            assertTrue(f.got.isEmpty()); // ende jo: së paku një minutë
+            f.sender.wake("test");
+            for (int i = 0; i < 30; i++) {
+                db.exec("update fiscal_coupons set next_try = now() where id = :id and attempts < 24", "id", UUID.fromString(id));
+                f.sender.send();
+            }
+            assertEquals(23, f.got.size()); // pastaj vetëm me dorë
+            assertTrue(new HashSet<>(f.got).size() == 1);
+
+            // I dyti: ndërkohë ATK-ja e njeh njësinë, dhe i njëjti kupon pranohet pa e prekur askush.
+            f.status = 200;
+            f.answer = "{\"transaction_id\":81}";
+            f.got.clear();
+            // Gjatë dërgimit nuk mund të lëshohet një tjetër për të njëjtën shitje.
+            db.exec("update fiscal_coupons set claimed_at = now() where id = :id", "id", UUID.fromString(late));
+            f.m.owner.post("/fiscal/sales/" + other.get("id") + "/coupon", f.next("1.99", "test")).fails(409);
+            db.exec("update fiscal_coupons set claimed_at = null, next_try = now() where id = :id", "id", UUID.fromString(late));
+            f.sender.send();
+            assertEquals(1, f.got.size());
+            var c = f.m.owner.get("/sales/" + other.get("id")).ok().get("coupons").get(0);
+            assertEquals("sent", c.get("status").asString());
+            assertFalse(c.get("printed").asBoolean()); // origjinali ende duhet printuar
+            f.m.owner.post("/fiscal/coupons/" + late + "/retry", null).ok(); // e pranoi vetë: nuk dërgohet dy herë
+            assertEquals("sent", f.send(other).get("status").asString());
+            assertEquals(1, f.got.size());
+
+            // I pari merr kupon të ri; i vjetri nuk dërgohet më kurrë.
+            f.m.owner.post("/fiscal/sales/" + sale.get("id") + "/coupon", f.next("1.99", "test")).ok();
+            db.exec("update fiscal_coupons set next_try = now(), attempts = 0 where id = :id", "id", UUID.fromString(id));
+            f.got.clear();
+            f.sender.send();
+            assertTrue(f.got.isEmpty()); // i riu i lihet arkës disa sekonda
+            f.m.owner.post("/fiscal/coupons/" + id + "/retry", null).fails(409);
         }
     }
 

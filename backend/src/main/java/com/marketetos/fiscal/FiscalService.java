@@ -66,6 +66,7 @@ public class FiscalService {
         if (sold.isEmpty() || c != null || late) return;
         if (sold.get().str("status").equals("failed")) {
             if (!whole) throw ApiException.conflict("Kuponin e kësaj shitjeje ATK-ja nuk e ka pranuar. Rregullojeni fillimisht te shitja, pastaj kthejeni mallin.");
+            FiscalSender.still(db, sale);
             db.exec("update fiscal_coupons set status = 'replaced' where sale_id = :s and status = 'failed'", "s", sale);
         } else throw ApiException.conflict("Kjo shitje ka kupon fiskal. Kthimin ose anulimin bëjeni në një arkë të regjistruar për kupon fiskal.");
     }
