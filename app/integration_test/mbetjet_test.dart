@@ -92,7 +92,7 @@ void main() {
       await d.press('Ruaj');
       await d.see(find.text('Joaktive'));
       await d.go('pos'); // arka e mbyllur lihet, dhe e vetmja që mbetet zgjidhet vetë
-      await d.wait(find.text('Skanoni produktin e parë.'));
+      await d.wait(find.byKey(const ValueKey('f:Skano ose kërko produkt')));
       d.step('cilësimet: TVSH, skadenca, fundi i faturës, pamja, pika, arkat');
     });
 
@@ -130,6 +130,7 @@ void main() {
       await d.go('pos');
       await d.wait(find.text('Mollë prove'));
       await d.scan('5449000000439');
+      if (find.byTooltip('Zbritje').evaluate().isEmpty) await d.tap(find.textContaining('Shporta (')); // në telefon
       await d.tap(find.byTooltip('Zbritje'));
       await d.type('Përqindja', '101');
       await d.press('Zbato');
