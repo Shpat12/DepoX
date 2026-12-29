@@ -20,7 +20,9 @@ create trigger staff_no before insert on users for each row execute function sta
 
 -- ───────────── Kuponët ─────────────
 -- Çdo regjistrim i një arke merr një numër të ri: kuponi është ky numër dhe radha, prandaj dy pajisje nuk japin kurrë të njëjtin.
-alter table registers add column fiscal_serial int;
+-- fiscal_since: regjistrimi i parë; prej atëherë çdo shitje duhet të ketë kupon.
+alter table registers add column fiscal_serial int, add column fiscal_since timestamptz;
+update registers set fiscal_since = fiscal_at;
 create unique index on registers (business_id, fiscal_serial);
 alter table fiscal_coupons
   add column branch bigint, add column pos bigint,    -- siç ishin kur u lëshua

@@ -1,0 +1,127 @@
+// Manuali i përdoruesit (KP 5.6): node manuali.js DALJA.docx, me PAMJET=dosja e pamjeve.
+const { p, h1, h2, ul, ol, note, img, side, table, cover, write } = require('./baza');
+const V = require('fs').readFileSync(__dirname + '/../../app/pubspec.yaml', 'utf8').match(/^version: ([\d.]+)/m)[1];
+write(process.argv[2], 'Manuali i përdoruesit: SEF MarketetOS',
+  cover('Manuali i përdoruesit', 'Softueri Elektronik Fiskal (SEF) MarketetOS', [
+    ['Emri i SEF-it', '**MarketetOS**'], ['Versioni', V], ['Prodhuesi', '[[emri i kompanisë]]'], ['NUI', '[[NUI]]'], ['Ndihma', '[[telefoni, email-i dhe orari]]'], ['Data', '[[data]]'],
+  ]), [
+
+  h1('1. Para se të filloni'),
+  p('Ky manual tregon punën e përditshme: hyrjen, shitjen, kuponin fiskal, kthimin, anulimin, punën pa lidhje dhe mbylljen e arkës. Pamjet janë nga vetë programi, me të dhëna shembull.'),
+  h2('Çka ju duhet'),
+  ul(['Kompjuter me Windows 10/11 ose Linux, ose telefon a tablet me Android 7 e lart.', 'Printer termik me letër 58 ose 80 mm, në rrjet, me USB ose Bluetooth.', 'Skaner barkodi. Në telefon mjafton kamera.', 'Adresa e serverit, përdoruesi dhe fjalëkalimi, që jua jep administratori.', 'NUI, numri i fiskalizimit (nga EDI) dhe numri i njësisë, për kuponin fiskal.']),
+  h2('Kush çka bën'),
+  table(['Roli', 'Puna'], [
+    ['Arkëtar', 'Shet, lëshon kuponë, hap dhe mbyll arkën'], ['Depoist', 'Produktet, stoku dhe pranimi i mallit'], ['Menaxher', 'Pothuajse gjithçka, përveç punëtorëve dhe cilësimeve'], ['Financier', 'Shpenzimet, raportet, borxhet dhe pagesat'], ['Pronar', 'Gjithçka, edhe kuponin fiskal dhe të dhënat për ATK-në'],
+  ], [24, 76], { label: true }),
+  p('Kur një buton i këtij manuali nuk ju del në ekran, llogaria juaj nuk e ka atë të drejtë. E jep pronari te «Punëtorët».'),
+
+  h1('2. Hyrja'),
+  ol(['Hapeni MarketetOS. Herën e parë shkruani **adresën e serverit** dhe shtypni **Vazhdo**.', 'Shkruani **përdoruesin** dhe **fjalëkalimin**, pastaj **Kyçu**.', 'Në hyrjen e parë ndryshojeni fjalëkalimin e përkohshëm. Duhen së paku 8 shenja.']),
+  img('02-kycja', 13.5, 'Hyrja në program'),
+  h2('PIN-i'),
+  p('Te **Cilësimet → PIN-i im në këtë pajisje** vendosni një PIN me 4 deri në 8 shifra. Ekrani kyçet vetë pas minutave që zgjidhni dhe hapet me PIN. Kur disa arkëtarë punojnë në të njëjtin kompjuter, secili hyn me PIN-in e vet.'),
+  side(['27-pini', 7.6, 'Vendosja e PIN-it'], ['31-ekrani-i-kycur', 7.6, 'Ekrani i kyçur']),
+  note('Secili punëtor hyn me llogarinë e vet. Emri dhe numri i tij dalin në kupon dhe te historia.'),
+
+  h1('3. Përgatitja e kuponit fiskal'),
+  p('Këtë e bën pronari, një herë për biznesin dhe një herë për çdo arkë. Duhet internet.'),
+  h2('Të dhënat e biznesit'),
+  ol(['Te **Cilësimet → Biznesi** shkruani emrin, NUI-n, adresën dhe telefonin. Shënoni nëse biznesi është deklarues i TVSH-së. Shtypni **Ruaj**.', 'Te **Cilësimet → Kuponi fiskal (Kosovë)** zgjidhni **I vërtetë, te ATK-ja**.', 'Shkruani emrin zyrtar, numrin e TVSH-së, numrin e fiskalizimit, numrin e njësisë dhe qytetin. Shtypni **Ruaj**.']),
+  side(['03-biznesi', 7.6, 'Të dhënat e biznesit'], ['04-fiskal', 7.6, 'Kuponi fiskal']),
+  h2('Regjistrimi i arkës'),
+  ol(['Uluni te kompjuteri që punon si arkë.', 'Te «Arkat» shtypni **Regjistro këtë pajisje**.', 'Shkruani numrin e arkës (Pos ID). Çdo arkë e të njëjtës njësi ka numër tjetër.', 'Shtypni **Regjistro**. Kur mbaron, te arka shkruan **Kjo pajisje**.']),
+  side(['06-regjistrimi', 7.6, 'Regjistrimi i arkës'], ['05-paregjistruar-djathtas', 7.6, 'Pa regjistrim arka nuk shet']),
+  note('Regjistrojeni përsëri arkën kur ndërroni kompjuterin ose numrin e njësisë.'),
+  h2('Kategoritë dhe TVSH-ja'),
+  p('Te **Produktet → Kategoritë** zgjidhni për çdo kategori si quhet ajo te kuponi fiskal. Norma e TVSH-së vendoset te secili produkt.'),
+
+  h1('4. Printeri'),
+  ol(['Te **Cilësimet → Printeri i faturave** zgjidhni lidhjen: printer i pajisjes, ose printer termik në rrjet me adresën e tij IP.', 'Zgjidhni letrën: 58 ose 80 mm.', 'Shtypni **Printo provën**. Nëse teksti del anash, zhvendoseni me **−** dhe **+**.']),
+  img('07-printeri', 8.2, 'Cilësimet e printerit'),
+
+  h1('5. Hapja e arkës dhe shitja'),
+  h2('Hapja'),
+  p('Te **Arka** shkruani paratë që keni në sirtar në fillim dhe shtypni **Hap arkën**.'),
+  h2('Shitja'),
+  ol(['Skanoni produktin, kërkojeni me emër ose prekeni te butonat. Për tri copë shkruani **3*** dhe skanoni.', 'Për mallin me peshë shkruani kilogramët.', 'Kontrolloni shportën djathtas. Sasia ndryshohet me **−** dhe **+**.', 'Shtypni **Cash**, **Kartelë** ose **Me borxh**.', 'Shtypni **Përfundo + fatura**, që të printohet kuponi.']),
+  img('09-shporta', 15.5, 'Arka: produktet majtas, shporta djathtas'),
+  side(['10-cash', 5.1, 'Cash: shkruani sa dha klienti'], ['13-kartela', 5.1, 'Kartelë: pas pagesës në terminal'], ['14-borxhi', 5.1, 'Borxh: zgjidhni klientin']),
+  table(['Kur ju duhet', 'Si bëhet'], [
+    ['Zbritje', 'Butoni **%** mbi shportë'], ['Klienti harroi diçka', 'Butoni i pauzës e lë shportën në pritje. Hapet përsëri te **Në pritje**'], ['Para jashtë shitjes', '**Hyrje / dalje parash**, me arsye'], ['Me tastierë', '**F2** kërkimi, **F8** cash, **F9** kartelë'],
+  ], [30, 70], { label: true }),
+
+  h1('6. Kuponi fiskal'),
+  p('Kur mbaron pagesa, programi ia dërgon kuponin ATK-së dhe pastaj e printon. Ju nuk bëni asgjë. Kusuri shfaqet menjëherë.'),
+  side(['11-u-pranua-djathtas', 7.6, 'ATK-ja e pranoi kuponin'], ['k1', 5.6, 'Kuponi i printuar']),
+  ul(['**Shfaq kuponin me QR**: kuponi në ekran, që klienti ta skanojë me telefon.', '**Printo kopje**: del me shënimin «KOPJE E KUPONIT». Origjinali printohet vetëm një herë.', 'Kuponin e një shitjeje të vjetër e gjeni te **Shitjet**: klikoni shitjen.']),
+  note('Kuponi i jepet klientit për çdo shitje.'),
+
+  h1('7. Kur nuk ka lidhje'),
+  p('Vazhdoni të shisni. Kuponi printohet me shënimin **OFFLINE**, ruhet në pajisje dhe dërgohet vetë kur kthehet lidhja.'),
+  side(['15-offline-djathtas', 7.6, 'ATK-ja nuk përgjigjet'], ['k4', 5.6, 'Kuponi «OFFLINE»']),
+  ul(['Shiriti i verdhë tregon sa kuponë presin. Zhduket vetë kur dërgohen të gjithë.', 'Kur mungon interneti, lart shkruan **Pa internet** dhe sa shitje janë pa dërguar.', 'Pa internet nuk regjistrohet arkë e re dhe nuk hyhet herën e parë në një pajisje.']),
+  note('Mos e fshini programin dhe mos e ndërroni kompjuterin derisa shkruan «pa dërguar» ose «Presin». Ato shitje gjenden vetëm aty.', true),
+  h2('Kur ATK-ja nuk e pranon kuponin'),
+  ol(['Lexoni arsyen në shiritin e kuq. Kuponi nuk printohet.', 'Shtypni **Provo përsëri**. Dërgohet i njëjti kupon.', 'Nëse gabimi ishte te të dhënat, p.sh. numri i njësisë, pronari i rregullon te Cilësimet. Pastaj shtypni **Shiko → Kupon i ri**.']),
+  img('16-refuzimi-djathtas', 7.6, 'Arsyeja e refuzimit në arkë'),
+  img('17-te-refuzuarit', 14, 'Të gjithë kuponët e refuzuar'),
+
+  h1('8. Kthimi, ndërrimi dhe anulimi'),
+  h2('Kthimi i mallit'),
+  ol(['Te **Shitjet** gjeni shitjen me numrin e saj dhe klikoni.', 'Shtypni **Kthim malli**.', 'Shkruani sasinë që kthehet, ose **Krejt**.', 'Zgjidhni si kthehen paratë dhe shkruani arsyen.', 'Shtypni **Kthe**. Lëshohet kuponi i kthimit.']),
+  img('19-shitja', 13, 'Shitja e hapur'),
+  img('20-kthimi', 8, 'Kthimi'),
+  p('**Ndërrimi:** bëni kthimin e artikullit të parë, pastaj shitje të re për të dytin.'),
+  h2('Anulimi'),
+  p('Anulohet vetëm tërë shitja, dhe vetëm derisa arka është e hapur. Klikoni shitjen, shtypni **Anulo shitjen** dhe shkruani arsyen. Lëshohet kuponi i anulimit. Pas mbylljes së arkës përdorni kthimin.'),
+  img('21-anulimi', 8, 'Anulimi me arsye'),
+
+  h1('9. Kur pajisja është prishur: blloku i letrës'),
+  p('Kur programi ose pajisja nuk punon, kuponi shkruhet me dorë në bllok. Kur pajisja punon përsëri, shitja regjistrohet kështu:'),
+  ol(['Te **Shitjet** shtypni **Kupon nga blloku i letrës**.', 'Shkruani numrin e kuponit në bllok, datën, orën dhe pagesën.', 'Shtoni artikujt me sasi dhe çmim.', 'Shtypni **Regjistro**.']),
+  img('22-blloku', 13, 'Regjistrimi i kuponit të shkruar me dorë'),
+  p('I njëjti numër i bllokut nuk pranohet dy herë. Ruajeni bllokun.'),
+
+  h1('10. Mbyllja e arkës'),
+  ol(['Numëroni të gjitha paratë në sirtar, edhe kusurin e mëngjesit.', 'Te **Arka** shtypni **Mbyll arkën** dhe shkruani shumën.', 'Programi tregon sa duhej të ishin dhe diferencën. Minusi do të thotë që mungojnë para.', 'Shtypni **Printo raportin** nëse e ruani në letër.']),
+  side(['36-mbyllja', 7.6, 'Shuma e numëruar'], ['37-raporti-i-arkes', 7.2, 'Raporti i arkës']),
+  p('Raportet e ditëve të tjera janë te **Mbyllja e arkës**.'),
+
+  h1('11. Produktet dhe malli'),
+  h2('Produkt i ri'),
+  ol(['Te **Produktet** shtypni **Produkt i ri**.', 'Shkruani emrin dhe skanoni barkodin.', 'Zgjidhni kategorinë, njësinë, çmimin e shitjes dhe **TVSH %**.', 'Shtypni **Ruaj**.']),
+  p('Shumë produkte njëherësh futen me **Importo**, nga Excel ose CSV.'),
+  h2('Pranimi i mallit'),
+  ol(['Te **Furnizimi** shtypni **Prano mall**.', 'Zgjidhni distributorin dhe shkruani numrin e faturës.', 'Skanoni produktet dhe shkruani sasinë, çmimin e blerjes dhe skadencën.', 'Te **Paguhet tani** shkruani sa paguat. Pjesa tjetër mbetet borxh.']),
+  p('Gjendjen, lëvizjet, skadencat dhe inventarizimin i gjeni te **Stoku**. Borxhet e klientëve janë te **Klientët**, shpenzimet te **Financat** dhe raportet te **Raportet**.'),
+
+  h1('12. Punëtorët dhe historia'),
+  ol(['Te **Punëtorët** shtypni **Punëtor i ri**.', 'Shkruani emrin, përdoruesin dhe fjalëkalimin e parë.', 'Zgjidhni rolin. Një të drejtë mund ta shtoni ose ta hiqni veç.']),
+  img('26-punetori', 11.5, 'Roli dhe të drejtat e punëtorit'),
+  p('Te **Historia** shihet kush shiti, anuloi, ktheu ose ndryshoi diçka, dhe kur. Me **Kontrollo historinë** programi kontrollon që asnjë rresht nuk është ndryshuar dhe nuk mungon.'),
+  img('32-historia', 13.5, 'Historia e aktiviteteve'),
+
+  h1('13. Kur kontrollon ATK-ja'),
+  ol(['Te **Cilësimet → Kuponi fiskal** shtypni **Nxirr të dhënat**.', 'Zgjidhni periudhën dhe çka kërkohet: kuponët, kuponët e padërguar, veprimet.', 'Shtypni **Ruaj CSV** ose **Ruaj PDF** dhe jepjani skedarin inspektorit.']),
+  side(['29-fiskal-gati', 7.6, 'Gjendja e kuponëve'], ['30-eksporti', 7.6, 'Të dhënat për ATK-në']),
+  p('Çdo nxjerrje shënohet te historia.'),
+
+  h1('14. Siguria dhe kopjet'),
+  ul(['Mos ia jepni askujt fjalëkalimin, PIN-in ose kodin e telefonit.', 'Kur punëtori largohet, pronari ia çaktivizon llogarinë te **Punëtorët**. Del nga të gjitha pajisjet.', 'Nëse humbni telefonin ose kompjuterin, ndryshojeni menjëherë fjalëkalimin.', 'Te **Cilësimet → Siguria e të dhënave** krijoni kodin e kopjes dhe ruani kopje në USB. Kodin mbajeni në letër, jo te USB-ja.', 'Përditësimin e ri programi e njofton vetë. Shtypni **Përditëso** kur nuk keni klientë.']),
+  p('**Harruat fjalëkalimin?** Te hyrja shtypni **Kam harruar fjalëkalimin**. Punëtorit ia vendos të ri pronari.'),
+
+  h1('15. Probleme të shpeshta'),
+  table(['Problemi', 'Zgjidhja'], [
+    ['«Kjo pajisje nuk është regjistruar për kupon fiskal»', 'Pronari e regjistron te Cilësimet → Kuponi fiskal (pjesa 3)'],
+    ['«OFFLINE» nuk zhduket', 'Kontrolloni internetin. Nëse interneti punon, shërbimi i ATK-së mund të jetë ndalur: vazhdoni të shisni'],
+    ['«ATK-ja nuk pranoi një kupon»', 'Shtypni Shiko, lexoni arsyen, pastaj Provo përsëri ose Kupon i ri (pjesa 7)'],
+    ['Kuponi nuk printohet', 'Letra, kablloja, pastaj Cilësimet → Printeri i faturave → Printo provën. Shitja është e ruajtur; kuponi printohet te Shitjet'],
+    ['«Serveri nuk u gjet»', 'Kontrolloni internetin dhe adresën. Pastaj pyesni administratorin'],
+    ['Barkodi nuk gjendet', 'Produkti nuk është i regjistruar. Shtojeni te Produktet'],
+    ['«Arka është e mbyllur»', 'Te Arka shkruani paratë e fillimit dhe shtypni Hap arkën'],
+    ['Shitja nuk anulohet', 'Arka e asaj shitjeje është mbyllur. Përdorni Kthim malli'],
+    ['Kodi nga telefoni refuzohet', 'Vendosni orën automatike në telefon dhe provoni kodin tjetër'],
+  ], [36, 64], { label: true }),
+  p('Ndihma: [[telefoni, email-i dhe orari]].'),
+]);

@@ -42,7 +42,8 @@ class _FiscalPanelState extends State<FiscalPanel> with Queries {
     list.use(now == 'off' ? null : '/fiscal/coupons${qs({'from': today(-30), 'to': today()})}');
     final d = list.row, refused = d?.j('totals').i('failed') ?? 0;
     return Panel(title: 'Kuponi fiskal (Kosovë)', child: Gap([
-      const Note('Programi ende nuk është certifikuar nga ATK-ja. Deri atëherë përdoreni vetëm në provë dhe lëshoni kuponin fiskal me pajisjen tuaj ekzistuese.'),
+      // Kodi i ATK-së hyn te serveri vetëm pas certifikimit.
+      if (!session.business.b('fiscalCertified')) const Note('Programi ende nuk është certifikuar nga ATK-ja. Deri atëherë përdoreni vetëm në provë dhe lëshoni kuponin fiskal me pajisjen tuaj ekzistuese.'),
       FormBox(cancel: false, onSave: () async {
         final moved = session.stores.any((s) => _whole(branch[s.s('id')]!.text) != (s.nn('fiscalBranch')?.toInt()) && s.has('fiscalBranch')) && regs.list.any((r) => r.has('fiscalKey'));
         if (!await sure(context, [if (moved) 'Numri i njësisë ndryshoi. Arkat e asaj pike duhen regjistruar përsëri para se të shesin.'])) return;

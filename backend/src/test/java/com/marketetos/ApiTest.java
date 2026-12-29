@@ -1488,6 +1488,9 @@ class ApiTest {
             none.put("offline", true); // ka ndodhur pa internet: nuk humbet, por shihet
             none.put("soldAt", java.time.Instant.now().toString());
             f.m.owner.post("/sales", none).ok();
+            var early = f.m.sale("1", "1.99", "cash", "1.99"); // para regjistrimit të arkës: nuk është mungesë
+            early.putAll(Map.of("offline", true, "soldAt", java.time.Instant.now().minusSeconds(3600).toString()));
+            f.m.owner.post("/sales", early).ok();
             var free = f.m.sale("1", "1.99", "cash", "1.99");
             free.put("items", List.of(Map.of("productId", f.m.product, "qty", 1, "unitPrice", "1.99", "discount", "1.99")));
             free.put("payments", List.of());
@@ -1552,6 +1555,7 @@ class ApiTest {
             f.m.owner.post("/sales", twice).fails(409);
             var kept = f.m.owner.get("/sales/" + paper.get("id")).ok();
             assertEquals("000145", kept.get("paperNo").asString());
+            assertEquals(1, f.m.owner.get(list).ok().get("missing").asInt()); // blloku ka orë më të hershme, por nuk e zhvendos fillimin
             assertEquals(when, kept.get("soldAt").asString());
             assertTrue(kept.get("coupons").get(0).get("offline").asBoolean());
 

@@ -118,6 +118,7 @@ Dosjet: serveri është te `backend/src/main/java/com/marketetos/`, ekranet te `
 | Idetë e pranuara për më vonë (të pandërtuara) | `docs/IDETE.md` |
 | Certifikimi te ATK-ja (1.7.0): kërkesat, si janë bërë dhe çka mungon | `docs/FISKALIZIMI.md` |
 | Plani për lidhjen me terminalin e bankës (i pandërtuar) | `docs/KARTELA.md` |
+| Dokumentet e aplikimit te ATK-ja: përshkrimi dhe manuali (DOCX, PDF), dhe si ndërtohen | `docs/aplikimi/` (`nderto.sh`); pamjet i bëjnë `app/integration_test/manuali_test.dart` dhe `app/test/kuponet_test.dart` |
 | Udhëzuesi për pronarin (PDF) | `docs/udhezuesi-i-pronarit.pdf` |
 | Kopjet rezervë | `deploy/kopje.sh`, `deploy/backup.Dockerfile` |
 

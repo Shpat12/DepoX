@@ -274,6 +274,7 @@ public class AuthController {
                     from businesses where id = :id""", "id", u.businessId());
             if (props.fiscalAppId() != null) b.put("fiscalAppId", props.fiscalAppId());
             b.put("fiscalDeveloper", props.fiscalDeveloper());
+            b.put("fiscalCertified", props.fiscalAppId() != null);
             out.put("business", b);
             out.put("stores", db.list("select id, name, address, phone, city, fiscal_branch from stores where id = any(:ids) order by created_at",
                     "ids", u.stores().toArray(UUID[]::new)));

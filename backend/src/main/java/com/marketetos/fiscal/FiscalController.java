@@ -108,7 +108,7 @@ public class FiscalController {
         String certificate = in.csr() == null ? null : atk.certificate(in.mode(), business(), r.lng("fiscalBranch"), in.pos(), in.businessName(), in.verificationCode(), in.csr());
         // Numrat e mëparshëm mbeten te kuponët, edhe kur një arkë është hequr.
         long serial = db.one("select greatest(coalesce((select max(fiscal_serial) from registers), 0), coalesce((select max(coupon_no / 1000000000) from fiscal_coupons), 0)) + 1 as n").lng("n");
-        db.exec("update registers set fiscal_pos = :p, fiscal_mode = :m, fiscal_key = :k, fiscal_at = now(), fiscal_serial = :s where id = :id", "s", serial, "p", in.pos(), "m", in.mode(), "k", in.publicKey(), "id", id);
+        db.exec("update registers set fiscal_pos = :p, fiscal_mode = :m, fiscal_key = :k, fiscal_at = now(), fiscal_since = coalesce(fiscal_since, now()), fiscal_serial = :s where id = :id", "s", serial, "p", in.pos(), "m", in.mode(), "k", in.publicKey(), "id", id);
         audit.log("settings.fiscal", r.id("storeId"), id, "Regjistroi arkën «" + r.str("name") + "» për kupon fiskal, numri " + in.pos() + (in.mode().equals("test") ? " (provë)" : ""));
         return certificate == null ? Map.of("ok", true, "serial", serial) : Map.of("ok", true, "serial", serial, "certificate", certificate);
     }
