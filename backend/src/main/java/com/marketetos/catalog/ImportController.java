@@ -142,7 +142,7 @@ public class ImportController {
     @PostMapping("/{id}/undo")
     public Map<String, Object> undo(@PathVariable UUID id) {
         return once.run(() -> {
-            var run = db.one("select * from imports where id = :id for update", "id", id);
+            var run = db.one("select * from imports where id = :id for no key update", "id", id);
             Ctx.require(Perm.PRICES);
             UUID store = Ctx.store(run.id("storeId"));
             if (run.get("undoneAt") != null) throw ApiException.conflict("Ky import është kthyer tashmë.");

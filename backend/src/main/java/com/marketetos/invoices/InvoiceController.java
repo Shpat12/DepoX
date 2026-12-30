@@ -55,7 +55,7 @@ public class InvoiceController {
         return once.run(() -> {
             String nui = TaxNumber.nuiOrNull(in.taxNumber()), vat = TaxNumber.vatOrNull(in.vatNumber());
             var known = known(nui);
-            if (known.isEmpty() && in.customerId() != null) known = db.find("select id, name from customers where active and id = :i and tax_number is null for update", "i", in.customerId());
+            if (known.isEmpty() && in.customerId() != null) known = db.find("select id, name from customers where active and id = :i and tax_number is null for no key update", "i", in.customerId());
             if (known.isPresent()) {
                 UUID id = known.get().id("id");
                 int n = db.exec("""
@@ -74,7 +74,7 @@ public class InvoiceController {
         });
     }
 
-    private Optional<Db.Row> known(String nui) { return db.find("select id, name from customers where active and company and tax_number = :n for update", "n", nui); }
+    private Optional<Db.Row> known(String nui) { return db.find("select id, name from customers where active and company and tax_number = :n for no key update", "n", nui); }
 
     /** Çka i duhet arkës për biznesin e zgjedhur: blerja e fundit, profaturat e hapura dhe muaji. */
     @Access(Perm.SELL)
@@ -123,7 +123,7 @@ public class InvoiceController {
     @PostMapping("/invoices/sales/{id}")
     public Map<String, Object> later(@PathVariable UUID id, @Valid @RequestBody Later in) {
         return once.run(() -> {
-            var s = db.one("select id, store_id, user_id, customer_id, status, doc, total, sold_at from sales where id = :i for update", "i", id);
+            var s = db.one("select id, store_id, user_id, customer_id, status, doc, total, sold_at from sales where id = :i for no key update", "i", id);
             Ctx.store(s.id("storeId"));
             if (!Ctx.can(Perm.SALES_VIEW) && !Ctx.can(Perm.CUSTOMERS) && !Ctx.user().id().equals(s.id("userId"))) throw ApiException.forbidden("Nuk keni leje për këtë veprim.");
             var has = db.find("select i.number from invoices i join invoice_sales v on v.invoice_id = i.id where v.sale_id = :s", "s", id);
@@ -149,9 +149,9 @@ public class InvoiceController {
         return once.run(() -> {
             LocalDate month = in.month().withDayOfMonth(1);
             // Klienti kyçet i pari: dy persona nuk e lëshojnë të njëjtën faturë.
-            db.one("select id from customers where id = :c for update", "c", in.customerId());
+            db.one("select id from customers where id = :c for no key update", "c", in.customerId());
             var ids = db.list("select id from sales s where customer_id = :c and doc is not null and status = 'completed' and store_id = any(:st) and " + Range.on("sold_at")
-                    + " and not exists (select from invoice_sales v where v.sale_id = s.id) order by id for update", "c", in.customerId(), "st", Ctx.stores(null), "from", month, "to", month.plusMonths(1).minusDays(1), "tz", Range.tz()).stream().map(r -> r.id("id")).toList();
+                    + " and not exists (select from invoice_sales v where v.sale_id = s.id) order by id for no key update", "c", in.customerId(), "st", Ctx.stores(null), "from", month, "to", month.plusMonths(1).minusDays(1), "tz", Range.tz()).stream().map(r -> r.id("id")).toList();
             if (ids.isEmpty()) throw ApiException.conflict("Për këtë muaj nuk ka blerje që presin faturën.");
             return invoices.issue(in.customerId(), ids, month, in.dueDate());
         });
@@ -178,7 +178,7 @@ public class InvoiceController {
     @PostMapping("/sales/{id}/taken")
     public Map<String, Object> taken(@PathVariable UUID id) {
         return once.run(() -> {
-            var s = db.one("select store_id, number, goods_waiting, delivery_no from sales where id = :i for update", "i", id);
+            var s = db.one("select store_id, number, goods_waiting, delivery_no from sales where id = :i for no key update", "i", id);
             Ctx.store(s.id("storeId"));
             if (!s.bool("goodsWaiting")) throw ApiException.conflict("Malli i shitjes #" + s.get("number") + " është marrë më parë.");
             String no = s.str("deliveryNo") == null ? invoices.deliveryNo() : s.str("deliveryNo");
@@ -241,7 +241,7 @@ public class InvoiceController {
     @Access({Perm.SELL, Perm.CUSTOMERS})
     @PostMapping("/proformas/{id}/cancel")
     public Map<String, Object> cancel(@PathVariable UUID id) {
-        var p = db.one("select store_id, number, sale_id, cancelled_at from proformas where id = :i for update", "i", id);
+        var p = db.one("select store_id, number, sale_id, cancelled_at from proformas where id = :i for no key update", "i", id);
         Ctx.store(p.id("storeId"));
         if (p.get("saleId") != null) throw ApiException.conflict("Profatura " + p.str("number") + " është bërë faturë.");
         if (p.get("cancelledAt") == null) {

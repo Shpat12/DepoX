@@ -48,7 +48,7 @@ public class ShiftController {
     }
 
     private Db.Row openShift(UUID id) {
-        var s = db.one("select s.*, r.name as register from shifts s join registers r on r.id = s.register_id where s.id = :id for update of s", "id", id);
+        var s = db.one("select s.*, r.name as register from shifts s join registers r on r.id = s.register_id where s.id = :id for no key update of s", "id", id);
         Ctx.store(s.id("storeId"));
         if (s.get("closedAt") != null) throw ApiException.conflict("Kjo arkë është mbyllur.");
         return s;

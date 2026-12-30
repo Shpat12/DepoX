@@ -34,7 +34,7 @@ public class AuditSealer {
 
     private int batch(UUID business) {
         db.exec("insert into audit_heads (business_id) values (:b) on conflict do nothing", "b", business);
-        var head = db.one("select no, seal from audit_heads where business_id = :b for update", "b", business);
+        var head = db.one("select no, seal from audit_heads where business_id = :b for no key update", "b", business);
         long no = head.lng("no");
         String last = head.str("seal");
         var rows = db.list("select " + FIELDS + " from audit_log where business_id = :b and seal is null order by id limit " + BATCH, "b", business);

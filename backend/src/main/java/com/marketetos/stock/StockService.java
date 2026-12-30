@@ -47,7 +47,7 @@ public class StockService {
     /** Vendos sasinë e numëruar dhe kthen diferencën ndaj sasisë së mëparshme. */
     public BigDecimal set(UUID store, UUID product, String type, BigDecimal counted, BigDecimal unitCost, UUID ref, String note) {
         db.exec("insert into stock (store_id, product_id, qty) values (:s, :p, 0) on conflict do nothing", "s", store, "p", product);
-        BigDecimal before = db.one("select qty from stock where store_id = :s and product_id = :p for update", "s", store, "p", product).num("qty");
+        BigDecimal before = db.one("select qty from stock where store_id = :s and product_id = :p for no key update", "s", store, "p", product).num("qty");
         // Një numërim më i ri ka mbërritur para këtij: vlen ai.
         if (Once.late().isPresent() && countedAfter(store, product, Once.at())) return BigDecimal.ZERO;
         // Numërim pa internet: ajo që ka lëvizur pas numërimit nuk është gabim i numërimit.

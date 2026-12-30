@@ -55,7 +55,7 @@ public class ExpenseController {
         if ((in.recurringId() != null || in.staffId() != null) && month == null) throw ApiException.bad("Mungon muaji i pagesës.");
         if (in.recurringId() != null) {
             // Rregulli kyçet: dy pajisje që e paguajnë njëherësh nuk e shënojnë dy herë.
-            var r = db.one("select store_id, category from recurring_expenses where id = :r for update", "r", in.recurringId());
+            var r = db.one("select store_id, category from recurring_expenses where id = :r for no key update", "r", in.recurringId());
             if (!r.id("storeId").equals(in.storeId())) throw ApiException.bad("Shpenzimi i takon një pike tjetër.");
             if (db.find("select id from expenses where recurring_id = :r and for_month = :m and deleted_at is null", "r", in.recurringId(), "m", month).isPresent())
                 throw ApiException.conflict(r.str("category") + " për " + MONTH.format(month) + " është paguar tashmë.");
@@ -127,7 +127,7 @@ public class ExpenseController {
     @Access(Perm.EXPENSES)
     @PutMapping("/recurring/{id}")
     public Map<String, Object> editRecurring(@PathVariable UUID id, @Valid @RequestBody Recurring in) {
-        var old = db.one("select store_id, amount, starts_on from recurring_expenses where id = :id and active for update", "id", id);
+        var old = db.one("select store_id, amount, starts_on from recurring_expenses where id = :id and active for no key update", "id", id);
         Ctx.store(old.id("storeId"));
         db.exec("update recurring_expenses set category = :c, note = :n, amount = :a, day = :d, every = :e where id = :id", "c", in.category().trim(), "n", in.note(), "a", in.amount(), "d", in.day(), "e", every(in), "id", id);
         audit.log("expense.recurring", old.id("storeId"), id, "Ndryshoi shpenzimin që përsëritet " + in.category().trim() + ": " + Money.fmt(old.num("amount")) + " → " + Money.fmt(in.amount()) + ", data " + in.day());
@@ -138,7 +138,7 @@ public class ExpenseController {
     @DeleteMapping("/recurring/{id}")
     public Map<String, Object> removeRecurring(@PathVariable UUID id) {
         return once.run(() -> {
-            var r = db.one("select store_id, category from recurring_expenses where id = :id and active for update", "id", id);
+            var r = db.one("select store_id, category from recurring_expenses where id = :id and active for no key update", "id", id);
             Ctx.store(r.id("storeId"));
             db.exec("update recurring_expenses set active = false where id = :id", "id", id);
             audit.log("expense.recurring", r.id("storeId"), id, "Ndali shpenzimin që përsëritet: " + r.str("category"));
@@ -150,7 +150,7 @@ public class ExpenseController {
     @Access(Perm.EXPENSES)
     @PostMapping("/recurring/{id}/skip")
     public Map<String, Object> skip(@PathVariable UUID id, @Valid @RequestBody Month in) {
-        var r = db.one("select store_id, category from recurring_expenses where id = :id for update", "id", id);
+        var r = db.one("select store_id, category from recurring_expenses where id = :id for no key update", "id", id);
         Ctx.store(r.id("storeId"));
         LocalDate month = in.month().withDayOfMonth(1);
         if (db.exec("insert into recurring_skips (recurring_id, month, user_id) values (:r, :m, :u) on conflict do nothing", "r", id, "m", month, "u", Ctx.user().id()) > 0)
@@ -166,7 +166,7 @@ public class ExpenseController {
             Ctx.store(e.id("storeId"));
             if (e.get("staffId") != null) Ctx.require(Perm.PAY);
             if (e.get("shiftId") != null) {
-                var s = db.one("select closed_at from shifts where id = :s for update", "s", e.id("shiftId"));
+                var s = db.one("select closed_at from shifts where id = :s for no key update", "s", e.id("shiftId"));
                 if (s.get("closedAt") != null) throw ApiException.conflict("Ky shpenzim është paguar nga një arkë e mbyllur dhe nuk mund të fshihet.");
             }
             if (db.exec("update expenses set deleted_at = now() where id = :id and deleted_at is null", "id", id) == 0) throw ApiException.conflict("Shpenzimi është fshirë tashmë.");

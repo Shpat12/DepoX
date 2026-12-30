@@ -90,13 +90,15 @@ class _AskBoxState extends State<_AskBox> with Queries {
   final c = TextEditingController(), focus = FocusNode();
   late final goods = query(), people = query(), firms = query(), cats = query();
   final store = session.store;
+  /// Financieri nuk i sheh produktet: kutia i shërben vetëm për faqet dhe pyetjet.
+  final _goods = session.canAny(['products.manage', 'products.price', 'stock.view', 'stock.adjust', 'supply.manage', 'pos.sell']);
   String? open;
   void Function()? first;
 
   @override
   void initState() {
     super.initState();
-    goods.use('/products?storeId=${store.s('id')}');
+    if (_goods) goods.use('/products?storeId=${store.s('id')}');
     if (session.can('customers.manage')) people.use('/customers');
     if (session.canAny(['supply.manage', 'supply.pay'])) firms.use('/supply/suppliers');
     if (session.can('products.manage')) cats.use('/categories');
@@ -110,7 +112,7 @@ class _AskBoxState extends State<_AskBox> with Queries {
   }
 
   /// Pa lidhje dhe pa kopje, çmimet dhe stoku merren nga katalogu i arkës.
-  List<J> get products => goods.data != null ? goods.list : goods.error == null ? const [] : switch (local.catalog(store.s('id'))) { final Map m => J.of(m).l('products'), _ => const [] };
+  List<J> get products => goods.data != null ? goods.list : !_goods || goods.error == null ? const [] : switch (local.catalog(store.s('id'))) { final Map m => J.of(m).l('products'), _ => const [] };
 
   List<String> get recent => [for (final x in local.json(session.own('asked')) as List? ?? const []) '$x'];
   void remember() {
@@ -218,7 +220,7 @@ class _AskBoxState extends State<_AskBox> with Queries {
     // Te një pyetje, produktet dalin vetëm kur emri i tyre është shkruar vërtet.
     List<J> named(List<J> rows, {String Function(J)? also}) => asked.isEmpty ? search(nameOf(t), rows, also: also) : [for (final r in rows) if (score(folded, r.s('name')) >= 70) r].take(8).toList();
     final found = named(products, also: (p) => p.ss('barcodes').join(' ')), clients = named(people.list, also: (x) => x.s('phone').replaceAll(RegExp(r'\D'), '')), makers = named(firms.list), number = saleNumber(t);
-    final loading = goods.data == null && goods.error == null;
+    final loading = _goods && goods.data == null && goods.error == null;
     final shown = open ?? (acts.isEmpty && pages.isEmpty && answers.isEmpty ? found.firstOrNull?.s('id') : null);
 
     // «klient» është faqja; «klient i ri» është veprimi.

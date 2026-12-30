@@ -131,7 +131,7 @@ public class FiscalController {
     @Access({Perm.SETTINGS, Perm.SELL, Perm.SALES_VOID})
     @PostMapping("/coupons/{id}/retry")
     public Map<String, Object> retry(@PathVariable UUID id) {
-        var c = db.one("select store_id, coupon_no, mode, status from fiscal_coupons where id = :id for update", "id", id);
+        var c = db.one("select store_id, coupon_no, mode, status from fiscal_coupons where id = :id for no key update", "id", id);
         Ctx.store(c.id("storeId"));
         if (c.str("status").equals("sent")) return Map.of("ok", true); // ndërkohë e pranoi vetë
         if (c.str("status").equals("replaced")) throw ApiException.conflict("Ky kupon është zëvendësuar me një tjetër.");
@@ -168,7 +168,7 @@ public class FiscalController {
     @Access({Perm.SALES_VOID, Perm.SETTINGS})
     @PostMapping("/sales/{id}/coupon")
     public Map<String, Object> again(@PathVariable UUID id, @Valid @RequestBody FiscalService.Coupon in) {
-        var s = db.one("select store_id, number, total, status, doc from sales where id = :id for update", "id", id);
+        var s = db.one("select store_id, number, total, status, doc from sales where id = :id for no key update", "id", id);
         Ctx.store(s.id("storeId"));
         if (db.find("select id from fiscal_coupons where id = :id", "id", in.id()).isPresent()) return Map.of("ok", true);
         if (s.get("doc") != null) throw ApiException.conflict("Kjo shitje ka faturë tatimore, prandaj nuk ka kupon fiskal.");

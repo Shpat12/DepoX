@@ -19,7 +19,7 @@ public class ShiftService {
 
     /** Hapja është idempotente: e njëjta id mund të dërgohet dy herë pa pasoja. */
     public UUID open(UUID id, UUID registerId, BigDecimal openingFloat, Instant at, String note) {
-        var reg = db.one("select id, name, store_id from registers where id = :r and active for update", "r", registerId);
+        var reg = db.one("select id, name, store_id from registers where id = :r and active for no key update", "r", registerId);
         UUID store = Ctx.store(reg.id("storeId"));
         if (db.find("select id from shifts where id = :id", "id", id).isPresent()) return id;
         if (db.find("select id from shifts where register_id = :r and closed_at is null", "r", registerId).isPresent())
@@ -33,7 +33,7 @@ public class ShiftService {
     /** Turni i hapur i një arke, i kyçur që mbyllja të mos ndodhë në mes të veprimit. */
     public UUID requireOpen(UUID registerId) {
         if (registerId == null) throw ApiException.bad("Zgjidhni arkën.");
-        var s = db.find("select id, store_id from shifts where register_id = :r and closed_at is null for update", "r", registerId)
+        var s = db.find("select id, store_id from shifts where register_id = :r and closed_at is null for no key update", "r", registerId)
                 .orElseThrow(() -> ApiException.conflict("Hapni arkën para këtij veprimi."));
         Ctx.store(s.id("storeId"));
         return s.id("id");

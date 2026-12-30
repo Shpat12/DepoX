@@ -85,6 +85,7 @@ public class SupplyController {
     @Access(Perm.SUPPLY)
     @DeleteMapping("/suppliers/{id}")
     public Map<String, Object> removeSupplier(@PathVariable UUID id) {
+        db.one("select id from suppliers where id = :id for no key update", "id", id); // pret pranimin që po kryhet tani
         if (db.one("select coalesce(sum(total - paid), 0) as d from purchases where supplier_id = :id", "id", id).num("d").signum() > 0)
             throw ApiException.conflict("Ky distributor ka borxh të papaguar.");
         var s = db.one("update suppliers set active = false where id = :id returning name", "id", id);
@@ -228,7 +229,7 @@ public class SupplyController {
     @PostMapping("/orders/{id}/cancel")
     public Map<String, Object> cancelOrder(@PathVariable UUID id) {
         return once.run(() -> {
-            var o = db.one("select store_id, number, status from purchase_orders where id = :id for update", "id", id);
+            var o = db.one("select store_id, number, status from purchase_orders where id = :id for no key update", "id", id);
             Ctx.store(o.id("storeId"));
             if (!o.str("status").equals("ordered")) throw ApiException.conflict("Kjo porosi nuk mund të anulohet.");
             db.exec("update purchase_orders set status = 'cancelled' where id = :id", "id", id);
@@ -272,7 +273,12 @@ public class SupplyController {
         UUID shift = paidNow.signum() > 0 && "till".equals(in.payMethod()) ? shifts.requireOpen(in.registerId()) : null;
         BigDecimal total = in.items().stream().map(i -> Money.round(i.qty().multiply(i.unitCost()))).reduce(Money.ZERO, BigDecimal::add);
         if (paidNow.compareTo(total) > 0) throw ApiException.bad("Pagesa është më e madhe se fatura.");
-        var supplier = db.one("select name from suppliers where id = :s and active", "s", in.supplierId());
+        var supplier = db.one("select name, active from suppliers where id = :s for no key update", "s", in.supplierId());
+        if (!supplier.bool("active")) {
+            if (Once.late().isEmpty()) throw ApiException.conflict("Distributori «" + supplier.str("name") + "» është fshirë.");
+            // Malli hyri pa internet ndërsa distributori fshihej: kthehet në listë, që borxhi të shihet.
+            db.exec("update suppliers set active = true where id = :s", "s", in.supplierId());
+        }
         // E njëjta faturë e futur dy herë dyfishon stokun dhe borxhin. Pa internet malli ka hyrë tashmë: vetëm shënohet.
         String invoice = in.invoiceNumber() == null ? "" : in.invoiceNumber().trim();
         var same = invoice.isEmpty() ? Optional.<Db.Row>empty() : db.find("select number, invoice_date from purchases where supplier_id = :u and lower(trim(invoice_number)) = lower(:n) limit 1", "u", in.supplierId(), "n", invoice);

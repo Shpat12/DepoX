@@ -115,6 +115,7 @@ public class CustomerController {
     @Access(Perm.CUSTOMERS)
     @DeleteMapping("/{id}")
     public Map<String, Object> remove(@PathVariable UUID id) {
+        db.one("select id from customers where id = :id for no key update", "id", id); // pret shitjen me borxh që po kryhet tani
         if (sales.balance(id).signum() != 0) throw ApiException.conflict("Klienti ka borxh të hapur.");
         var c = db.one("update customers set active = false where id = :id returning name", "id", id);
         audit.log("customer.delete", null, id, "Fshiu klientin " + c.str("name"));
@@ -133,10 +134,11 @@ public class CustomerController {
     @Access(Perm.CUSTOMERS)
     @PostMapping("/{id}/payments")
     public Map<String, Object> pay(@PathVariable UUID id, @Valid @RequestBody Payment in) {
-        var c = db.one("select name from customers where id = :id for update", "id", id);
+        // Arka para klientit, si te shitja.
+        UUID shift = in.method().equals("till") && db.find("select id from customer_ledger where ref_id = :r and type = 'payment'", "r", in.id()).isEmpty() ? shifts.requireOpen(in.registerId()) : null;
+        var c = db.one("select name from customers where id = :id for no key update", "id", id);
         if (db.find("select id from customer_ledger where ref_id = :r and type = 'payment'", "r", in.id()).isEmpty()) {
             invoices.checkPayment(id, in.invoiceId(), in.amount(), in.method().equals("till"));
-            UUID shift = in.method().equals("till") ? shifts.requireOpen(in.registerId()) : null;
             BigDecimal balance = sales.balance(id);
             if (in.amount().compareTo(balance) > 0) throw ApiException.bad("Pagesa është më e madhe se borxhi (" + Money.fmt(balance) + ").");
             db.exec("insert into customer_ledger (customer_id, type, amount, method, ref_id, note, user_id, created_at, invoice_id) values (:c, 'payment', :a, :m, :r, :n, :u, :at, :i)", "i", in.invoiceId(),

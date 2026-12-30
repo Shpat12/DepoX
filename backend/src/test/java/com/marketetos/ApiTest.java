@@ -3088,4 +3088,29 @@ class ApiTest {
             f.m.owner.post("/sales/" + sale.get("id") + "/void", Map.of("reason", "x")).fails(409);
         }
     }
+
+    /** U fshi derisa një arkë punonte pa internet: puna e saj pranohet, dhe borxhi nuk mbetet te dikush që nuk shihet. */
+    @Test
+    void workDoneOfflineBringsTheDeletedPersonBack() {
+        var m = new Market();
+        String c = m.owner.post("/customers", Map.of("name", "Fshihet", "company", true, "taxNumber", "811234567", "address", "Rr. A")).ok().get("id").asString();
+        String s = m.owner.post("/supply/suppliers", Map.of("name", "Fshihet")).ok().get("id").asString();
+        m.owner.call("DELETE", "/customers/" + c, null).ok();
+        m.owner.call("DELETE", "/supply/suppliers/" + s, null).ok();
+        m.owner.post("/customers", Map.of("name", "I ri", "company", true, "taxNumber", "811234567", "address", "Rr. B")).ok();
+        var sale = m.sale("1", "1.99", "credit", "1.99");
+        sale.put("customerId", c);
+        m.owner.post("/sales", sale).fails(400);
+        sale.putAll(Map.of("offline", true, "soldAt", java.time.Instant.now().toString()));
+        m.owner.post("/sales", sale).ok();
+        var found = new ArrayList<String>();
+        for (var x : m.owner.get("/customers").ok()) if (x.get("id").asString().equals(c)) found.add(x.get("balance").asString());
+        assertEquals(List.of("1.99"), found);
+        m.owner.call("DELETE", "/customers/" + c, null).fails(409);
+
+        var goods = Map.of("id", UUID.randomUUID().toString(), "storeId", m.store, "supplierId", s, "items", List.of(Map.of("productId", m.product, "qty", 2, "unitCost", 1)));
+        m.owner.post("/supply/purchases", goods).fails(409);
+        m.owner.queued(UUID.randomUUID().toString(), java.time.Instant.now().minusSeconds(60).toString(), "/supply/purchases", goods).ok();
+        assertTrue(m.owner.get("/supply/suppliers").ok().toString().contains(s));
+    }
 }

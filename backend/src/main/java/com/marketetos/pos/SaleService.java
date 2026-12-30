@@ -160,7 +160,7 @@ public class SaleService {
     }
 
     private void useProforma(Sale in) {
-        var p = db.one("select number, customer_id, sale_id, cancelled_at from proformas where id = :p for update", "p", in.proformaId());
+        var p = db.one("select number, customer_id, sale_id, cancelled_at from proformas where id = :p for no key update", "p", in.proformaId());
         if (!in.offline() && (p.get("saleId") != null || p.get("cancelledAt") != null)) throw ApiException.conflict("Profatura " + p.str("number") + " është përdorur ose anuluar.");
         if (!p.id("customerId").equals(in.customerId())) throw ApiException.bad("Profatura " + p.str("number") + " i takon një biznesi tjetër.");
         db.exec("update proformas set sale_id = :s where id = :p and sale_id is null", "s", in.id(), "p", in.proformaId());
@@ -180,10 +180,10 @@ public class SaleService {
      * ndërsa arka ishte tashmë e hapur), shkon te turni i hapur i arkës; nëse as ai nuk ekziston, hapet një i ri.
      */
     private UUID resolveShift(Sale in, UUID store, Instant soldAt) {
-        var s = db.find("select id, register_id, closed_at from shifts where id = :id for update", "id", in.shiftId());
+        var s = db.find("select id, register_id, closed_at from shifts where id = :id for no key update", "id", in.shiftId());
         if (s.isPresent() && s.get().id("registerId").equals(in.registerId()) && (s.get().get("closedAt") == null || in.offline())) return in.shiftId();
         if (!in.offline()) throw ApiException.conflict("Arka është e mbyllur. Hapeni para se të shisni.");
-        var open = db.find("select id from shifts where register_id = :r and closed_at is null for update", "r", in.registerId());
+        var open = db.find("select id from shifts where register_id = :r and closed_at is null for no key update", "r", in.registerId());
         if (open.isPresent()) return open.get().id("id");
         return shifts.open(s.isPresent() ? UUID.randomUUID() : in.shiftId(), in.registerId(), Money.ZERO, soldAt, "Hapur automatikisht gjatë sinkronizimit");
     }
@@ -191,11 +191,20 @@ public class SaleService {
     private void checkCredit(Sale in, BigDecimal credit, BigDecimal prepaid) {
         if (credit.compareTo(prepaid) > 0) Ctx.require(Perm.CREDIT);
         if (in.customerId() == null) throw ApiException.bad("Zgjidhni klientin për shitjen me borxh.");
-        var c = db.one("select name, credit_limit, active from customers where id = :c for update", "c", in.customerId());
-        if (in.offline()) return;
+        var c = db.one("select name, credit_limit, active from customers where id = :c for no key update", "c", in.customerId());
+        if (in.offline()) {
+            if (!c.bool("active")) back(in.customerId(), c.str("name"));
+            return;
+        }
         if (!c.bool("active")) throw ApiException.bad("Ky klient është çaktivizuar.");
         if (c.num("creditLimit") != null && balance(in.customerId()).add(credit).subtract(prepaid).compareTo(c.num("creditLimit")) > 0)
             throw ApiException.conflict("«" + c.str("name") + "» e kalon limitin e borxhit prej " + Money.fmt(c.num("creditLimit")) + ".");
+    }
+
+    /** U fshi derisa arka punonte pa internet: borxhi ka ndodhur, prandaj klienti kthehet në listë që të shihet. NUI-n mund ta ketë marrë ndërkohë një biznes tjetër. */
+    private void back(UUID customer, String name) {
+        db.exec("update customers c set active = true, tax_number = case when exists (select from customers x where x.active and x.company and x.tax_number = c.tax_number) then null else c.tax_number end where id = :c", "c", customer);
+        audit.log("customer.back", null, customer, "Klienti «" + name + "» u kthye në listë: iu shit me borxh pa internet pasi ishte fshirë");
     }
 
     private void afterLateSale(UUID shift, UUID store, UUID sale, long number, boolean sameUser) {
@@ -220,8 +229,8 @@ public class SaleService {
         // Turni kyçet i pari, me të njëjtin rend si te shitja dhe mbyllja.
         var s = db.one("select shift_id, store_id from sales where id = :id", "id", id);
         Ctx.store(s.id("storeId"));
-        db.one("select id from shifts where id = :s for update", "s", s.id("shiftId"));
-        return db.one("select s.*, sh.closed_at as shift_closed_at from sales s join shifts sh on sh.id = s.shift_id where s.id = :id for update of s", "id", id);
+        db.one("select id from shifts where id = :s for no key update", "s", s.id("shiftId"));
+        return db.one("select s.*, sh.closed_at as shift_closed_at from sales s join shifts sh on sh.id = s.shift_id where s.id = :id for no key update of s", "id", id);
     }
 
     /** Anulimi lejohet vetëm derisa turni është i hapur; më vonë paratë dalin nga arka e sotme, pra bëhet kthim. */
@@ -247,7 +256,9 @@ public class SaleService {
         // Para cash nga sirtari: kyç turnin e tanishëm para shitjes.
         UUID shift = in.method().equals("cash") ? shifts.requireOpen(in.registerId())
                 : in.registerId() == null ? null : db.find("select id from shifts where register_id = :r and closed_at is null", "r", in.registerId()).map(x -> x.id("id")).orElse(null);
-        var s = db.one("select * from sales where id = :id for update", "id", saleId);
+        // Klienti para shitjes, si te fatura e muajit: rendi i njëjtë kudo, që dy veprime të mos e presin njëri-tjetrin.
+        if (in.method().equals("credit")) db.list("select id from customers where id = (select customer_id from sales where id = :s) for no key update", "s", saleId);
+        var s = db.one("select * from sales where id = :id for no key update", "id", saleId);
         UUID store = Ctx.store(s.id("storeId"));
         if (shift != null && !db.one("select store_id from shifts where id = :s", "s", shift).id("storeId").equals(store)) throw ApiException.bad("Arka i takon një pike tjetër.");
         if (s.str("status").equals("voided")) throw ApiException.conflict("Shitja është anuluar.");
@@ -268,7 +279,6 @@ public class SaleService {
         }
         if (in.method().equals("credit")) {
             if (s.id("customerId") == null) throw ApiException.bad("Kjo shitje nuk ka klient me borxh.");
-            db.one("select id from customers where id = :c for update", "c", s.id("customerId"));
             if (balance(s.id("customerId")).compareTo(total) < 0) throw ApiException.bad("Borxhi i klientit është më i vogël se kthimi. Zgjidhni cash.");
         }
         if (s.get("doc") != null && in.method().equals("cash") && total.compareTo(InvoiceService.CASH_LIMIT) > 0 && Once.late().isEmpty())

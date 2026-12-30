@@ -87,7 +87,7 @@ public class FiscalSender {
     /** Kuponi i refuzuar që po provohet pikërisht tani nuk zëvendësohet: ATK-ja mund ta pranojë në këtë çast. */
     static void still(Db db, UUID sale) {
         // Rreshti kyçet: ose e sheh dërgimin që ka nisur, ose dërgimi e gjen kuponin të zëvendësuar.
-        if (db.list("select claimed_at > now() - interval '40 seconds' as now from fiscal_coupons where sale_id = :s and status = 'failed' for update", "s", sale).stream().anyMatch(r -> Boolean.TRUE.equals(r.get("now"))))
+        if (db.list("select claimed_at > now() - interval '40 seconds' as now from fiscal_coupons where sale_id = :s and status = 'failed' for no key update", "s", sale).stream().anyMatch(r -> Boolean.TRUE.equals(r.get("now"))))
             throw ApiException.conflict("Kuponi po i dërgohet ATK-së pikërisht tani. Provoni përsëri pas pak.");
     }
 

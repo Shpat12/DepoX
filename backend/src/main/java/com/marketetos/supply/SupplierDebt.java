@@ -18,7 +18,7 @@ public class SupplierDebt {
         BigDecimal left = amount;
         for (var p : db.list("""
                 select id, total - paid as due from purchases where supplier_id = :s and paid < total and store_id = any(:st) and (:p::uuid is null or id = :p::uuid)
-                order by coalesce(due_date, invoice_date), number for update""", "s", supplier, "p", purchase, "st", Ctx.stores(null))) {
+                order by coalesce(due_date, invoice_date), number for no key update""", "s", supplier, "p", purchase, "st", Ctx.stores(null))) {
             if (left.signum() == 0) break;
             BigDecimal part = left.min(p.num("due"));
             db.exec("update purchases set paid = paid + :a where id = :id", "a", part, "id", p.id("id"));

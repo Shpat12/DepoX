@@ -94,13 +94,13 @@ public class PeopleImportController {
     @PostMapping("/{id}/undo")
     public Map<String, Object> undo(@PathVariable UUID id) {
         return once.run(() -> {
-            var run = db.one("select * from people_imports where id = :id for update", "id", id);
+            var run = db.one("select * from people_imports where id = :id for no key update", "id", id);
             need(run.str("kind"));
             if (run.get("undoneAt") != null) throw ApiException.conflict("Ky import është kthyer tashmë.");
             if (run.time("createdAt").isBefore(Instant.now().minus(Duration.ofDays(7)))) throw ApiException.conflict("Importi kthehet mbrapsht vetëm brenda 7 ditësh.");
             boolean customers = run.str("kind").equals("customers");
             int removed = 0, kept = 0;
-            for (var x : db.list("select id from " + run.str("kind") + " where import_id = :i and active order by id for update", "i", id)) {
+            for (var x : db.list("select id from " + run.str("kind") + " where import_id = :i and active order by id for no key update", "i", id)) {
                 UUID who = x.id("id");
                 boolean used = customers ? db.find("select 1 as x from customer_ledger where customer_id = :c and type <> 'opening' limit 1", "c", who).isPresent()
                         : db.find("select 1 as x from purchases where supplier_id = :c and (not opening or paid > 0) union all select 1 from purchase_orders where supplier_id = :c union all select 1 from supplier_returns where supplier_id = :c limit 1", "c", who).isPresent();
