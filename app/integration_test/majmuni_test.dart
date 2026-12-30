@@ -215,8 +215,8 @@ void main() {
           await t.tap(find.byTooltip('Dil').hitTestable());
           await d.tick(700);
           look();
-          if (find.byType(Dialog).evaluate().isNotEmpty && find.descendant(of: find.byType(Dialog), matching: find.byType(Btn)).evaluate().isNotEmpty) {
-            await t.tap(find.descendant(of: find.byType(Dialog), matching: find.byType(Btn)).hitTestable().last);
+          if (find.byType(Dialog).evaluate().isNotEmpty && find.descendant(of: find.byType(Dialog), matching: find.byWidgetPredicate((w) => w is Btn && w.label.startsWith('Dil'))).evaluate().isNotEmpty) {
+            await t.tap(find.descendant(of: find.byType(Dialog), matching: find.byWidgetPredicate((w) => w is Btn && w.label.startsWith('Dil'))).hitTestable().last);
             await d.tick(700);
           }
           await d.until(() => find.text('Kyçuni').evaluate().isNotEmpty || find.byTooltip('Dil').evaluate().isNotEmpty, 'As brenda, as jashtë', s: 30);
