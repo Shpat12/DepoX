@@ -216,7 +216,7 @@ void main() {
     await type('Arsyeja', 'Prova');
     await press('Kthe 1,70 €');
     await wait(find.textContaining('Kthimi u regjistrua'));
-    await until(() => find.byType(Dialog).evaluate().length == 1, 'Dritarja e kthimit nuk u mbyll'); // «X» i takon shitjes, jo kthimit që po mbyllet
+    await wait(find.text('Kthe 1,70 €'), gone: true); // «X» i takon shitjes, jo kthimit që po mbyllet
     await tap(find.byTooltip('Mbyll'));
     step('kthimi i mallit');
 
