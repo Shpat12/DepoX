@@ -72,4 +72,15 @@ void main() {
     expect((saved, find.text('e ngadalta').evaluate().length, find.text('mbi të').evaluate().length), (2, 0, 1));
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('data me shkronja të mëdha në një kolonë të ngushtë nuk del jashtë', (t) async {
+    await t.pumpWidget(MaterialApp(
+      theme: appTheme(Brightness.light),
+      home: MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+        child: Scaffold(body: Center(child: SizedBox(width: 140, child: DateField('Skadenca', '2027-12-31', (_) {}, clear: true)))),
+      ),
+    ));
+    expect(t.takeException(), isNull);
+  });
 }

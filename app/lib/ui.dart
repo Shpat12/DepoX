@@ -831,7 +831,7 @@ class DateField extends StatelessWidget {
         if (d != null) onChanged(isoDate(d));
       },
       child: Row(mainAxisSize: bare ? MainAxisSize.min : MainAxisSize.max, children: [
-        const Icon(LucideIcons.calendar, size: 16), const SizedBox(width: 8), Text(value.isEmpty ? 'Pa datë' : fmtDate(value), style: const TextStyle(fontWeight: FontWeight.w500)),
+        const Icon(LucideIcons.calendar, size: 16), const SizedBox(width: 8), Flexible(child: Text(value.isEmpty ? 'Pa datë' : fmtDate(value), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w500))),
         if (clear && value.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: () => onChanged(''), child: const Icon(LucideIcons.x, size: 16, semanticLabel: 'Hiqe datën'))),
       ]),
     );
