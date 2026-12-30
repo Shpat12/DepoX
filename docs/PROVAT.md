@@ -197,6 +197,7 @@ Me 1.9.2, 30 dhjetor 2026:
 | Ngarkesa me kuponë, i vjetri kundër të riut | rreth 190 shitje në sekondë te të dy; 3.080 kuponë, secili një herë |
 | Sulmi | 41.191 kontrolle, 0 vrima |
 | Përditësimi nga 1.9.1 (`kalimi`) | 2.320 rreshta të njëjtë, 0 gabime |
+| Instaluesi i Windows-it (52735516904), APK-ja në emulator (52735519949), serveri në Docker dhe Windows (52739660565) | në rregull, të publikuar më 30 dhjetor |
 
 Me 1.9.1, 30 dhjetor 2026:
 
