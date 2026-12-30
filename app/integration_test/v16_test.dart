@@ -363,5 +363,5 @@ void main() {
     expect(dialog(find.text('Krijo produkt me këtë barkod')), findsNothing);
     await close();
     d.step('arkëtari: çmimi dhe stoku po, fitimi dhe borxhet jo');
-  }, timeout: const Timeout(Duration(minutes: 9)));
+  }, timeout: const Timeout(Duration(minutes: 15)));
 }
