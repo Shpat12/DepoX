@@ -111,14 +111,14 @@ class Device {
   final Api api;
   final Offline offline;
   final Lan lan;
-  static Future<Device> make(String name, Server srv, {String key = 'k'}) async {
+  static Future<Device> make(String name, Server srv, {String key = 'k', bool on = true}) async {
     final local = await Local.open(':memory:');
     local
       ..set('server', 'http://127.0.0.1:${srv.port}')
       ..setJson('lanKey:b', {'key': base64Encode(utf8.encode(key.padRight(32, '.')))});
     final api = Api(local)..user = 'u', offline = Offline(local, api), lan = Lan(local, api, offline), d = Device(name, local, api, offline, lan);
     await d.fetch();
-    await lan.start('b');
+    if (on) await lan.start('b');
     return d;
   }
 

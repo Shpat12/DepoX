@@ -16,7 +16,7 @@ void main() {
       HttpOverrides.global = null;
       final r = Random(seed), srv = Server()..stock = 100000;
       await srv.up();
-      final all = [for (var i = 0; i < many; i++) await Device.make('P$i', srv, key: 'keq$seed-$many')], side = <int, int>{}; // porta → ana
+      final all = [for (var i = 0; i < many; i++) await Device.make('P$i', srv, key: 'keq$seed-$many', on: false)], side = <int, int>{}; // porta → ana
       final open = <Socket>[];
       void hang() {
         for (final s in open) {
@@ -26,10 +26,7 @@ void main() {
       }
 
       var bad = 0.0, split = false, refused = 0, lost = 0;
-      // Bisedat e para nisën pa këto rregulla: rrjeti ndizet nga e para.
-      for (final d in all) {
-        await d.lan.stop();
-      }
+      // Rregullat vihen para lidhjes së parë: një lidhje e hapur më herët do të mbetej e gjallë edhe pasi rrjeti ndahet.
       for (final d in all) {
         d.lan.http.idleTimeout = Duration.zero; // çdo bisedë me lidhje të re, që humbja dhe ndarja të vlejnë
         d.lan.http.connectionFactory = (u, _, _) async {
@@ -44,6 +41,9 @@ void main() {
             // Lidhja prishet në mes të bisedës: tjetra ndoshta i mori ngjarjet, kjo nuk e di.
             final t = await Socket.startConnect(u.host, u.port);
             return ConnectionTask.fromSocket(t.socket.then((s) {
+              // Ndarja i pret edhe këto: përndryshe një përgjigje e nisur kalon te ana tjetër.
+              if (split && side[u.port] != side[d.lan.port]) s.destroy();
+              open.add(s);
               Timer(Duration(milliseconds: 1 + r.nextInt(25)), s.destroy);
               return s;
             }), t.cancel);
