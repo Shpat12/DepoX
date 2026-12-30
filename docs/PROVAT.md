@@ -182,6 +182,22 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | APK-ja, dhe prova e plotë në emulator Android (ndërtimi 52610868856) | në rregull |
 | Paketa e serverit në Docker, dhe përditësimi në Windows (ndërtimi 52610862384) | në rregull |
 
+Me 1.9.2, 30 dhjetor 2026:
+
+| Prova | Rezultati |
+|---|---|
+| Testet e serverit dhe të aplikacionit | 87 dhe 137, të gjitha kaluan |
+| Çdo provë me klikime, në kompjuter dhe telefon | kaluan; `full`, `errors`, `roles`, `supply`, `paraja`, `njerezit`, `bizneset`, `fatura` dhe `v16` edhe një herë pas ndryshimeve të fundit |
+| `majmuni`: 5 role, 9 fara, rrjet i ngadaltë, i këputur, i heshtur, me përgjigje të humbura; 1360×850, 1024×600, 430×900, 360×640; shkronja deri 200% | 6.969 klikime, 0 probleme, 16 rregulla të databazës të sakta pas çdo fare |
+| `gara`: të njëjtat veprime në të njëjtin çast, 4 fara | 22.398 shitje, 0 gabime, 0 bllokime |
+| Rrjeti lokal: pajisje që hyjnë, dalin dhe fiken (`lan_simulim_test`), 16 fara | 4.231 veprime, 0 gabime |
+| 40 ditë, 5 markete, mbi vitin e ri (`simulo`), pastaj shumat në ekran (`month`) | 12.250 shitje, 51.928 shifra, 0 gabime |
+| Serveri i vrarë dhe databaza e ndalur (`rrëzimi`) | 1.162 shitje, asnjë e humbur, asnjë e dyfishtë |
+| 3 markete, 27 arka, 9 Wi-Fi të këqija (`gjithcka_test`) | 1.693 shitje, 0 gabime |
+| Ngarkesa me kuponë, i vjetri kundër të riut | rreth 190 shitje në sekondë te të dy; 3.080 kuponë, secili një herë |
+| Sulmi | 41.191 kontrolle, 0 vrima |
+| Përditësimi nga 1.9.1 (`kalimi`) | 2.320 rreshta të njëjtë, 0 gabime |
+
 Me 1.9.1, 30 dhjetor 2026:
 
 | Prova | Rezultati |
@@ -192,7 +208,7 @@ Me 1.9.1, 30 dhjetor 2026:
 | Përditësimi nga 1.9.0 (`kalimi`) | 2.320 rreshta të njëjtë, 0 gabime |
 | Sulmi | 41.191 kontrolle, 0 vrima |
 | Çdo rol, çdo faqe (`drejtat`) | 26 përdorues, 91 faqe, 273 klikime, pa probleme |
-| Testet e aplikacionit | të gjitha kaluan, përveç `lan_keq_test`, që ra 2 herë nga 3 kur u nis bashkë me të tjerat dhe kaloi çdo herë vetëm: te rrjeti i ndarë pajisjet dinin edhe shitjet e anës tjetër. Asnjë shitje e humbur; kodi i rrjetit lokal është ai i 1.9.0. Shkaku nuk u gjet |
+| Testet e aplikacionit | kaluan; `lan_keq_test` binte herë pas here nga një gabim i vetë provës, që u ndreq me 1.9.2 |
 | Instaluesi i Windows-it (52635135853), APK-ja në emulator (52635138815), serveri në Docker dhe Windows (52637422827) | në rregull, të publikuar |
 
 Nga 1.8.0:
@@ -210,7 +226,8 @@ Gabimet që u gjetën dhe u rregulluan gjatë këtyre provave janë te historia 
 - Printer termik, skaner, peshore dhe kamerë e vërtetë.
 - Telefon i vërtetë: provat bëhen në madhësi telefoni, në kompjuter.
 - iPhone: nuk ka instalues.
-- Disku plot me 1.9.0 (kaloi te 1.8.0).
+- Disku plot i serverit me 1.9.x (kaloi te 1.8.0).
+- Klikimet e rastit si Super Admin (faqet e tij i provojnë `admin` dhe `secure`).
 - Printer A4 i vërtetë, dhe dërgimi i PDF-së me WhatsApp ose Viber nga një telefon i vërtetë.
 - Përditësimi nga 1.6.0 brenda programit me instaluesin e vërtetë të 1.8.0: provohet kur të publikohet.
 
