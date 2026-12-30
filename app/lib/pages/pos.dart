@@ -272,7 +272,7 @@ class _PosPageState extends State<PosPage> with Wishes {
       if (rule == 'block' && short.isNotEmpty) {
         await modal<void>(context, 'Nuk ka mjaft stok', (m) => Gap([
               Text(short.join('\n')), const Muted('Zvogëloni sasinë, ose regjistroni pranimin e mallit që mungon.', small: false),
-              Align(alignment: Alignment.centerRight, child: Btn('Kthehu te shporta', () => Navigator.pop(m), kind: K.primary)),
+              Align(alignment: Alignment.centerRight, child: Btn('Kthehu te shporta', () => shut(m), kind: K.primary)),
             ]));
         return false;
       }
@@ -489,7 +489,7 @@ class _PosPageState extends State<PosPage> with Wishes {
   /// Pas pagesës dritarja mbyllet; [print] thotë nëse del edhe fatura.
   Future<void> _done(BuildContext m, List<Map<String, dynamic>> payments, bool print, {double? tendered, J? customer}) async {
     await finish(payments, tendered: tendered, customer: customer, print: print);
-    if (m.mounted) Navigator.pop(m);
+    if (m.mounted) shut(m);
   }
 
   void _cash() => modal<void>(context, 'Për pagesë: ${money(euro(total))}', (m) => _Cash(euro(total), _coupon, (t, print) => _done(m, total > 0 ? [{'method': 'cash', 'amount': euro(total)}] : [], print, tendered: t)));
@@ -524,7 +524,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     await modal<void>(context, total == 0 ? 'Faturë për biznes' : 'Faturë për biznes: ${money(euro(total))}', (m) => InvoiceBox(
           total: total, customers: l, start: l.where((c) => c.s('id') == form.s('buyer')).firstOrNull, paperReady: printer.hasA4, onBuyer: _keepBuyer,
           onCart: (b, items, p) {
-            Navigator.pop(m);
+            shut(m);
             unawaited(_fill(b, items, p));
           },
           onTaken: (b, g) async {
@@ -535,7 +535,7 @@ class _PosPageState extends State<PosPage> with Wishes {
           onDone: (d, print) async {
             if (d.doc == 'proforma') return _proforma(m, d, print);
             await finish([{'method': d.pay, 'amount': euro(total)}], tendered: d.given, customer: d.buyer, print: print, deal: d);
-            if (m.mounted) Navigator.pop(m);
+            if (m.mounted) shut(m);
           },
         ));
   }
@@ -545,7 +545,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     final r = await session.act('Profaturë për ${d.buyer.s('name')}', '/proformas', {
       'id': id, 'storeId': storeId, 'customerId': d.buyer.s('id'), 'validUntil': d.until, 'items': [for (final l in old) {'productId': l.id, 'qty': l.qty, 'unitPrice': l.price, 'discount': euro(l.disc)}],
     }, key: id);
-    if (m.mounted) Navigator.pop(m);
+    if (m.mounted) shut(m);
     setLines([]);
     toast(r == null ? 'Profatura u ruajt. Numri vjen kur të kthehet interneti.' : 'Profatura ${r['number']} u ruajt.', action: 'Kthe mallin në shportë', run: () => setLines([...old, ...lines]));
     if (r == null || !mounted) return;
@@ -565,7 +565,7 @@ class _PosPageState extends State<PosPage> with Wishes {
       if (session.can('pos.discount')) {
         final a = await modal<bool>(context, 'Çmimi ka ndryshuar', (m) => Gap([
               Text(text), const Text('Me cilin çmim shitet?'),
-              Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [Btn('Çmimi i sotëm', () => Navigator.pop(m, false)), Btn('Çmimi i profaturës', () => Navigator.pop(m, true), kind: K.primary)]),
+              Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [Btn('Çmimi i sotëm', () => shut(m, false)), Btn('Çmimi i profaturës', () => shut(m, true), kind: K.primary)]),
             ]));
         if (a == null || !mounted) return;
         keep = a;
@@ -584,7 +584,7 @@ class _PosPageState extends State<PosPage> with Wishes {
     if (gone.isNotEmpty) toast('Nuk ekzistojnë më dhe nuk hynë: ${gone.join(', ')}.', bad: true);
   }
 
-  Future<double?> _qty(String name, String unit, double price, double? start) => modal<double>(context, name, (m) => _Qty(unit, price, start, (q) => Navigator.pop(m, q)));
+  Future<double?> _qty(String name, String unit, double price, double? start) => modal<double>(context, name, (m) => _Qty(unit, price, start, (q) => shut(m, q)));
 
   Future<void> editQty(Line l) async {
     final q = await _qty(l.name, l.unit, l.price, l.qty);
@@ -767,7 +767,7 @@ class _PosPageState extends State<PosPage> with Wishes {
                   if (lines.length > 4) Muted('dhe ${lines.length - 4} të tjera në shportë'),
                   const Muted('Për një copë tjetër të njëjtë shtypni +, ose largojeni kodin nga kamera dhe skanojeni përsëri.'),
                   Btn('Vazhdo te shporta, ${money(euro(total))}', () {
-                    Navigator.pop(m);
+                    shut(m);
                     setState(() => sheet = true);
                   }, kind: K.primary),
                 ],
@@ -927,7 +927,7 @@ class _PosPageState extends State<PosPage> with Wishes {
               setHeld([for (final x in held) if (x.s('at') != h.s('at')) x.m, if (now.isNotEmpty) {'at': DateTime.now().toIso8601String(), 'lines': [for (final l in now) l.json()]}]);
               setLines([for (final l in h.l('lines')) Line.of(l)]);
               _reprice();
-              Navigator.pop(m);
+              shut(m);
             }, kind: K.primary, small: true),
           ]),
       ]));
@@ -936,10 +936,10 @@ class _PosPageState extends State<PosPage> with Wishes {
     final c = TextEditingController(), gross = euro(total + discount);
     void apply(BuildContext m, double v) {
       setLines([for (final l in lines) l.copy(pct: v)]);
-      Navigator.pop(m);
+      shut(m);
     }
 
-    modal<void>(context, 'Zbritje për gjithë shportën', (m) => StatefulBuilder(builder: (_, set) => FormBox(submit: 'Zbato', onSave: () async {
+    modal<void>(context, 'Zbritje për gjithë shportën', (m) => Live(builder: (_, set) => FormBox(submit: 'Zbato', onSave: () async {
           final n = parseNum(c.text);
           if (n == null) throw const Fail('Përqindja duhet të jetë 0–100.');
           apply(m, n);
@@ -959,7 +959,7 @@ class _PosPageState extends State<PosPage> with Wishes {
           if (!await sure(m, [if (n >= 1000) '${type == 'in' ? 'Po hyjnë' : 'Po dalin'} ${money(n)}. A është shuma e saktë?'])) return;
           final r = await session.act(type == 'in' ? 'Hyrje parash' : 'Dalje parash', '/shifts/${reg!.s('shiftId')}/cash', {'type': type, 'amount': parseNum(sum.text), 'note': note.text.trim()}, kind: 'cash', key: id, total: parseNum(sum.text));
           toast(said(r, 'U regjistrua.'));
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
         }, children: [
           Half(Sel('Lloji', type, const [('out', 'Dalje (tërheqje)'), ('in', 'Hyrje (depozitë)')], (v) => type = v)),
           Half(Txt('Shuma', sum, number: true, required: true, auto: true, placeholder: '0,00')),

@@ -278,7 +278,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
             if (learned.isNotEmpty && supplier.isNotEmpty) await session.act('Emrat e faturës', '/supply/names', {'supplierId': supplier, 'rows': learned}).then((_) {}, onError: (_) {});
             if (r != null && file != null) await api.upload('/supply/purchases/$id/file', file!.name, file!.bytes).catchError((Object e) => toast('Malli u pranua, por fatura nuk u ngarkua: $e', bad: true));
             toast(said(r, 'Malli u fut në stok.'));
-            if (m.mounted) Navigator.pop(m);
+            if (m.mounted) shut(m);
             reload();
           }, children: [
             if (order == null) Btn('Lexo nga fatura (PDF ose foto)', scan, icon: LucideIcons.scanText, kind: items.isEmpty ? K.primary : K.plain),
@@ -327,12 +327,12 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
                 if (open) Btn('Anulo porosinë', () async {
                   if (!await ask(m, 'Anulo porosinë #${d.i('number')}', submit: 'Anulo porosinë', onOk: (_) => api.call('/supply/orders/${r.s('id')}/cancel', method: 'POST'))) return;
                   toast('Porosia u anulua.');
-                  if (m.mounted) Navigator.pop(m);
+                  if (m.mounted) shut(m);
                   orders.reload();
                 }, kind: K.danger),
                 Btn('Dërgo tekstin', () => sendOrder(context, d.i('number'), d.l('items')).catchError(fail)),
                 if (open) Btn('Prano mallin', () {
-                  Navigator.pop(m);
+                  shut(m);
                   receive(order: d);
                 }, kind: K.primary),
               ]),
@@ -360,7 +360,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
           if (!await sure(m, [for (final i in items) if (parseNum(i.q)! >= 1000) '«${i.p.s('name')}»: a janë vërtet ${qty(parseNum(i.q))} ${i.p.s('unit')}?'])) return;
           final r = await session.act('Porosi te ${names.where((x) => x.$1 == sid).firstOrNull?.$2 ?? ''}', '/supply/orders', {'storeId': store.s('id'), 'supplierId': sid, 'note': orNull(note), 'items': [for (final i in items) {'productId': i.p.s('id'), 'qty': parseNum(i.q), 'unitCost': parseNum(i.c) ?? 0}]}, key: key, total: euro(items.fold(0, (a, i) => a + i.total)));
           toast(said(r, 'Porosia u ruajt.'));
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           orders.reload();
         }, children: [
           Half(Sel('Distributori', sid, names, (v) {
@@ -430,11 +430,11 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
           final r = await api.call('/supply/suppliers${s == null ? '' : '/${s.s('id')}'}', method: s == null ? 'POST' : 'PUT', body: {for (final e in c.entries) e.key: e.value.text.trim()}, key: s == null ? key : null).onError<NetworkError>((_, _) => throw const Fail('Distributori ruhet vetëm me lidhje me serverin.'));
           if (s == null) _added.add((made = J.of(r).s('id'), c['name']!.text.trim()));
           toast('U ruajt.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           sup.reload();
         }, extra: s == null ? null : Btn('Fshi', () async {
           if (await ask(m, 'Fshi «${s.s('name')}»', text: 'Historia e blerjeve ruhet.', submit: 'Fshi', onOk: (_) => api.call('/supply/suppliers/${s.s('id')}', method: 'DELETE')) && m.mounted) {
-            Navigator.pop(m);
+            shut(m);
             sup.reload();
           }
         }, kind: K.danger), children: [for (final (k, label, wide) in fields) if (wide) Txt(label, c[k]!, required: k == 'name') else Half(Txt(label, c[k]!, plain: k != 'contact'))]));
@@ -463,12 +463,12 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
                 final url = '/supply/suppliers/${s.s('id')}/catalog';
                 modal<void>(m, name, (n) => FormBox(onSave: () async {
                       await api.call(url, method: 'PUT', body: {'productId': id, 'price': parseNum(c.text)});
-                      if (n.mounted) Navigator.pop(n);
+                      if (n.mounted) shut(n);
                       q.reload();
                     }, extra: !d.l('catalog').any((x) => x.s('productId') == id) ? null : Btn('Hiq nga katalogu', () async {
                       try {
                         await api.call('$url/$id', method: 'DELETE');
-                        if (n.mounted) Navigator.pop(n);
+                        if (n.mounted) shut(n);
                         q.reload();
                       } catch (e) {
                         fail(e);
@@ -480,11 +480,11 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
                 Wrap(spacing: 9, runSpacing: 9, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   const Text('Borxhi'), Amount(money(now.n('debt')), bold: true, size: 20), const SizedBox(width: 16),
                   if (manage) Btn('Ndrysho të dhënat', () {
-                    Navigator.pop(m);
+                    shut(m);
                     supplierForm(now);
                   }),
                   if (manage) Btn('Kthe mall', () {
-                    Navigator.pop(m);
+                    shut(m);
                     giveBack(this.context, storeId: store.s('id'), supplier: s.s('id'), done: reload);
                   }),
                   if (payer && now.n('debt') > 0) Btn('Regjistro pagesë', () => pay(m, now, null, paid), kind: K.primary),
@@ -519,7 +519,7 @@ class _SupplyPageState extends State<SupplyPage> with Queries, Busy, Wishes {
                 });
           });
           toast(said(r, 'Pagesa u regjistrua.'));
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           await done();
         }, children: [
           Half(Txt('Shuma', sum, number: true, required: true, auto: true, hint: p == null ? 'Mbulon faturat më të vjetra me radhë' : null)), Half(Sel('Mënyra', method, kPay, (v) => set(() => method = v))),
@@ -573,7 +573,7 @@ class _ReadyOrderState extends State<_ReadyOrder> with Queries, Busy {
         setState(() => saved.add(id));
         final groups = groupBy(hints.list, (s) => s.s('supplierId'));
         if (send) await sendOrder(context, (r?['number'] as num?)?.toInt(), rows);
-        if (mounted && groups.keys.every(saved.contains)) Navigator.pop(context);
+        if (mounted && groups.keys.every(saved.contains)) shut(context);
       });
 
   @override

@@ -272,10 +272,10 @@ class _ShellState extends State<Shell> {
         for (final n in first) tab(n.label.split(' ').first, n.icon, n == at, () => page.value = n.id, badge: n.id),
         tab('Menyja', LucideIcons.menu, badge: first.any((n) => n.id == 'stock') ? '' : 'stock', !first.contains(at), () => showModalBottomSheet<void>(
             context: context, isScrollControlled: true, useSafeArea: true, backgroundColor: p.surface,
-            builder: (c) => StatefulBuilder(builder: (c, set) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(padding: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Text(session.me.s('name'), style: const TextStyle(fontWeight: FontWeight.w700))), IcoBtn(LucideIcons.x, 'Mbyll', () => Navigator.pop(c))])),
+            builder: (c) => Live(builder: (c, set) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(padding: const EdgeInsets.all(16), child: Row(children: [Expanded(child: Text(session.me.s('name'), style: const TextStyle(fontWeight: FontWeight.w700))), IcoBtn(LucideIcons.x, 'Mbyll', () => shut(c))])),
               ..._menu(nav, at, (n) => ListTile(dense: true, visualDensity: VisualDensity.compact, leading: _badge(n.id, Icon(n.icon, size: 20)), title: Text(n.label, style: const TextStyle(fontSize: 16)), selected: n == at, selectedColor: p.brand, onTap: () {
-                    Navigator.pop(c);
+                    shut(c);
                     page.value = n.id;
                   }),
                   (t) => Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 2), child: Text(t.toUpperCase(), style: TextStyle(fontSize: 12, letterSpacing: .5, fontWeight: FontWeight.w600, color: p.muted))),

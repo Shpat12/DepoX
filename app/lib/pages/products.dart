@@ -134,7 +134,7 @@ void priceForm(BuildContext context, J p, void Function() done) {
         if (!await sure(m, priceWarnings(parseNum(c.text) ?? 0, p.nn('costPrice'), p.n('salePrice')))) return;
         final now = parseNum(c.text)!;
         toast(said(await session.act('Çmimi i «${p.s('name')}»: ${money(now)}', '/products/${p.s('id')}/price', {'salePrice': now}, queued: () => lan.own({'p': {p.s('id'): now}})), 'Çmimi u ndryshua.'));
-        if (m.mounted) Navigator.pop(m);
+        if (m.mounted) shut(m);
         done();
       }, children: [Txt('Çmimi i shitjes', c, number: true, big: true, auto: true, required: true)]));
 }
@@ -195,12 +195,12 @@ Future<void> productForm(BuildContext context, J? p, List<J> cats, void Function
             final id = p!.s('id'), r = await session.act('Stoku i «${p.s('name')}»: ${qty(had)} → ${qty(now)}', '/stock/inventory', {'storeId': store.s('id'), 'items': [{'productId': id, 'counted': now}]}, queued: () => session.patchStock(store.s('id'), {id: now}, set: true));
             if (r == null) toast(said(r, ''));
           }
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           done();
           if (p == null) created?.call(key);
         }, extra: p == null ? null : Btn('Fshi', () async {
           if (await ask(m, 'Fshi «${p.s('name')}»', text: 'Produkti hiqet nga arka dhe katalogu. Shitjet e kaluara ruhen.', submit: 'Fshi produktin', onOk: (_) => api.call('/products/${p.s('id')}', method: 'DELETE')) && m.mounted) {
-            Navigator.pop(m);
+            shut(m);
             toast('Produkti u fshi.');
             done();
           }

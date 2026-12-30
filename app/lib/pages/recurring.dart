@@ -33,7 +33,7 @@ class Recurring extends StatelessWidget {
     final store = session.store;
     modal<void>(context, r == null ? 'Shpenzim që përsëritet' : '${r.s('category')}, përsëritet', (m) => Live(builder: (_, set) => FormBox(extra: r == null ? null : Btn('Ndale', () async {
           if (await ask(m, 'Ndal «${r.s('category')}»', text: 'Programi nuk pyet më për të. Pagesat e bëra mbeten.', submit: 'Ndale', onOk: (_) => api.call('/expenses/recurring/$id', method: 'DELETE')) && m.mounted) {
-            Navigator.pop(m);
+            shut(m);
             done();
           }
         }, kind: K.danger), onSave: () async {
@@ -43,7 +43,7 @@ class Recurring extends StatelessWidget {
           if (!await sure(m, [if (r == null && q.list.any((x) => x.s('category') == kind && x.s('note') == note.text.trim())) '«$kind» përsëritet tashmë. Nëse janë dy të ndryshme, dalloni me shënim.'])) return;
           await api.call('/expenses/recurring${r == null ? '' : '/$id'}', method: r == null ? 'POST' : 'PUT', body: {'id': id, 'storeId': r?.s('storeId') ?? store.s('id'), 'category': kind, 'amount': n, 'day': d, 'every': int.parse(every), 'note': orNull(note), 'startsOn': today()});
           toast('U ruajt.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           done();
         }, children: [
           Half(Sel('Lloji', cat, [for (final c in {...cats, if (cat.isNotEmpty && cat != '+') cat}) (c, c), ('+', 'Lloj i ri…')], (v) => set(() => cat = v), required: true)), Half(Txt('Shuma', sum, number: true, required: true, placeholder: '0,00', hint: 'Ndryshohet kur paguhet')),
@@ -61,7 +61,7 @@ void payRecurring(BuildContext context, J r, void Function() done) {
         try {
           await api.call('/expenses/recurring/${r.s('id')}/skip', body: {'month': month});
           toast('$name për ${monthName(month)} u kalua pa pagesë.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           done();
         } catch (e) {
           fail(e);
@@ -75,7 +75,7 @@ void payRecurring(BuildContext context, J r, void Function() done) {
           local.patchCached(session.uid, (p) => p.startsWith('/expenses/recurring'), (l) => [for (final e in l as List) (e as Map)['id'] == r.s('id') ? ({...e, 'due': null, 'late': 0}) : e]);
         });
         toast(said(x, 'Pagesa u regjistrua.'));
-        if (m.mounted) Navigator.pop(m);
+        if (m.mounted) shut(m);
         done();
       }, children: [
         Half(Txt('Shuma', sum, number: true, required: true, auto: true)), Half(Sel('Paguar me', method, kPay, (v) => set(() => method = v))), if (method == 'till') TillField(store, reg),

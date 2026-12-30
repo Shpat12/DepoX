@@ -96,7 +96,7 @@ class BadNet {
 const _words = ['', '0', '1', '2', '3', '5', '12,5', '-5', '0,001', '1.000,50', '999999999999', '1e9', 'abc', 'Bukë', 'oriz', 'coca', "' or 1=1--", 'ëçË€ 😀', '<b>x</b>', '29.02.2027', '2026-02-30', '   ', '10', '20', '044 123 456', '811234567', 'a@b.c'];
 const _codes = ['5449000000439', '3830001000011', '0', '99999999999999999999', '2212345006789', '3*5449000000439'];
 // Çka e nxjerr majmunin nga prova: dalja, ndërrimi i serverit, çelësat e pajisjes dhe dritaret e sistemit.
-final _never = RegExp('^(Dil|Kyç|Ndërro serverin|Fik enkriptimin|Rinis|Hape shkarkimin|Kërko përditësim|Shiko për version|Çlidh|WhatsApp|Viber|SMS|Telefono)');
+final _never = RegExp('^(Dil|Kyç|Mbroje|Ndërro serverin|Fik enkriptimin|Rinis|Hape shkarkimin|Kërko përditësim|Shiko për version|Çlidh|WhatsApp|Viber|SMS|Telefono)');
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -131,18 +131,29 @@ void main() {
       people.add((user, e.s('name')));
     }
 
+    people.add(('pronari', 'Pronar')); // i fundit: ai mund t'i ndryshojë cilësimet
     final problems = <String, String>{}, trail = <String>[];
     // Ku ndodhi përjashtimi: vetëm rreshtat e programit.
     final before = FlutterError.onError!, stacks = <String>[];
     FlutterError.onError = (e) {
-      stacks.add('${e.stack}'.split('\n').where((l) => l.contains('package:marketetos')).take(4).map((l) => l.trim()).join(' < '));
+      final l = '${e.stack}'.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(), own = l.where((x) => x.contains('package:marketetos'));
+      stacks.add('${l.take(6).join(' < ')} … ${own.take(3).join(' < ')}');
       before(e);
     };
     addTearDown(() => FlutterError.onError = before);
     var who = '', clicks = 0;
-    void bad(String what) => problems.putIfAbsent('$who: $what', () => trail.length <= 14 ? trail.join(' → ') : trail.sublist(trail.length - 14).join(' → '));
+    void bad(String what) {
+      if (problems.containsKey('$who: $what')) return;
+      problems['$who: $what'] = trail.length <= 14 ? trail.join(' → ') : trail.sublist(trail.length - 14).join(' → ');
+      debugPrint('✗ $who: $what\n     ${problems['$who: $what']}');
+    }
     void look() {
       for (var e = t.takeException(); e != null; e = t.takeException()) {
+        // Dy prekje në një çast mbi lapsin e kalendarit: gabim i vetë Flutter-it, pa pasojë.
+        if (stacks.isNotEmpty && stacks.every((x) => x.contains('_handleEntryModeToggle'))) {
+          stacks.clear();
+          continue;
+        }
         bad('përjashtim ${'$e'.split('\n').take(3).join(' ')} ${stacks.join(' || ')}');
         stacks.clear();
       }
@@ -172,7 +183,7 @@ void main() {
         await d.tick(600);
         if (find.widgetWithText(Btn, 'Dil').evaluate().isNotEmpty) await d.press('Dil');
       }
-      await d.login(user, 'dielli mbi mal');
+      await d.login(user, user == 'pronari' ? 'demo1234' : 'dielli mbi mal');
       await d.entered();
       await d.tick(2500);
       who = name;
@@ -191,9 +202,28 @@ void main() {
           bad('doli nga programi: $seen');
           if (find.text('Kyçuni').evaluate().isEmpty) break;
           net.set(Net.good);
-          await d.login(user, 'dielli mbi mal');
+          await d.login(user, user == 'pronari' ? 'demo1234' : 'dielli mbi mal');
           await d.tick(2500);
           if (find.byTooltip('Dil').evaluate().isEmpty) break;
+        }
+        // Del në mes të punës dhe hyn përsëri; me veprime të padërguara programi pyet.
+        if (r.nextInt(90) == 0 && find.byType(Dialog).evaluate().isEmpty && find.byTooltip('Dil').hitTestable().evaluate().isNotEmpty) {
+          trail.add('DEL dhe hyn');
+          net.set(Net.good);
+          await t.tap(find.byTooltip('Dil').hitTestable());
+          await d.tick(700);
+          look();
+          if (find.byType(Dialog).evaluate().isNotEmpty && find.descendant(of: find.byType(Dialog), matching: find.byType(Btn)).evaluate().isNotEmpty) {
+            await t.tap(find.descendant(of: find.byType(Dialog), matching: find.byType(Btn)).hitTestable().last);
+            await d.tick(700);
+          }
+          await d.until(() => find.text('Kyçuni').evaluate().isNotEmpty || find.byTooltip('Dil').evaluate().isNotEmpty, 'As brenda, as jashtë', s: 30);
+          if (find.text('Kyçuni').evaluate().isNotEmpty) {
+            await d.login(user, user == 'pronari' ? 'demo1234' : 'dielli mbi mal');
+            await d.entered();
+          }
+          look();
+          continue;
         }
         final open = shell.openPages;
         if (r.nextInt(14) == 0 && find.byType(Dialog).evaluate().isEmpty && open.isNotEmpty) {
@@ -272,5 +302,5 @@ void main() {
     }
     debugPrint('✓ fara $seed: $clicks klikime, ${problems.length} probleme');
     expect(problems, isEmpty, reason: [for (final e in problems.entries) '${e.key}\n     ${e.value}'].join('\n'));
-  }, timeout: const Timeout(Duration(minutes: 25)));
+  }, timeout: const Timeout(Duration(minutes: 40)));
 }

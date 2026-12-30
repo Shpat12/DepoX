@@ -179,20 +179,20 @@ class _ReviewState extends State<_Review> {
   Future<void> pick(_Row x) => modal<void>(context, 'Cili produkt është?', (m) => Gap([
         Text('Në faturë: ${x.r.name}', style: const TextStyle(fontWeight: FontWeight.w600)),
         ProductSearch(products, (p) {
-          Navigator.pop(m);
+          shut(m);
           setState(() => x
             ..product = p
             ..sure = true);
         }),
         for (final p in ([...products]..sort((a, b) => alike(x.r.name, b.s('name')).compareTo(alike(x.r.name, a.s('name'))))).take(4).where((p) => alike(x.r.name, p.s('name')) > .3))
           Btn(p.s('name'), () {
-            Navigator.pop(m);
+            shut(m);
             setState(() => x
               ..product = p
               ..sure = true);
           }),
         if (widget.addProduct != null) Btn('Krijo produkt të ri', () async {
-          Navigator.pop(m);
+          shut(m);
           final p = await widget.addProduct!(x.r.name, x.r.barcode);
           if (p != null && mounted) {
             setState(() {
@@ -228,7 +228,7 @@ class _ReviewState extends State<_Review> {
       ..due = due
       ..rows = [for (final x in rows) (product: x.product!, qty: round3(x.qty * x.per), cost: cost(x))]
       ..names = [for (final x in {for (final x in rows) if (nameKey(x.r.name).isNotEmpty) nameKey(x.r.name): x}.entries) {'name': x.key, 'productId': x.value.product!.s('id'), 'factor': x.value.per, 'code': x.value.r.code.isEmpty ? null : x.value.r.code}];
-    if (mounted) Navigator.pop(context, out);
+    if (mounted) shut(context, out);
   }
 
   @override

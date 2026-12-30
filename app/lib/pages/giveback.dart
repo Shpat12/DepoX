@@ -97,7 +97,7 @@ Future<void> giveBack(BuildContext context, {required String storeId, String sup
             if (fromDebt > 0) session.patchField((p) => p == '/supply/suppliers', to, 'debt', -euro(fromDebt));
           });
           toast(said(r, 'Malli u kthye. Stoku u ul${fromDebt > 0 ? ' dhe borxhi u zbrit' : ''}.'));
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           done();
         }, children: [
           Half(Sel('Distributori', to, [for (final f in firms) (f.s('id'), f.s('name'))], (v) => set(() {

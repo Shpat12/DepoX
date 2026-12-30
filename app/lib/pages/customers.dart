@@ -81,11 +81,11 @@ class _CustomersPageState extends State<CustomersPage> with Queries, Wishes {
             await api.call('/customers/${c.s('id')}', method: 'PUT', body: body);
             toast('U ruajt.');
           }
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           q.reload();
         }, extra: c == null ? null : Btn('Fshi', () async {
           if (await ask(m, 'Fshi «${c.s('name')}»', text: 'Klienti hiqet nga lista, historia ruhet.', submit: 'Fshi', onOk: (_) => api.call('/customers/${c.s('id')}', method: 'DELETE')) && m.mounted) {
-            Navigator.pop(m);
+            shut(m);
             q.reload();
           }
         }, kind: K.danger), children: [
@@ -106,7 +106,7 @@ class _CustomersPageState extends State<CustomersPage> with Queries, Wishes {
               Wrap(spacing: 9, runSpacing: 9, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 const Text('Borxhi'), Amount(money(c.n('balance')), bold: true, size: 22), const SizedBox(width: 20),
                 Btn('Ndrysho', () {
-                  Navigator.pop(m);
+                  shut(m);
                   edit(row);
                 }),
                 if (c.n('balance') > 0) Btn('Dërgo kujtesën', () => writeMessage(context, 'Kujtesë për ${c.s('name')}', phone: c.sn('phone'), text: 'Përshëndetje ${c.s('name')}, nga ${session.business.s('name')}: borxhi juaj është ${money(c.n('balance'))}. Faleminderit.', opened: () async {
@@ -147,7 +147,7 @@ void payDebt(BuildContext context, J c, void Function() done) {
               });
         });
         toast(said(r, 'Pagesa u regjistrua.'));
-        if (m.mounted) Navigator.pop(m);
+        if (m.mounted) shut(m);
         done();
       }, children: [
         if (open.isNotEmpty) Sel('Për cilën faturë', invoice, [('', 'Më e vjetra e para'), for (final i in open) (i.s('id'), '${i.s('number')}, mbetur ${money(i.n('open'))}')], (v) => set(() {

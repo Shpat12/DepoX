@@ -67,7 +67,7 @@ class _StaffPageState extends State<StaffPage> with Queries {
               'granted': [for (final k in granted) if (!base.contains(k)) k], 'denied': [for (final k in denied) if (base.contains(k)) k],
             });
             toast('U ruajt.');
-            if (m.mounted) Navigator.pop(m);
+            if (m.mounted) shut(m);
             reload();
           }, children: [
             Half(Txt('Emri dhe mbiemri', name, required: true)), Half(Txt('Telefoni', phone, keyboard: TextInputType.phone)), Half(Txt('Përdoruesi', login, required: true, plain: true, hint: 'Me këtë kyçet')),
@@ -95,11 +95,11 @@ class _StaffPageState extends State<StaffPage> with Queries {
     modal<void>(context, r == null ? 'Rol i ri' : 'Roli ${r.s('name')}', wide: true, (m) => Live(builder: (_, set) => FormBox(onSave: () async {
           await api.call('/staff/roles${r == null ? '' : '/${r.s('id')}'}', method: r == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), 'permissions': [...list]});
           toast('Roli u ruajt.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           reload();
         }, extra: r == null ? null : Btn('Fshi rolin', () async {
           if (await ask(m, 'Fshi rolin ${r.s('name')}', text: 'Roli fshihet vetëm nëse nuk e përdor askush.', submit: 'Fshi', onOk: (_) => api.call('/staff/roles/${r.s('id')}', method: 'DELETE')) && m.mounted) {
-            Navigator.pop(m);
+            shut(m);
             reload();
           }
         }, kind: K.danger), children: [Txt('Emri i rolit', name, required: true), permList(list.contains, (k, on) => set(() => on ? list.add(k) : list.remove(k)))])));

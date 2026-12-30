@@ -73,7 +73,7 @@ class _AdminPageState extends State<AdminPage> with Queries {
     modal<void>(context, 'Market i ri', (m) => FormBox(submit: 'Krijo marketin', onSave: () async {
           await api.call('/admin/businesses', body: {'name': name.text.trim(), 'phone': orNull(phone), 'address': orNull(address), 'ownerName': owner.text.trim(), 'username': login.text.trim(), 'password': pass.text, 'trialMonths': parseNum(trial.text)?.round() ?? 0}, key: key);
           toast('Marketi u krijua.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           q.reload();
           if (mounted) handOver(login.text.trim(), pass.text);
         }, children: [
@@ -106,7 +106,7 @@ class _AdminPageState extends State<AdminPage> with Queries {
                   final ok = await ask(m, off ? 'Çaktivizo «${b.s('name')}»' : 'Aktivizo «${b.s('name')}»', submit: off ? 'Çaktivizo' : 'Aktivizo',
                       text: off ? 'Të gjithë përdoruesit e tij dalin menjëherë dhe nuk mund të kyçen. Të dhënat ruhen.' : 'Përdoruesit mund të kyçen përsëri.', onOk: (_) => api.call('$url/status', method: 'PUT', body: {'status': off ? 'suspended' : 'active'}));
                   if (ok && m.mounted) {
-                    Navigator.pop(m);
+                    shut(m);
                     q.reload();
                   }
                 }, kind: off ? K.danger : K.primary),
@@ -120,7 +120,7 @@ class _AdminPageState extends State<AdminPage> with Queries {
     modal<void>(context, 'Fjalëkalim i ri për ${b.s('ownerUsername')}', (m) => Live(builder: (_, set) => FormBox(submit: 'Vendos', onSave: () async {
           await api.call('/admin/businesses/${b.s('id')}/reset-owner', body: {'password': pass.text, 'dropTwoStep': drop});
           toast('Fjalëkalimi u vendos.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           if (mounted) handOver(b.s('ownerUsername'), pass.text);
           q.reload();
         }, children: [
@@ -139,7 +139,7 @@ class _AdminPageState extends State<AdminPage> with Queries {
             await Clipboard.setData(ClipboardData(text: 'Përdoruesi: $user\nFjalëkalimi: $password'));
             toast('U kopjua.');
           }),
-          Btn('E ruajta', () => Navigator.pop(m), kind: K.primary),
+          Btn('E ruajta', () => shut(m), kind: K.primary),
         ]),
       ]));
 }

@@ -129,7 +129,7 @@ class _AskBoxState extends State<_AskBox> with Queries {
 
   void go(String page, [String? what, J? of]) {
     remember();
-    Navigator.pop(context);
+    shut(context);
     goTo(page, what, of);
   }
 
@@ -173,7 +173,7 @@ class _AskBoxState extends State<_AskBox> with Queries {
             final code = await scanOne(context);
             if (code != null && mounted) write(code);
           }),
-          IcoBtn(LucideIcons.x, 'Mbyll', () => Navigator.pop(context)),
+          IcoBtn(LucideIcons.x, 'Mbyll', () => shut(context)),
         ]),
       ),
       Flexible(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 16), child: Gap(by: 8, results))),

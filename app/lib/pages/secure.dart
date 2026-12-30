@@ -273,7 +273,7 @@ class _EmailPanelState extends State<EmailPanel> {
       else if (me.b('mailReady')) const Text('Pa email nuk e rivendosni dot vetë fjalëkalimin me kod.')
       else Text(session.superAdmin ? 'Lidhni së pari shërbimin e email-it.' : 'Serveri nuk dërgon ende email. E lidh administratori.'),
       if (me.b('mailReady')) Btn(me.has('email') ? 'Ndërro email-in' : 'Shto email-in', () async {
-        await modal<void>(context, 'Email-i im', (m) => EmailSteps(done: () => m.mounted ? Navigator.pop(m) : null));
+        await modal<void>(context, 'Email-i im', (m) => EmailSteps(done: () => shut(m)));
         if (mounted) setState(() {});
       }, icon: LucideIcons.mail),
     ]));
@@ -294,13 +294,13 @@ class _TwoStepPanelState extends State<TwoStepPanel> {
     if (mounted) setState(() {});
   }
 
-  void phone() => open('Ndërro telefonin', (m) => PhoneSteps(done: () => Navigator.pop(m)));
+  void phone() => open('Ndërro telefonin', (m) => PhoneSteps(done: () => shut(m)));
 
   void codes() {
     final proof = Proof();
     var fresh = <String>[];
     open('Kode të reja rezervë', (m) => Live(builder: (_, set) => fresh.isNotEmpty
-        ? SpareCodes(fresh, () => Navigator.pop(m))
+        ? SpareCodes(fresh, () => shut(m))
         : FormBox(submit: 'Krijo kodet', onSave: () async {
             final r = J.of(await api.call('/auth/two-step/codes', body: proof.body()));
             set(() => fresh = r.ss('codes'));
@@ -314,7 +314,7 @@ class _TwoStepPanelState extends State<TwoStepPanel> {
           await api.call('/auth/two-step/off', body: proof.body());
           await session.refresh().catchError((_) {});
           toast('Kyçja me dy hapa u fik.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
         }, children: [const Text('Pas kësaj, llogaria mbrohet vetëm me fjalëkalim.'), ...proof.fields()]));
   }
 
@@ -350,7 +350,7 @@ class _AdminSecurityState extends State<AdminSecurity> {
         Fetch('/admin/mail', (context, q) => Panel(title: 'Shërbimi i email-it', child: Load(q, () => Gap([
               Text(q.row!.b('ready') ? 'Email-et dërgohen nga ${q.row!.s('sender')} përmes ${q.row!.s('host')}.' : 'Pa të, as ju, as pronarët nuk mund ta rivendosin fjalëkalimin me kod në email.'),
               Btn(q.row!.b('ready') ? 'Ndrysho' : 'Lidhe', () async {
-                await modal<void>(context, 'Shërbimi i email-it', (m) => MailForm(now: q.row, done: () => m.mounted ? Navigator.pop(m) : null));
+                await modal<void>(context, 'Shërbimi i email-it', (m) => MailForm(now: q.row, done: () => shut(m)));
                 q.reload();
                 if (mounted) setState(() => turn++);
               }, icon: LucideIcons.mail),

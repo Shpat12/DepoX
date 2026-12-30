@@ -53,7 +53,7 @@ void scanned(bool ok) {
 Future<void> scanProducts(BuildContext context, {required J? Function(String code) find, required void Function(J) take, String? Function(J)? count, void Function(J, int)? step, void Function(String code)? unknown}) {
   final seen = <J>[];
   String? missing;
-  return modal<void>(context, 'Skano produktet', (m) => StatefulBuilder(builder: (_, set) => Gap([
+  return modal<void>(context, 'Skano produktet', (m) => Live(builder: (_, set) => Gap([
         Scanner((c) {
           final p = find(c);
           scanned(p != null);
@@ -70,7 +70,7 @@ Future<void> scanProducts(BuildContext context, {required J? Function(String cod
         if (missing case final code?) ...[
           Note('«$code» nuk është në katalog.', bad: true),
           if (unknown != null) Btn('Krijo produkt me këtë barkod', () {
-            Navigator.pop(m);
+            shut(m);
             unknown(code);
           }, icon: LucideIcons.plus),
         ],
@@ -83,7 +83,7 @@ Future<void> scanProducts(BuildContext context, {required J? Function(String cod
             if (step != null) IcoBtn(LucideIcons.plus, 'Shto: ${p.s('name')}', () => set(() => step(p, 1))),
           ]),
         if (seen.length > 5) Muted('dhe ${seen.length - 5} të tjera'),
-        if (seen.isNotEmpty) Btn('Përfundo skanimin', () => Navigator.pop(m), kind: K.primary),
+        if (seen.isNotEmpty) Btn('Përfundo skanimin', () => shut(m), kind: K.primary),
       ])));
 }
 
@@ -93,6 +93,6 @@ Future<String?> scanOne(BuildContext context) {
   return modal<String>(context, 'Skano barkodin', (m) => Scanner((c) {
         if (done) return;
         done = true;
-        Navigator.pop(m, c);
+        shut(m, c);
       }));
 }

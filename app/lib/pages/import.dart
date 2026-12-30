@@ -125,7 +125,7 @@ class _ImportState extends State<_Import> with Busy {
         local.setJson(formatKey(sheet), map.json());
         toast('${d.i('created')} të reja, ${d.i('updated')} të përditësuara.');
         widget.done();
-        if (mounted) Navigator.pop(context);
+        if (mounted) shut(context);
       });
 
   Future<void> undo(J i) async {
@@ -141,10 +141,10 @@ class _ImportState extends State<_Import> with Busy {
   void repair(ImportLine l) {
     final c = {for (final f in ['name', 'barcode', 'salePrice']) f: ctl(fixes[l.row]?[f] ?? switch (map.at(f)) { null => '', final i => cellText(sheet.rows[l.row - 1].elementAtOrNull(i)) })};
     modal<void>(context, 'Rreshti ${l.row}', (m) => FormBox(submit: 'Rregullo', extra: Btn('Lëre jashtë', () {
-          Navigator.pop(m);
+          shut(m);
           change(() => without.add(l.row));
         }), onSave: () async {
-          Navigator.pop(m);
+          shut(m);
           change(() => fixes[l.row] = {for (final e in c.entries) e.key: e.value.text.trim()});
         }, children: [Note(l.error!, bad: true), for (final e in c.entries) Txt(kFields[e.key]!, e.value, plain: true, max: 200)]));
   }

@@ -499,6 +499,15 @@ class PL extends StatelessWidget {
 }
 
 /* ── Dritaret dhe format ── */
+/// Mbyll dritaren së cilës i takon [m], dhe vetëm atë. Dy klikime të shpejta, ose një ruajtje që mbaron pasi dritarja u mbyll,
+/// me Navigator.pop do ta hiqnin edhe atë poshtë saj, deri te ekrani i zbrazët.
+void shut<T>(BuildContext m, [T? result]) {
+  final r = m.mounted ? ModalRoute.of(m) : null;
+  if (r == null || r.isFirst || !r.isActive) return;
+  // Mbi të u hap një tjetër ndërkohë: ajo mbetet.
+  r.isCurrent ? Navigator.pop(m, result) : Navigator.of(m).removeRoute(r);
+}
+
 Future<T?> modal<T>(BuildContext context, String title, Widget Function(BuildContext) child, {bool wide = false}) => showDialog<T>(
       context: context,
       useSafeArea: false,
@@ -512,7 +521,7 @@ Future<T?> modal<T>(BuildContext context, String title, Widget Function(BuildCon
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: full ? size.width : wide ? 920 : 520, minHeight: full ? size.height : 0),
               child: Column(mainAxisSize: full ? MainAxisSize.max : MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Padding(padding: const EdgeInsets.fromLTRB(20, 10, 10, 6), child: Row(children: [Expanded(child: Text(title, style: Theme.of(c).textTheme.titleMedium)), IcoBtn(LucideIcons.x, 'Mbyll', () => Navigator.pop(c))])),
+                Padding(padding: const EdgeInsets.fromLTRB(20, 10, 10, 6), child: Row(children: [Expanded(child: Text(title, style: Theme.of(c).textTheme.titleMedium)), IcoBtn(LucideIcons.x, 'Mbyll', () => shut(c))])),
                 Flexible(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), child: child(c))),
               ]),
             ),
@@ -569,7 +578,7 @@ class _FormBoxState extends State<FormBox> with Busy {
               const SizedBox(height: 18),
               Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
                 if (widget.extra != null) widget.extra!,
-                if (widget.cancel) Btn(widget.no, () => Navigator.maybePop(context)),
+                if (widget.cancel) Btn(widget.no, () => shut(context)),
                 if (widget.other case final o?) Btn(o.$1, busy ? null : () {
                   if (key.currentState!.validate()) run(o.$2);
                 }),
@@ -836,7 +845,7 @@ Future<bool> ask(BuildContext context, String title, {String? text, String? labe
   return await modal<bool>(context, title, (m) => FormBox(submit: submit, onSave: () async {
         await onOk(c.text.trim());
         // Dalja nga llogaria i mbyll vetë dritaret; mbyllja e dytë do ta hiqte edhe faqen poshtë.
-        if (m.mounted && (ModalRoute.of(m)?.isActive ?? false)) Navigator.pop(m, true);
+        if (m.mounted) shut(m, true);
       }, children: [if (text != null) Text(text), if (label != null) Txt(label, c, required: true, auto: true, plain: secret, min: min)])) ?? false;
 }
 
@@ -1166,6 +1175,18 @@ String? orNull(TextEditingController c) => c.text.trim().isEmpty ? null : c.text
 TextEditingController ctl([String? v]) => TextEditingController(text: v ?? '');
 
 /// Ndryshon pamjen e një dritareje pa krijuar klasë të re për secilën.
-typedef Live = StatefulBuilder;
+/// Pjesë që rifreskohet vetë, si StatefulBuilder. Kur dritarja u mbyll ndërsa pritej serveri, ndryshimi nuk ka çka të vizatojë dhe nuk është gabim.
+class Live extends StatefulWidget {
+  const Live({super.key, required this.builder});
+  final StatefulWidgetBuilder builder;
+  @override
+  State<Live> createState() => _LiveState();
+}
+
+class _LiveState extends State<Live> {
+  void _set(void Function() f) => mounted ? setState(f) : f();
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _set);
+}
 
 Color stockColor(BuildContext c, double q) => q <= 0 ? c.p.bad : c.p.ink;

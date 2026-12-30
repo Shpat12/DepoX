@@ -86,7 +86,7 @@ class _PeopleState extends State<_People> with Queries, Busy {
         final r = J.of(await api.call('/people-import', body: {'kind': widget.kind, 'storeId': session.store.s('id'), 'rows': [for (final l in good) l.data]}, key: key));
         toast('Hynë ${r.i('created')}, borxhi gjithsej ${money(euro(total))}.');
         widget.done();
-        if (mounted) Navigator.pop(context);
+        if (mounted) shut(context);
       });
 
   Future<void> undo(J i) async {

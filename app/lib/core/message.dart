@@ -41,7 +41,7 @@ Future<void> writeMessage(BuildContext context, String title, {String? phone, re
         return toast('$app nuk u hap në këtë pajisje. Teksti u kopjua, ngjiteni ku të doni.', bad: true);
       }
       await opened?.call();
-      if (m.mounted) Navigator.pop(m);
+      if (m.mounted) shut(m);
     }
 
     return Gap([
@@ -52,7 +52,7 @@ Future<void> writeMessage(BuildContext context, String title, {String? phone, re
           await copy();
           toast('Teksti u kopjua.');
           await opened?.call();
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
         }, icon: LucideIcons.copy),
         if (to != null) ...[
           if (isPhoneOs) Btn('SMS', () => go(Uri.parse('sms:+$to?body=${Uri.encodeComponent(c.text)}'), 'SMS'), icon: LucideIcons.messageSquare),

@@ -49,7 +49,7 @@ class _UpdateState extends State<_Update> with Busy {
         Muted(done >= 1 ? 'Po instalohet…' : done == 0 ? 'Po fillon…' : 'Po shkarkohet: ${(done * 100).floor()}%', small: false),
       ],
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-        Btn(busy ? 'Ndërprite' : 'Mbyll', () => Navigator.pop(context)),
+        Btn(busy ? 'Ndërprite' : 'Mbyll', () => shut(context)),
         const SizedBox(width: 8),
         Btn('Përditëso tani', blocked != null ? null : () => run(() async {
               done = 0;

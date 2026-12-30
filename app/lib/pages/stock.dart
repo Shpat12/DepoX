@@ -36,7 +36,7 @@ void adjustStock(BuildContext context, String sid, J x, double now, {double? was
           }
           final r = await session.act('Stoku: ${x.sn('name') ?? x.s('product')} ${by > 0 ? '+' : ''}${qty(by)}', '/stock/adjust', {'storeId': sid, 'productId': pid, 'type': type == 'waste' ? 'waste' : 'adjust', 'qty': by, 'note': orNull(note), 'expiryDate': type == 'waste' ? expiry : null}, key: key, queued: () => session.patchStock(sid, {pid: by}));
           toast(said(r, 'Stoku u korrigjua.'));
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           done();
         }, children: [
           Half(Sel('Veprimi', type, const [('in', 'Shto në stok'), ('out', 'Hiq nga stoku'), ('waste', 'Dëmtuar ose skaduar')], (v) => set(() => type = v))),

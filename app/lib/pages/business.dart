@@ -122,11 +122,11 @@ void firmForm(BuildContext context, J? c, List<J> all, void Function() done) {
           await api.call('/customers/${c.s('id')}', method: 'PUT', body: body);
           toast('U ruajt.');
         }
-        if (m.mounted) Navigator.pop(m);
+        if (m.mounted) shut(m);
         done();
       }, extra: c == null ? null : Btn('Fshi', () async {
         if (await ask(m, 'Fshi «${c.s('name')}»', text: 'Biznesi hiqet nga lista. Faturat dhe historia ruhen.', submit: 'Fshi', onOk: (_) => api.call('/customers/${c.s('id')}', method: 'DELETE')) && m.mounted) {
-          Navigator.pop(m);
+          shut(m);
           done();
         }
       }, kind: K.danger), children: [
@@ -168,7 +168,7 @@ class _FirmViewState extends State<FirmView> {
         if (c.n('balance') > 0) Btn('Regjistro pagesën', () => payDebt(context, c, widget.reload), kind: K.primary),
         if (c.n('balance') > 0) Btn('Kujto borxhin', () => remind(open, late), icon: LucideIcons.send),
         if (session.can('pos.sell')) Btn('Përsërite blerjen e fundit', () {
-          Navigator.pop(context);
+          shut(context);
           goTo('pos', 'repeat', c);
         }),
         Btn('Ndrysho të dhënat', () => firmForm(context, c, const [], widget.reload)),
@@ -307,11 +307,11 @@ void proformaCard(BuildContext context, J p, J firm, void Function() changed) =>
         if (open) Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [
           Btn('Anulo profaturën', () async {
             if (!await ask(m, 'Anulo profaturën ${x.s('number')}', submit: 'Anulo profaturën', onOk: (_) => api.call('/proformas/${x.s('id')}/cancel', method: 'POST'))) return;
-            if (m.mounted) Navigator.pop(m);
+            if (m.mounted) shut(m);
             changed();
           }, kind: K.danger),
           if (session.can('pos.sell') && session.can('customers.manage')) Btn('Erdhi pagesa', () => _paid(context, x, firm, () {
-                if (m.mounted) Navigator.pop(m);
+                shut(m);
                 changed();
               })),
           if (session.can('pos.sell')) Btn('Bëje faturë në arkë', () {
@@ -332,7 +332,7 @@ void _paid(BuildContext context, J p, J firm, void Function() done) {
           if (n <= 0 || cents(n) > cents(p.n('total'))) throw Fail('Shuma duhet të jetë deri në ${money(p.n('total'))}.');
           final r = J.of(await api.call('/proformas/${p.s('id')}/paid', body: {'saleId': sale, 'registerId': reg.id, 'amount': n, 'method': method}, key: key));
           toast('Fatura ${r.j('invoice').s('number')} u lëshua.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           done();
           if (context.mounted) await showDoc(context, '/invoices/${r.j('invoice').s('id')}');
         }, children: [

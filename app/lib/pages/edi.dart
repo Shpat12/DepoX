@@ -28,7 +28,7 @@ Future<void> stockList(BuildContext context, [String? day]) {
   return modal<void>(context, 'Lista e stokut', (m) => Live(builder: (_, set) => FormBox(submit: 'Ruaj Excel', onSave: () async {
         await saveDoc('Stoku-$d.xlsx', await api.download('/reports/stock-list${qs({'storeId': session.storeId, 'date': d})}'));
         if (d.endsWith('-12-31')) local.setFlag('stockList:${session.businessId}:${d.substring(0, 4)}', true);
-        if (m.mounted) Navigator.pop(m);
+        if (m.mounted) shut(m);
       }, children: [
         const Text('Çdo biznes duhet ta ketë gati deri më 10 janar listën e mallit që kishte më 31 dhjetor. Kontabilistit i duhet për bilancin.'),
         DateField('Malli në fund të ditës', d, (v) => set(() => d = v), last: today()),
@@ -42,7 +42,7 @@ Future<void> bigPurchases(BuildContext context) {
   var y = '${DateTime.now().month < 4 ? DateTime.now().year - 1 : DateTime.now().year}';
   return modal<void>(context, 'Blerjet mbi 500 €', (m) => Live(builder: (_, set) => FormBox(submit: 'Ruaj Excel', onSave: () async {
         await saveDoc('Blerjet-mbi-500-$y.xlsx', await api.download('/reports/big-purchases?year=$y'));
-        if (m.mounted) Navigator.pop(m);
+        if (m.mounted) shut(m);
       }, children: [
         const Text('Distributorët nga të cilët keni blerë mbi 500 € në vit, me NUI dhe shumat. A duhet dorëzuar kjo pasqyrë kur dorëzoni Librin e Blerjes, e thotë kontabilisti.'),
         Sel('Viti', y, [for (var x = DateTime.now().year; x >= DateTime.now().year - 5; x--) ('$x', '$x')], (v) => set(() => y = v)),
@@ -72,10 +72,10 @@ class _EdiState extends State<_Edi> with Queries, Busy {
           if (l.isNotEmpty) Panel(flush: true, title: 'Rregulloni para dërgimit', child: Tbl<J>(l, [
             Col('Çka mungon', (p) => Text(p.s('text'), style: TextStyle(fontWeight: p.b('bad') ? FontWeight.w600 : null))),
             Col('', (p) => p.b('invoice') ? Btn('Lësho', () {
-                  Navigator.pop(context);
+                  shut(context);
                   goTo('customers', 'waiting');
                 }, small: true) : p.has('supplierId') && session.can('supply.manage') ? Btn('Hape', () {
-                  Navigator.pop(context);
+                  shut(context);
                   goTo('supply', 'one', J({'id': p.s('supplierId')}));
                 }, small: true) : const SizedBox(), right: true, w: 90),
           ])) else const Note('Çdo distributor i ka numrat. Librat janë gati.'),

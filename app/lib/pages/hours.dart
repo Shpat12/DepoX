@@ -116,7 +116,7 @@ class _HoursTabState extends State<HoursTab> with Queries {
     modal<void>(context, 'Rroga e ${r.s('name')}', (m) => Live(builder: (_, set) => FormBox(extra: !r.has('kind') ? null : Btn('Hiqe', () async {
           try {
             await api.call('/staff/${r.s('id')}/pay', method: 'PUT', body: {});
-            if (m.mounted) Navigator.pop(m);
+            if (m.mounted) shut(m);
             await done();
           } catch (e) {
             fail(e);
@@ -127,7 +127,7 @@ class _HoursTabState extends State<HoursTab> with Queries {
           if (!await sure(m, [if (kind == 'hour' && n >= 50) '${money(n)} për një orë. A është shuma e saktë?', if (kind == 'month' && n < 50) '${money(n)} për një muaj. A mos është pagesa për orë?'])) return;
           await api.call('/staff/${r.s('id')}/pay', method: 'PUT', body: {'kind': kind, 'amount': n});
           toast('U ruajt.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           await done();
         }, children: [Half(Sel('Paguhet', kind, const [('month', 'Për muaj'), ('hour', 'Për orë')], (v) => set(() => kind = v))), Half(Txt(kind == 'month' ? 'Shuma në muaj' : 'Shuma në orë', sum, number: true, most: 99999, required: true, auto: true, hint: 'Neto, sa merr në dorë'))])));
   }
@@ -143,7 +143,7 @@ class _HoursTabState extends State<HoursTab> with Queries {
             'id': id, 'storeId': store, 'category': 'Pagat', 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null, 'spentOn': today(), 'note': orNull(note), 'staffId': r.s('id'), 'staffKind': advance ? 'advance' : 'wage', 'forMonth': month,
           }, key: id, total: n);
           toast(said(x, 'Pagesa u regjistrua te shpenzimet.'));
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           await done();
         }, children: [
           Half(Txt('Shuma', sum, number: true, required: true, auto: true, placeholder: '0,00')), Half(Sel('Paguar me', method, kPay, (v) => set(() => method = v))), if (method == 'till') TillField(store, reg), Txt('Shënim', note),
@@ -165,7 +165,7 @@ class _HoursTabState extends State<HoursTab> with Queries {
 
     modal<void>(context, h == null ? 'Shto orë: ${r.s('name')}' : 'Orët e ${r.s('name')}', (m) => Live(builder: (_, set) => FormBox(extra: h == null ? null : Btn('Fshi', () async {
           if (await ask(m, 'Fshi këtë ditë pune', text: 'Mbetet e shënuar te historia.', submit: 'Fshi', onOk: (_) => api.call('/staff/hours/$id', method: 'DELETE')) && m.mounted) {
-            Navigator.pop(m);
+            shut(m);
             await done();
           }
         }, kind: K.danger), onSave: () async {
@@ -177,7 +177,7 @@ class _HoursTabState extends State<HoursTab> with Queries {
           if (!await sure(m, [if (e.difference(s).inHours >= 14) 'Janë ${hoursText(e.difference(s).inMinutes)} pa ndërprerje. A është e saktë?'])) return;
           await api.call('/staff/hours${h == null ? '' : '/$id'}', method: h == null ? 'POST' : 'PUT', body: {'id': id, 'userId': r.s('id'), 'storeId': h?.s('storeId') ?? session.store.s('id'), 'startedAt': s.toUtc().toIso8601String(), 'endedAt': e.toUtc().toIso8601String(), 'note': orNull(note)});
           toast('Orët u ruajtën.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           await done();
         }, children: [
           DateField('Dita', day, (v) => set(() => day = v), last: today()), Half(Txt('Hyrja', from, required: true, plain: true, placeholder: '08:00')), Half(Txt('Dalja', to, required: true, plain: true, placeholder: '16:00', hint: 'Më herët se hyrja = ditën tjetër')), Txt('Shënim', note),

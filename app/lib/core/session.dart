@@ -49,9 +49,10 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
   String get uid => _me?.s('id') ?? '';
   J get business => me.j('business');
   String get businessId => business.s('id');
-  List<J> get stores => _me!.l('stores');
+  List<J> get stores => _me?.l('stores') ?? const [];
   bool get superAdmin => me.s('kind') == 'super_admin';
-  bool can(String p) => me.ss('permissions').contains(p);
+  /// Pas daljes një faqe që po mbyllet pyet edhe një herë: askush nuk ka asnjë të drejtë.
+  bool can(String p) => _me?.ss('permissions').contains(p) ?? false;
   bool canAny(List<String> p) => p.isEmpty || p.any(can);
 
   /// Serveri ende nuk ka pjesët e reja: shfaqet një njoftim për përditësim.

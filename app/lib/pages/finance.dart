@@ -91,7 +91,7 @@ class _FinancePageState extends State<FinancePage> with Queries, Wishes {
           final r = await session.act('Shpenzim: $kind', '/expenses', {'id': id, 'storeId': store.s('id'), 'category': kind, 'amount': n, 'method': method, 'registerId': method == 'till' ? reg.id : null, 'spentOn': date, 'note': orNull(note)}, key: id, total: n,
               queued: () => session.patchList('/expenses?', date, store.s('id'), (l) => [{'id': id, 'spentOn': date, 'category': kind, 'note': orNull(note), 'method': method, 'userName': session.me.s('name'), 'amount': n, 'queued': true}, ...l]));
           toast(said(r, 'Shpenzimi u regjistrua.'));
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           reload();
         }, children: [
           Half(Sel('Lloji', cat, [for (final c in _cats) (c, c), ('+', 'Lloj i ri…')], (v) => set(() => cat = v), required: true)), Half(Txt('Shuma', sum, number: true, required: true, placeholder: '0,00')),

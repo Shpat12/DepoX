@@ -24,7 +24,7 @@ Future<Doc?> _pickDoc(List<String> types) async {
 Future<Doc?> pickInvoice(BuildContext context) async {
   const types = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
   if (!isPhoneOs) return pickDoc(types);
-  final how = await modal<String>(context, 'Fatura', (m) => Gap([Btn('Fotografo faturën', () => Navigator.pop(m, 'cam'), icon: LucideIcons.camera, kind: K.primary), Btn('Zgjidh nga telefoni', () => Navigator.pop(m, 'file'), icon: LucideIcons.paperclip)]));
+  final how = await modal<String>(context, 'Fatura', (m) => Gap([Btn('Fotografo faturën', () => shut(m, 'cam'), icon: LucideIcons.camera, kind: K.primary), Btn('Zgjidh nga telefoni', () => shut(m, 'file'), icon: LucideIcons.paperclip)]));
   if (how == 'file') return pickDoc(types);
   if (how == null) return null;
   final x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2000, maxHeight: 2600, imageQuality: 82);

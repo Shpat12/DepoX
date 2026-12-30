@@ -115,7 +115,7 @@ class _LanState extends State<_Lan> {
         if (!RegExp(r'^\d{1,3}(\.\d{1,3}){3}(:\d{4,5})?$').hasMatch(a)) throw const Fail('Shkruani adresën IP të pajisjes tjetër, p.sh. 192.168.1.20.');
         lan.manual = {...lan.manual, a}.toList();
         address.clear();
-        Navigator.pop(m);
+        shut(m);
       }, children: [const Text('Përdoreni vetëm kur pajisjet nuk e gjejnë vetë njëra-tjetrën. Adresa shihet te Cilësimet e pajisjes tjetër.'), Txt('Adresa IP', address, plain: true, required: true)]));
 
   @override
@@ -366,7 +366,7 @@ class _PlacesState extends State<_Places> with Queries {
     var active = x?.b('active') ?? true;
     modal<void>(context, x?.s('name') ?? 'Pikë e re shitjeje', (m) => Live(builder: (_, set) => FormBox(onSave: () async {
           await api.call('/settings/stores${x == null ? '' : '/${x.s('id')}'}', method: x == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), 'address': address.text.trim(), 'phone': phone.text.trim(), 'active': active});
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           await done();
         }, children: [Txt('Emri', name, required: true), Half(Txt('Adresa', address)), Half(Txt('Telefoni', phone)), if (x != null) Check('Pika është aktive', active, (v) => set(() => active = v))])));
   }
@@ -376,7 +376,7 @@ class _PlacesState extends State<_Places> with Queries {
     var active = x?.b('active') ?? true, at = x?.s('storeId') ?? places.first.$1;
     modal<void>(context, x?.s('name') ?? 'Arkë e re', (m) => Live(builder: (_, set) => FormBox(onSave: () async {
           await api.call('/settings/registers${x == null ? '' : '/${x.s('id')}'}', method: x == null ? 'POST' : 'PUT', body: {'name': name.text.trim(), 'storeId': at, 'active': active});
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           await done();
         }, children: [Half(Txt('Emri', name, required: true, placeholder: 'Arka 2')), Half(Sel('Pika', at, places, x == null ? (v) => at = v : null)), if (x != null) Check('Arka është aktive', active, (v) => set(() => active = v))])));
   }

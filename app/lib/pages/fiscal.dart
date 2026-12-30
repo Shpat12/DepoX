@@ -112,7 +112,7 @@ class _FiscalPanelState extends State<FiscalPanel> with Queries {
           fiscal.save(id, mode: mode, key: key, nui: nui ?? 0, branch: r.i('fiscalBranch'), pos: n, app: session.business.i('fiscalAppId'), city: r.s('city'), serial: done.i('serial'), today: r.i('todayNo'), at: api.now, certificate: done.sn('certificate'));
           local.set('register:${r.s('storeId')}', id);
           toast('Arka u regjistrua në këtë pajisje.');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           regs.reload();
           await session.warm();
         }, children: [
@@ -150,7 +150,7 @@ Future<void> refusedCoupons(BuildContext context) => modal<void>(context, 'Kupon
                     }), small: true),
                 if (c.i('type') == kSale) Btn('Kupon i ri', () => after(() async => againCoupon(J.of(await api.call('/sales/${c.s('saleId')}')))), small: true),
                 Btn('Shiko shitjen', () {
-                  Navigator.pop(m);
+                  shut(m);
                   goTo('sales', 'one', J({'id': c.s('saleId'), 'number': c.i('number')}));
                 }, small: true),
               ]),
@@ -204,7 +204,7 @@ void paperSale(BuildContext context, void Function() done) {
           }
           final r = await sendCoupon(coupon!['id'] as String);
           toast(r.s('status') == 'failed' ? 'U regjistrua, por ATK-ja nuk e pranoi kuponin: ${r.sn('error') ?? ''}' : 'Kuponi i bllokut u regjistrua.', bad: r.s('status') == 'failed');
-          if (m.mounted) Navigator.pop(m);
+          if (m.mounted) shut(m);
           done();
         }, children: [
           const Muted('Kur pajisja është prishur dhe kuponin e keni shkruar me dorë. Stoku dhe paratë e arkës rregullohen vetë.'),
@@ -289,7 +289,7 @@ void exportForm(BuildContext context) {
       final name = '${_parts[part]}-${p.from}-${p.to}';
       pdf ? await saveDoc('$name.pdf', Uint8List.fromList(await exportPdf(top, head, rows))) : await saveDoc('$name.csv', utf8.encode(exportCsv(top, head, rows)));
     }
-    if (m.mounted) Navigator.pop(m);
+    if (m.mounted) shut(m);
   }
 
   modal<void>(context, 'Të dhënat për ATK-në', (m) => Live(builder: (_, set) => FormBox(submit: 'Ruaj CSV', other: ('Ruaj PDF', () => save(m, true)), onSave: () => save(m, false), children: [

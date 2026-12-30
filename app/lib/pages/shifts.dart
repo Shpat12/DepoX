@@ -22,7 +22,7 @@ Future<bool> closeShift(BuildContext context, String id, {Future<void> Function(
         if (!await sure(m, [if (n >= 5000) 'Në sirtar u numëruan ${money(n)}. A është shuma e saktë?', if (n == 0) 'Po shkruani se në sirtar nuk ka asnjë para.'])) return;
         await before?.call();
         final r = await session.act('Mbyllje arke, numëruar', '/shifts/$id/close', {'countedCash': n, 'note': orNull(note)}, kind: 'close', key: key, total: n);
-        if (m.mounted) Navigator.pop(m, J(r ?? {'later': true, 'countedCash': n}));
+        if (m.mounted) shut(m, J(r ?? {'later': true, 'countedCash': n}));
       }, children: [
         Txt('Sa para ka realisht në sirtar?', sum, number: true, most: 200000, big: true, required: true, auto: true, placeholder: '0,00', hint: 'Numëroni të gjitha paratë, edhe kusurin e mëngjesit. Diferenca llogaritet pas mbylljes.'),
         Txt('Shënim (opsional)', note),
@@ -33,7 +33,7 @@ Future<bool> closeShift(BuildContext context, String id, {Future<void> Function(
       await modal<void>(context, 'Arka u mbyll', (m) => Gap([
             PL([('Numëruar', money(done.n('countedCash')), 2)]),
             const Text('Nuk ka internet. Mbyllja u ruajt në këtë pajisje dhe dërgohet vetë pas shitjeve. Raporti dhe diferenca shihen pastaj te «Mbyllja e arkës».'),
-            Align(alignment: Alignment.centerRight, child: Btn('Mbaro', () => Navigator.pop(m), kind: K.primary)),
+            Align(alignment: Alignment.centerRight, child: Btn('Mbaro', () => shut(m), kind: K.primary)),
           ]));
     }
     return true;
@@ -41,7 +41,7 @@ Future<bool> closeShift(BuildContext context, String id, {Future<void> Function(
   if (context.mounted) {
     await modal<void>(context, 'Arka u mbyll', (m) => Gap([
           _Report(done),
-          Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [Btn('Printo raportin', () => _print(done), icon: LucideIcons.printer), Btn('Mbaro', () => Navigator.pop(m), kind: K.primary)]),
+          Wrap(alignment: WrapAlignment.end, spacing: 9, runSpacing: 9, children: [Btn('Printo raportin', () => _print(done), icon: LucideIcons.printer), Btn('Mbaro', () => shut(m), kind: K.primary)]),
         ]));
   }
   return true;
@@ -120,7 +120,7 @@ class _ShiftsPageState extends State<ShiftsPage> with Queries {
             return Gap([
               _Report(d),
               Align(alignment: Alignment.centerRight, child: d.has('closedAt') ? Btn('Printo', () => _print(d), icon: LucideIcons.printer) : Btn('Mbyll arkën', () async {
-                Navigator.pop(m);
+                shut(m);
                 if (await closeShift(context, s.s('id'))) list.reload();
               }, kind: K.primary)),
             ]);

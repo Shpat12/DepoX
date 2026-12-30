@@ -144,7 +144,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
       try {
         final r = J.of(await api.call('/invoices/sales/${s.s('id')}', body: {'customerId': customer}, key: key));
         toast('Fatura ${r.s('number')} u lëshua.');
-        if (m.mounted) Navigator.pop(m);
+        if (m.mounted) shut(m);
         changed();
         if (context.mounted) await showDoc(context, '/invoices/${r.s('id')}');
       } catch (e) {
@@ -238,7 +238,7 @@ class _SalesPageState extends State<SalesPage> with Queries, Wishes {
                 'total': sum, 'earlier': s.l('returns').fold(0.0, (a, x) => a + x.n('total')), 'reason': why, 'userName': session.me.s('name'), 'staffNo': session.me.m['staffNo'],
               })));
             }
-            if (m.mounted) Navigator.pop(m);
+            if (m.mounted) shut(m);
             changed();
           }, children: [
             Tbl<J>([for (final i in s.l('items')) if (left(i) > 0) i], [
