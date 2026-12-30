@@ -113,7 +113,14 @@ class _MarketetOSState extends State<MarketetOS> {
 
   // Kur mbyllet sesioni, mbyllen edhe dritaret e hapura.
   void _stage() {
-    if (session.stage != last && last == Stage.ready) nav.currentState?.popUntil((r) => r.isFirst);
+    if (session.stage != last && last == Stage.ready) {
+      void close() => nav.currentState?.popUntil((r) => r.isFirst);
+      close();
+      // Një prekje në të njëjtin çast e hap dritaren pasi u mbyllën të tjerat: ajo nuk duhet të mbetet mbi faqen e kyçjes.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (session.stage != Stage.ready) close();
+      });
+    }
     if (session.stage != last) clearToasts();
     last = session.stage;
   }

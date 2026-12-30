@@ -219,6 +219,9 @@ void main() {
             await t.tap(find.descendant(of: find.byType(Dialog), matching: find.byWidgetPredicate((w) => w is Btn && w.label.startsWith('Dil'))).hitTestable().last);
             await d.tick(700);
           }
+          for (var k = 0; k < 20 && find.text('Kyçuni').evaluate().isEmpty; k++) {
+            await d.tick(200);
+          }
           await d.until(() => find.text('Kyçuni').evaluate().isNotEmpty || find.byTooltip('Dil').evaluate().isNotEmpty, 'As brenda, as jashtë', s: 30);
           if (find.text('Kyçuni').evaluate().isNotEmpty) {
             await d.login(user, user == 'pronari' ? 'demo1234' : 'dielli mbi mal');
