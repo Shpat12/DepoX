@@ -137,7 +137,9 @@ void main() {
     final before = FlutterError.onError!, stacks = <String>[];
     FlutterError.onError = (e) {
       final l = '${e.stack}'.split('\n').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(), own = l.where((x) => x.contains('package:marketetos'));
-      stacks.add('${l.take(6).join(' < ')} … ${own.take(3).join(' < ')}');
+      // Për pamjen që del jashtë ekranit: skedari dhe rreshti i pjesës.
+      final where = RegExp(r'creator: ([^\n]+(\n[^:]+?)*?)(?=\n\S*\s*parentData|$)').firstMatch([for (final x in e.informationCollector?.call() ?? const <DiagnosticsNode>[]) x.toStringDeep()].join('\n'))?[1]?.replaceAll(RegExp(r'\s+'), ' ') ?? '';
+      stacks.add('$where ' '${l.take(6).join(' < ')} … ${own.take(3).join(' < ')}');
       before(e);
     };
     addTearDown(() => FlutterError.onError = before);

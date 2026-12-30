@@ -125,7 +125,8 @@ class _MarketetOSState extends State<MarketetOS> {
           title: 'MarketetOS', debugShowCheckedModeBanner: false, navigatorKey: nav,
           theme: appTheme(Brightness.light), darkTheme: appTheme(Brightness.dark), themeMode: mode,
           locale: const Locale('sq'), supportedLocales: const [Locale('sq')], localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          builder: (_, child) => Toasts(child: LockGate(child: child!)),
+          // Shkronjat e telefonit ndiqen deri në 160%: mbi këtë, në një telefon të vogël butonat dalin jashtë ekranit.
+          builder: (_, child) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.6, child: Toasts(child: LockGate(child: child!))),
           home: ListenableBuilder(
             listenable: session,
             builder: (_, _) => switch (session.stage) {
