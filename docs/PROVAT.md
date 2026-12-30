@@ -115,6 +115,8 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | Një shitje e vetme e rrëzon serverin | Të tjerat kalojnë, ajo provohet më vonë | `situatat_test` |
 | Serveri pa internet | Kuponët dalin «OFFLINE» dhe presin | `sef`, `Api` |
 | 30 markete, 90 arka njëherësh | 200 shitje në sekondë, çdo kupon një herë te ATK-ja | `ngarkesa` |
+| Disa veta e bëjnë të njëjtin veprim në të njëjtin çast (kthim, anulim, pagesë, faturë, mbyllje…) | Kryhet një herë; pa bllokime | `gara` |
+| Klienti ose distributori fshihet ndërsa një arkë pa internet punon me të | Puna pranohet dhe ai kthehet në listë, që borxhi të shihet | `Api` |
 | Shumë punëtorë mbi të njëjtin produkt | Asgjë nuk bllokohet, çdo shumë del | `Api` (240 veprime, 12 njëherësh) |
 | Përditësimi nga 1.3.0 e tutje, me punë të padërguar në pajisje | Çdo rresht i njëjtë, çdo veprim arrin një herë, shporta dhe PIN-i mbeten | `kalimi` |
 | Aplikacioni i vjetër me serverin e ri | Punon dhe dërgon çka priste | `kalimi`, provat e vetë versionit të vjetër |
@@ -155,6 +157,10 @@ Lista është nxjerrë nga vetë kodi: 179 pikat e serverit, 13 faqet dhe butona
 | Shifra të gabuara, zero, minus, shkronja, dhjetë herë më shumë | `errors`, `numbers_test`, `paraja`, `njerezit` |
 | Klikimi i dyfishtë, i njëjti veprim nga dy pajisje | `errors`, `v16`, `Api` |
 | Punëtori pa të drejtë, ose nga një market tjetër | `Api` (çdo pikë e serverit), `sulmi`, `gaps`, `roles` |
+| Dy klikime shumë të shpejta mbi një buton që mbyll dritaren | `dritaret_test`, `majmuni` |
+| Dritarja mbyllet para se serveri të përgjigjet | `dritaret_test`, `majmuni` |
+| Klikime, fjalë dhe skanime të rastit nga secili rol, me rrjet të keq | `majmuni` |
+| Telefon i vogël me shkronja të mëdha (deri 160%) | `majmuni`, `dritaret_test` |
 | Skedarë të prishur ose të rremë | `import_test`, `skedaret_simulim_test`, `Api`, `sulmi` |
 
 ## 3. Rezultati i fundit, 1.9.0, 29 dhjetor 2026
