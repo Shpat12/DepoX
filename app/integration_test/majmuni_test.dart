@@ -183,7 +183,8 @@ void main() {
       if (find.byTooltip('Dil').evaluate().isNotEmpty) await d.tap(find.byTooltip('Dil'));
       if (find.text('Kyçuni').evaluate().isEmpty) {
         await d.tick(600);
-        if (find.widgetWithText(Btn, 'Dil').evaluate().isNotEmpty) await d.press('Dil');
+        final leave = find.byWidgetPredicate((w) => w is Btn && w.label.startsWith('Dil'));
+        if (leave.evaluate().isNotEmpty) await d.tap(leave);
       }
       await d.login(user, user == 'pronari' ? 'demo1234' : 'dielli mbi mal');
       await d.entered();
@@ -302,6 +303,7 @@ void main() {
       // I refuzuari pret njeriun; tjetri duhet të ketë shkuar.
       for (final q in offline.of(session.businessId)) {
         if (q.error == null) bad('mbeti pa u dërguar: ${q.title}');
+        if (q.error != null) debugPrint('ℹ u refuzua: ${q.title}: ${q.error}');
       }
       debugPrint('✓ $name: ${trail.length} veprime');
     }
