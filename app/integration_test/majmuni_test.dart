@@ -96,7 +96,7 @@ class BadNet {
 const _words = ['', '0', '1', '2', '3', '5', '12,5', '-5', '0,001', '1.000,50', '999999999999', '1e9', 'abc', 'Bukë', 'oriz', 'coca', "' or 1=1--", 'ëçË€ 😀', '<b>x</b>', '29.02.2027', '2026-02-30', '   ', '10', '20', '044 123 456', '811234567', 'a@b.c'];
 const _codes = ['5449000000439', '3830001000011', '0', '99999999999999999999', '2212345006789', '3*5449000000439'];
 // Çka e nxjerr majmunin nga prova: dalja, ndërrimi i serverit, çelësat e pajisjes dhe dritaret e sistemit.
-final _never = RegExp('^(Dil|Kyç|Mbroje|Ndërro serverin|Fik enkriptimin|Rinis|Hape shkarkimin|Kërko përditësim|Shiko për version|Çlidh|WhatsApp|Viber|SMS|Telefono)');
+final _never = RegExp('^(Dil|Kyç|Mbroje|Ndërro serverin|Ndërro adresën|Fik enkriptimin|Rinis|Hape shkarkimin|Kërko përditësim|Shiko për version|Çlidh|WhatsApp|Viber|SMS|Telefono)');
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
